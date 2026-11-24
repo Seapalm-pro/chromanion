@@ -1,0 +1,124 @@
+diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+index 1dc3fdf..e9f4dda 100644
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -194,8 +194,49 @@
+ #include "chrome/browser/ui/search/new_tab_page_navigation_throttle.h"
+ #endif
+ 
++#if BUILDFLAG(IS_WIN)
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_throttle.h"
++#include "content/public/browser/web_contents_observer.h"
++#endif
++
+ namespace {
+ 
++#if BUILDFLAG(IS_WIN)
++// Keep the original navigation (including initiator, referrer and permissions)
++// pending until the user displays the new tab. Replacing or closing the
++// navigation destroys this throttle and unregisters its observer.
++class FirstDisplayNavigationThrottle final
++    : public content::NavigationThrottle,
++      public content::WebContentsObserver {
++ public:
++  explicit FirstDisplayNavigationThrottle(
++      content::NavigationThrottleRegistry& registry)
++      : NavigationThrottle(registry),
++        WebContentsObserver(registry.GetNavigationHandle().GetWebContents()) {}
++
++  ThrottleCheckResult WillStartRequest() override {
++    waiting_ = web_contents()->GetVisibility() != content::Visibility::VISIBLE;
++    return waiting_ ? DEFER : PROCEED;
++  }
++
++  void OnVisibilityChanged(content::Visibility visibility) override {
++    if (waiting_ && visibility == content::Visibility::VISIBLE) {
++      waiting_ = false;
++      Resume();
++    }
++  }
++
++  const char* GetNameForLogging() override {
++    return "FirstDisplayNavigationThrottle";
++  }
++
++ private:
++  bool waiting_ = false;
++};
++#endif  // BUILDFLAG(IS_WIN)
++
++
+ // Wrapper for SSLErrorHandler::HandleSSLError() that supplies //chrome-level
+ // parameters.
+ void HandleSSLErrorWrapper(
+@@ -300,6 +341,16 @@ void CreateAndAddChromeThrottlesForNavigation(
+     // NavigationThrottleRegistry::AddThrottle().
+     page_load_metrics::MetricsNavigationThrottle::CreateAndAdd(registry);
+ 
++#if BUILDFLAG(IS_WIN)
++    auto* contents = handle.GetWebContents();
++    if (handle.IsInPrimaryMainFrame() && handle.GetURL().SchemeIsHTTPOrHTTPS() &&
++        contents->GetController().IsInitialNavigation() &&
++        tabs::TabInterface::MaybeGetFromContents(contents)) {
++      registry.AddThrottle(
++          std::make_unique<FirstDisplayNavigationThrottle>(registry));
++    }
++#endif
++
+     // Appends the X-Geo header to the navigation request if needed.
+     if (auto throttle =
+             GeolocationNavigationThrottle::MaybeCreateThrottleFor(registry)) {
+diff --git a/chrome/browser/ui/tab_ui_helper.cc b/chrome/browser/ui/tab_ui_helper.cc
+index f469749..345ff99 100644
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -64,6 +64,18 @@ ui::ColorId GetDefaultFaviconBackgroundColorId(
+                       : kColorTabBackgroundInactiveFrameInactive;
+ }
+ 
++content::NavigationEntry* PendingWebEntryForHiddenTab(
++    const tabs::TabInterface& tab) {
++  if (tab.IsVisible()) {
++    return nullptr;
++  }
++  auto& controller = tab.GetContents()->GetController();
++  auto* pending = controller.GetPendingEntry();
++  return controller.IsInitialNavigation() && pending &&
++                 pending->GetURL().SchemeIsHTTPOrHTTPS()
++             ? pending : nullptr;
++}
++
+ bool IsNTP(const GURL& url) {
+   return url.SchemeIs(content::kChromeUIScheme) &&
+          (url.host() == chrome::kChromeUINewTabHost ||
+@@ -140,6 +152,10 @@ std::u16string TabUIHelper::GetTitle() const {
+   if (!contents_title.empty()) {
+     return contents_title;
+   }
++  if (auto* pending = PendingWebEntryForHiddenTab(tab());
++      pending && pending == web_contents()->GetController().GetVisibleEntry()) {
++    return pending->GetTitleForDisplay();
++  }
+ 
+ #if BUILDFLAG(IS_MAC)
+   return l10n_util::GetStringUTF16(IDS_BROWSER_WINDOW_MAC_TAB_UNTITLED);
+@@ -149,7 +165,7 @@ std::u16string TabUIHelper::GetTitle() const {
+ }
+ 
+ bool TabUIHelper::ShouldRenderLoadingTitle() {
+-  return GetTitle().empty() &&
++  return !PendingWebEntryForHiddenTab(tab()) && GetTitle().empty() &&
+          !GetVisibleURL().SchemeIs(content::kChromeUIUntrustedScheme);
+ }
+ 
+@@ -251,7 +267,8 @@ bool TabUIHelper::ShouldHideThrobber() const {
+   // We want to hide a background tab's throbber during page load if it is
+   // created by session restore. A restored tab's favicon is already fetched
+   // by |SessionRestoreDelegate|.
+-  return created_by_session_restore_ && !was_active_at_least_once_;
++  return PendingWebEntryForHiddenTab(tab()) ||
++         (created_by_session_restore_ && !was_active_at_least_once_);
+ }
+ 
+ void TabUIHelper::SetWasActiveAtLeastOnce() {

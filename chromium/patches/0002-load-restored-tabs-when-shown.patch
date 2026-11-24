@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc b/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
+index 5af2184..093cfe4 100644
+--- a/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
++++ b/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
+@@ -110,6 +110,11 @@ void ScheduleLoadForRestoredTabs(
+   std::vector<BackgroundTabLoadingPolicy::PageNodeData> page_node_data_vector;
+   page_node_data_vector.reserve(web_contents_vector.size());
+   for (content::WebContents* content : web_contents_vector) {
++    // A hidden restored tab keeps its native navigation entries. Showing it
++    // calls LoadIfNecessary(); queuing it here would contact the site early.
++    if (content->GetVisibility() != content::Visibility::VISIBLE) {
++      continue;
++    }
+     // Restore the favicon for deferred tabs to have some visual indication of
+     // its contents.
+     if (favicon::ContentFaviconDriver* favicon_driver =

@@ -1,0 +1,305 @@
+diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+index e9f4dda..ac14e11 100644
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -195,6 +195,9 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
++#include "base/functional/bind.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "components/sessions/content/session_tab_helper.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_throttle.h"
+ #include "content/public/browser/web_contents_observer.h"
+@@ -216,14 +219,25 @@ class FirstDisplayNavigationThrottle final
+         WebContentsObserver(registry.GetNavigationHandle().GetWebContents()) {}
+ 
+   ThrottleCheckResult WillStartRequest() override {
+-    waiting_ = web_contents()->GetVisibility() != content::Visibility::VISIBLE;
+-    return waiting_ ? DEFER : PROCEED;
++    auto* tab = tabs::TabInterface::MaybeGetFromContents(web_contents());
++    if (!tab || CanDisplay(tab)) {
++      return PROCEED;
++    }
++    waiting_ = true;
++    inserted_ = tab->RegisterDidInsert(base::BindRepeating(
++        &FirstDisplayNavigationThrottle::OnInserted, base::Unretained(this)));
++    visible_ = tab->RegisterDidBecomeVisible(base::BindRepeating(
++        &FirstDisplayNavigationThrottle::OnTabVisible, base::Unretained(this)));
++    ObserveWindow(tab);
++    if (auto* session = sessions::SessionTabHelper::FromWebContents(web_contents())) {
++      session->RememberDeferredNavigation(navigation_handle()->GetNavigationEntry());
++    }
++    return DEFER;
+   }
+ 
+   void OnVisibilityChanged(content::Visibility visibility) override {
+-    if (waiting_ && visibility == content::Visibility::VISIBLE) {
+-      waiting_ = false;
+-      Resume();
++    if (visibility == content::Visibility::VISIBLE) {
++      MaybeResume();
+     }
+   }
+ 
+@@ -232,6 +246,39 @@ class FirstDisplayNavigationThrottle final
+   }
+ 
+  private:
++  bool CanDisplay(tabs::TabInterface* tab) const {
++    auto* window = tab->GetBrowserWindowInterface();
++    return tab->IsVisible() && window && window->IsActive() &&
++           web_contents()->GetVisibility() == content::Visibility::VISIBLE;
++  }
++
++  void ObserveWindow(tabs::TabInterface* tab) {
++    if (auto* window = tab->GetBrowserWindowInterface()) {
++      activated_ = window->RegisterDidBecomeActive(base::BindRepeating(
++          &FirstDisplayNavigationThrottle::OnActivated, base::Unretained(this)));
++    }
++  }
++
++  void OnInserted(tabs::TabInterface* tab) {
++    ObserveWindow(tab);
++    MaybeResume();
++  }
++
++  void OnTabVisible(tabs::TabInterface*) { MaybeResume(); }
++
++  void OnActivated(BrowserWindowInterface*) { MaybeResume(); }
++
++  void MaybeResume() {
++    auto* tab = tabs::TabInterface::MaybeGetFromContents(web_contents());
++    if (waiting_ && tab && CanDisplay(tab)) {
++      waiting_ = false;
++      Resume();
++    }
++  }
++
++  base::CallbackListSubscription inserted_;
++  base::CallbackListSubscription activated_;
++  base::CallbackListSubscription visible_;
+   bool waiting_ = false;
+ };
+ #endif  // BUILDFLAG(IS_WIN)
+diff --git a/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc b/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
+index 093cfe4..e732e1b 100644
+--- a/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
++++ b/chrome/browser/performance_manager/policies/background_tab_loading_policy.cc
+@@ -105,7 +105,7 @@ void ScheduleLoadForRestoredTabs(
+   TRACE_EVENT("browser", "ScheduleLoadForRestoredTabs", "tabs_count",
+               web_contents_vector.size());
+ 
+-  DCHECK(!web_contents_vector.empty());
++  // An entirely inactive restored session still needs its completion notification.
+ 
+   std::vector<BackgroundTabLoadingPolicy::PageNodeData> page_node_data_vector;
+   page_node_data_vector.reserve(web_contents_vector.size());
+diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
+index ea1990e..6a7e9ec 100644
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -1220,7 +1220,7 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       did_show_browser = true;
+     }
+     ShowBrowser(browser, browser->GetTabStripModel()->GetIndexOfWebContents(
+-                             web_contents));
++                             web_contents), is_active_browser);
+   }
+ 
+   void RestoreSplitTabVisualData(
+@@ -1408,7 +1408,8 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+     return browser_window;
+   }
+ 
+-  void ShowBrowser(BrowserWindowInterface* browser, int selected_tab_index) {
++  void ShowBrowser(BrowserWindowInterface* browser, int selected_tab_index,
++                   bool is_active_browser) {
+     DCHECK(browser);
+     DCHECK(browser->GetTabStripModel()->count());
+     browser->GetTabStripModel()->ActivateTabAt(
+@@ -1420,7 +1421,11 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       return;
+     }
+ 
+-    browser->GetWindow()->Show();
++    if (is_active_browser || is_foreign_session_restore()) {
++      browser->GetWindow()->Show();
++    } else {
++      browser->GetWindow()->ShowInactive();
++    }
+     BrowserInitState::From(browser)->set_is_session_restore(false);
+   }
+ 
+diff --git a/chrome/browser/sessions/session_restore_delegate.cc b/chrome/browser/sessions/session_restore_delegate.cc
+index cf92997..86b8729 100644
+--- a/chrome/browser/sessions/session_restore_delegate.cc
++++ b/chrome/browser/sessions/session_restore_delegate.cc
+@@ -14,9 +14,11 @@
+ #include "base/strings/string_util.h"
+ #include "chrome/browser/performance_manager/public/background_tab_loading_policy.h"
+ #include "chrome/browser/sessions/session_restore_stats_collector.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/common/url_constants.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ namespace {
+@@ -97,7 +99,11 @@ void SessionRestoreDelegate::RestoreTabs(
+   web_contents_vector.reserve(tabs.size());
+   for (const auto& tab : tabs) {
+     CHECK(tab.contents());
+-    web_contents_vector.push_back(tab.contents());
++    auto* model = tabs::TabInterface::MaybeGetFromContents(tab.contents());
++    auto* window = model ? model->GetBrowserWindowInterface() : nullptr;
++    if (model && model->IsVisible() && window && window->IsActive()) {
++      web_contents_vector.push_back(tab.contents());
++    }
+   }
+   performance_manager::policies::ScheduleLoadForRestoredTabs(
+       std::move(web_contents_vector));
+diff --git a/chrome/browser/sessions/session_service_base.cc b/chrome/browser/sessions/session_service_base.cc
+index ee887ad..ef3cf63 100644
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -648,6 +648,11 @@ void SessionServiceBase::BuildCommandsForTab(
+     NavigationEntry* entry = (i == pending_index)
+                                  ? tab->GetController().GetPendingEntry()
+                                  : tab->GetController().GetEntryAtIndex(i);
++    if (i == current_index) {
++      if (auto* pending = session_tab_helper->GetDeferredNavigation()) {
++        entry = pending;
++      }
++    }
+     DCHECK(entry);
+     if (ShouldTrackURLForRestore(entry->GetVirtualURL()) &&
+         !entry->IsInitialEntry()) {
+diff --git a/components/sessions/content/session_tab_helper.cc b/components/sessions/content/session_tab_helper.cc
+index b1926b6..846a11c 100644
+--- a/components/sessions/content/session_tab_helper.cc
++++ b/components/sessions/content/session_tab_helper.cc
+@@ -11,6 +11,7 @@
+ #include "components/sessions/core/serialized_user_agent_override.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_details.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ namespace sessions {
+@@ -25,8 +26,34 @@ SessionTabHelper::SessionTabHelper(content::WebContents* contents,
+ 
+ SessionTabHelper::~SessionTabHelper() = default;
+ 
++content::NavigationEntry* SessionTabHelper::GetDeferredNavigation() {
++  auto& controller = web_contents()->GetController();
++  auto* entry = controller.GetPendingEntry();
++  return controller.IsInitialNavigation() && entry &&
++                 entry->GetUniqueID() == deferred_entry_id_
++             ? entry : nullptr;
++}
++
++void SessionTabHelper::RememberDeferredNavigation(content::NavigationEntry* entry) {
++  if (!entry || entry->GetHasPostData() || !entry->GetURL().SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  deferred_entry_id_ = entry->GetUniqueID();
++  auto* delegate = GetDelegate();
++  if (!window_id().is_valid() || !delegate || GetDeferredNavigation() != entry) {
++    return;
++  }
++  const int index = web_contents()->GetController().GetCurrentEntryIndex();
++  delegate->UpdateTabNavigation(window_id(), session_id(),
++      ContentSerializedNavigationBuilder::FromNavigationEntry(index, entry));
++  delegate->SetSelectedNavigationIndex(window_id(), session_id(), index);
++}
++
+ void SessionTabHelper::SetWindowID(SessionID id) {
+   window_id_ = id;
++  if (auto* entry = GetDeferredNavigation()) {
++    RememberDeferredNavigation(entry);
++  }
+   window_id_changed_callbacks_.Notify(id);
+ }
+ 
+diff --git a/components/sessions/content/session_tab_helper.h b/components/sessions/content/session_tab_helper.h
+index 8f260ba..fde3b83 100644
+--- a/components/sessions/content/session_tab_helper.h
++++ b/components/sessions/content/session_tab_helper.h
+@@ -12,6 +12,10 @@
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+ 
++namespace content {
++class NavigationEntry;
++}
++
+ namespace sessions {
+ class SessionTabHelperDelegate;
+ 
+@@ -59,6 +63,10 @@ class SESSIONS_EXPORT SessionTabHelper
+   base::CallbackListSubscription RegisterForWindowIdChanged(
+       WindowIdChangedCallbackList::CallbackType callback);
+ 
++  // Preserve a deferred first GET in session storage, without committing it.
++  void RememberDeferredNavigation(content::NavigationEntry* entry);
++  content::NavigationEntry* GetDeferredNavigation();
++
+   // content::WebContentsObserver:
+   void UserAgentOverrideSet(
+       const blink::UserAgentOverride& ua_override) override;
+@@ -79,6 +87,7 @@ class SESSIONS_EXPORT SessionTabHelper
+   WindowIdChangedCallbackList window_id_changed_callbacks_;
+ 
+   DelegateLookup delegate_lookup_;
++  int deferred_entry_id_ = 0;
+ 
+   // Unique identifier of the tab for session restore. This id is only unique
+   // within the current session, and is not guaranteed to be unique across
+diff --git a/chrome/browser/prefs/session_startup_pref.cc b/chrome/browser/prefs/session_startup_pref.cc
+index 72fc94f..a49c0f7 100644
+--- a/chrome/browser/prefs/session_startup_pref.cc
++++ b/chrome/browser/prefs/session_startup_pref.cc
+@@ -66,10 +66,10 @@ void SessionStartupPref::RegisterProfilePrefs(
+ 
+ // static
+ SessionStartupPref::Type SessionStartupPref::GetDefaultStartupType() {
+-#if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_WIN)
+   return SessionStartupPref::LAST;
+ #else
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
+   if (features::kSetDefaultToContinueSession.Get()) {
+     return SessionStartupPref::LAST;
+   }
+diff --git a/components/sessions/content/content_live_tab.cc b/components/sessions/content/content_live_tab.cc
+index 2d4396f..d01b6ab 100644
+--- a/components/sessions/content/content_live_tab.cc
++++ b/components/sessions/content/content_live_tab.cc
+@@ -28,7 +28,9 @@ SessionID ContentLiveTab::GetSessionID() const {
+ }
+ 
+ bool ContentLiveTab::IsInitialBlankNavigation() {
+-  return navigation_controller().IsInitialBlankNavigation();
++  auto* helper = SessionTabHelper::FromWebContents(&GetWebContents());
++  return !(helper && helper->GetDeferredNavigation()) &&
++         navigation_controller().IsInitialBlankNavigation();
+ }
+ 
+ int ContentLiveTab::GetCurrentEntryIndex() {
+@@ -40,6 +42,12 @@ int ContentLiveTab::GetPendingEntryIndex() {
+ }
+ 
+ sessions::SerializedNavigationEntry ContentLiveTab::GetEntryAtIndex(int index) {
++  auto* helper = SessionTabHelper::FromWebContents(&GetWebContents());
++  if (helper && index == GetCurrentEntryIndex()) {
++    if (auto* entry = helper->GetDeferredNavigation()) {
++      return ContentSerializedNavigationBuilder::FromNavigationEntry(index, entry);
++    }
++  }
+   return sessions::ContentSerializedNavigationBuilder::FromNavigationEntry(
+       index, navigation_controller().GetEntryAtIndex(index));
+ }

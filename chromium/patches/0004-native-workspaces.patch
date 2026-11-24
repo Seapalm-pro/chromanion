@@ -1,0 +1,399 @@
+diff --git a/chrome/app/chromium_strings.grd b/chrome/app/chromium_strings.grd
+index 36cc76c8877e3d9237c0e457616375a07816819e..8edc6a85a3386261179c71633bce5e862f1c7341 100644
+--- a/chrome/app/chromium_strings.grd
++++ b/chrome/app/chromium_strings.grd
+@@ -3861,6 +3861,11 @@ If this page isn’t working as expected, try allowing optimization.
+       <message name="IDS_CONTEXTUAL_TASKS_MENU_SIGN_IN_TO_CHROME" desc="The 'Sign in to Chromium' option in the Contextual Tasks 3-dot overflow menu shown when the user is signed out.">
+         Sign in to Chromium
+       </message>
++      <message name="IDS_CHROMANION_WORKSPACE" desc="Name for an unnamed workspace">Workspace</message>
++      <message name="IDS_CHROMANION_WORKSPACES" desc="Button that selects the current window workspace">Workspaces</message>
++      <message name="IDS_CHROMANION_ALL_TABS" desc="Show tabs from all workspaces">All tabs</message>
++      <message name="IDS_CHROMANION_NEW_WORKSPACE" desc="Create and name a workspace">New workspace…</message>
++      <message name="IDS_CHROMANION_RENAME_WORKSPACE" desc="Rename the current workspace">Rename workspace…</message>
+     </messages>
+   </release>
+ </grit>
+diff --git a/chrome/app/resources/chromium_strings_fr.xtb b/chrome/app/resources/chromium_strings_fr.xtb
+index 252e044..3c4f423 100644
+--- a/chrome/app/resources/chromium_strings_fr.xtb
++++ b/chrome/app/resources/chromium_strings_fr.xtb
+@@ -881,4 +881,9 @@ Chromium ne peut pas récupérer vos paramètres.</translation>
+ <translation id="985602178874221306">Auteurs de Chromium</translation>
+ <translation id="989970834842471429">Sélectionnez le texte ou l'image à rechercher</translation>
+ <translation id="992780518932311116">Pour que Chromium puisse utiliser votre position, autorisez-le à y accéder dans les <ph name="BEGIN_LINK" />paramètres système<ph name="END_LINK" /></translation>
++<translation id="261799307673205052">Espace</translation>
++<translation id="6190520986372214623">Espaces</translation>
++<translation id="2535807170289627159">Tous les onglets</translation>
++<translation id="3507576650223522337">Nouvel espace…</translation>
++<translation id="8335795627295373261">Renommer l’espace…</translation>
+ </translationbundle>
+\ No newline at end of file
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+index 4a85ea7..24c4c88 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -115,6 +115,7 @@
+ #include "components/webapps/common/web_app_id.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/reload_type.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_widget_host.h"
+@@ -2251,16 +2252,27 @@ void TabStripModel::EnterFocusMode(const tab_groups::TabGroupId& group) {
+     if (!new_selection_model.active_tab() ||
+         (new_selection_model.active_tab() &&
+          new_selection_model.active_tab()->GetGroup() != group)) {
+-      tabs::TabInterface* first_in_group = tab_group->GetFirstTab();
+-      if (first_in_group->IsSplit()) {
++      tabs::TabInterface* preferred = nullptr;
++      for (int index : tab_group->ListTabs().ToIntVector()) {
++        tabs::TabInterface* candidate = GetTabAtIndex(index);
++        auto* entry = candidate->GetContents()->GetController().GetLastCommittedEntry();
++        if (entry && !entry->IsInitialEntry() &&
++            (!preferred || candidate->GetLastActiveTime() > preferred->GetLastActiveTime())) {
++          preferred = candidate;
++        }
++      }
++      if (!preferred) {
++        preferred = tab_group->GetFirstTab();
++      }
++      if (preferred->IsSplit()) {
+         for (tabs::TabInterface* split_tab :
+-             GetSplitData(first_in_group->GetSplit().value())->ListTabs()) {
++             GetSplitData(preferred->GetSplit().value())->ListTabs()) {
+           new_selection_model.AddTabToSelection(split_tab);
+         }
+       } else {
+-        new_selection_model.AddTabToSelection(first_in_group);
++        new_selection_model.AddTabToSelection(preferred);
+       }
+-      new_selection_model.SetActiveTab(first_in_group);
++      new_selection_model.SetActiveTab(preferred);
+     }
+ 
+     if (!new_selection_model.anchor_tab()) {
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+index f92a70a..65b19ec 100644
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -557,9 +557,9 @@ BASE_FEATURE_PARAM(bool,
+ BASE_FEATURE(kAiOverlayDisableNavigationContext,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE_PARAM(bool, kTabGroupsFocusFreezing, &kTabGroupsFocusing, true);
++BASE_FEATURE_PARAM(bool, kTabGroupsFocusFreezing, &kTabGroupsFocusing, false);
+ 
+ BASE_FEATURE_PARAM(int, kTabGroupsFocusingIphMinTabs, &kTabGroupsFocusing, 10);
+ 
+diff --git a/chrome/browser/ui/views/tabs/shared/BUILD.gn b/chrome/browser/ui/views/tabs/shared/BUILD.gn
+index 4cb0824..8bb48ef 100644
+--- a/chrome/browser/ui/views/tabs/shared/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/shared/BUILD.gn
+@@ -31,13 +31,17 @@ source_set("impl") {
+     "new_tab_button_menu_model.cc",
+     "rounded_scroll_bar.cc",
+     "tab_strip_combo_button.cc",
++    "workspace_button.cc",
++    "workspace_button.h",
+     "tab_strip_flat_edge_button.cc",
+   ]
+ 
+   deps = [
+     ":shared",
+     "//base:i18n",
++    "//chrome/app:branded_strings",
+     "//chrome/app:command_ids",
++    "//chrome/browser/ui:browser_tabstrip",
+     "//chrome/app:generated_resources_grit",
+     "//chrome/app/vector_icons",
+     "//chrome/browser:primitives",
+diff --git a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
+index 0f3e883..965f3e8 100644
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
+@@ -26,6 +26,8 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/tab_search_bubble_host.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_button.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/prefs/pref_service.h"
+@@ -69,6 +71,10 @@ TabStripComboButton::TabStripComboButton(BrowserWindowInterface* browser,
+       GetLayoutConstant(
+           LayoutConstant::kVerticalTabStripFlatEdgeButtonPadding)));
+ 
++  if (browser_->GetTabStripModel() && browser_->GetTabStripModel()->group_model()) {
++    workspace_button_ = AddChildView(std::make_unique<WorkspaceButton>(browser_));
++  }
++
+   std::unique_ptr<TabStripFlatEdgeButton> start_button;
+   if (context_ == Context::kVerticalTabStrip) {
+     if (tab_groups::SavedTabGroupUtils::IsEnabledForProfile(
+@@ -167,6 +173,9 @@ void TabStripComboButton::SetOrientation(views::LayoutOrientation orientation) {
+     return;
+   }
+   orientation_ = orientation;
++  if (workspace_button_) {
++    workspace_button_->SetCompact(orientation == views::LayoutOrientation::kVertical);
++  }
+ 
+   if (start_button_) {
+     start_button_->SetExpansionOrientation(orientation_);
+diff --git a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
+index 6180232..e920f1f 100644
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
+@@ -35,6 +35,7 @@ class BrowserWindowInterface;
+ class OrganizerPanelController;
+ class TabSearchBubbleHost;
+ class TabStripFlatEdgeButton;
++class WorkspaceButton;
+ class ExpandOnHoverLock;
+ 
+ // A container for two TabStripFlatEdgeButtons that manages their flat edges
+@@ -98,6 +99,7 @@ class TabStripComboButton : public views::View,
+   void ChildVisibilityChanged(views::View* child) override;
+ 
+  private:
++  raw_ptr<WorkspaceButton> workspace_button_ = nullptr;
+   void ShowEverythingMenu();
+ 
+   void UpdateButtonsVisibility();
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+new file mode 100644
+index 0000000..8f8255e
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+@@ -0,0 +1,138 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/shared/workspace_button.h"
++
++#include "base/functional/bind.h"
++#include "chrome/browser/ui/browser_tabstrip.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/grit/branded_strings.h"
++#include "components/tabs/public/tab_group.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/base/menu_source_utils.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/controls/menu/menu_runner.h"
++
++namespace {
++enum WorkspaceCommand { kShowAll = 1, kCreate, kRename, kFirstGroup };
++}
++
++WorkspaceButton::WorkspaceButton(BrowserWindowInterface* browser)
++    : MenuButton(base::BindRepeating(&WorkspaceButton::ShowMenu,
++                                     base::Unretained(this))),
++      browser_(browser),
++      tabs_(browser->GetTabStripModel()) {
++  SetMaxSize(gfx::Size(160, 0));
++  tabs_->AddObserver(this);
++  UpdateLabel();
++}
++
++WorkspaceButton::~WorkspaceButton() {
++  if (tabs_) {
++    tabs_->RemoveObserver(this);
++  }
++}
++
++std::u16string WorkspaceButton::GroupTitle(
++    const tab_groups::TabGroupId& id) const {
++  const auto& name =
++      tabs_->group_model()->GetTabGroup(id)->visual_data()->title();
++  return name.empty() ? l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE)
++                      : name;
++}
++
++void WorkspaceButton::SetCompact(bool compact) {
++  if (compact_ != compact) {
++    compact_ = compact;
++    UpdateLabel();
++  }
++}
++
++void WorkspaceButton::UpdateLabel() {
++  if (!tabs_) {
++    return;
++  }
++  const auto group = tabs_->GetFocusedGroup();
++  const auto name = group && tabs_->group_model()->ContainsTabGroup(*group)
++                        ? GroupTitle(*group)
++                        : l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACES);
++  SetText(compact_ ? u"▾" : name);
++  SetTooltipText(name);
++  GetViewAccessibility().SetName(name);
++}
++
++void WorkspaceButton::ShowMenu(const ui::Event& event) {
++  if (!tabs_ || !tabs_->group_model() || (runner_ && runner_->IsRunning())) {
++    return;
++  }
++  runner_.reset();
++  menu_ = std::make_unique<ui::SimpleMenuModel>(this);
++  menu_->AddItemWithStringId(kShowAll, IDS_CHROMANION_ALL_TABS);
++  menu_groups_ = tabs_->group_model()->ListTabGroups();
++  for (size_t i = 0; i < menu_groups_.size(); ++i) {
++    menu_->AddItem(kFirstGroup + i, GroupTitle(menu_groups_[i]));
++  }
++  menu_->AddSeparator(ui::NORMAL_SEPARATOR);
++  menu_->AddItemWithStringId(kCreate, IDS_CHROMANION_NEW_WORKSPACE);
++  if (tabs_->GetFocusedGroup()) {
++    menu_->AddItemWithStringId(kRename, IDS_CHROMANION_RENAME_WORKSPACE);
++  }
++  runner_ = std::make_unique<views::MenuRunner>(menu_.get(),
++                                                views::MenuRunner::COMBOBOX);
++  runner_->RunMenuAt(
++      GetWidget(), button_controller(), GetAnchorBoundsInScreen(),
++      views::MenuAnchorPosition::kTopLeft, ui::GetMenuSourceTypeForEvent(event));
++}
++
++void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
++  if (!tabs_ || !tabs_->group_model()) {
++    return;
++  }
++  if (command_id == kShowAll) {
++    tabs_->ExitFocusMode();
++    return;
++  }
++  if (command_id == kRename) {
++    if (auto group = tabs_->GetFocusedGroup()) {
++      tabs_->OpenTabGroupEditor(*group);
++    }
++    return;
++  }
++  if (command_id == kCreate) {
++    auto* contents = chrome::AddAndReturnTabAt(browser_, GURL(), -1, true);
++    const int index = contents ? tabs_->GetIndexOfWebContents(contents) : -1;
++    if (index < 0) {
++      return;
++    }
++    auto group = tabs_->AddToNewGroup({index});
++    auto* data = tabs_->group_model()->GetTabGroup(group);
++    auto visual = *data->visual_data();
++    visual.SetTitle(l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE));
++    data->SetVisualData(std::move(visual));
++    tabs_->EnterFocusMode(group);
++    tabs_->OpenTabGroupEditor(group);
++    return;
++  }
++  const size_t i = command_id - kFirstGroup;
++  if (i < menu_groups_.size() &&
++      tabs_->group_model()->ContainsTabGroup(menu_groups_[i])) {
++    tabs_->EnterFocusMode(menu_groups_[i]);
++  }
++}
++
++void WorkspaceButton::OnTabGroupChanged(const TabGroupChange& change) {
++  UpdateLabel();
++}
++
++void WorkspaceButton::OnTabGroupFocusChanged(
++    std::optional<tab_groups::TabGroupId> new_group,
++    std::optional<tab_groups::TabGroupId> old_group) {
++  UpdateLabel();
++}
++
++void WorkspaceButton::OnTabStripModelDestroyed(TabStripModel* model) {
++  tabs_ = nullptr;
++}
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.h b/chrome/browser/ui/views/tabs/shared/workspace_button.h
+new file mode 100644
+index 0000000..c82f023
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_button.h
+@@ -0,0 +1,49 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_BUTTON_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_BUTTON_H_
++
++#include <memory>
++#include <optional>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "ui/menus/simple_menu_model.h"
++#include "ui/views/controls/button/menu_button.h"
++
++class BrowserWindowInterface;
++namespace views {
++class MenuRunner;
++}
++
++class WorkspaceButton final : public views::MenuButton,
++                              public ui::SimpleMenuModel::Delegate,
++                              public TabStripModelObserver {
++ public:
++  explicit WorkspaceButton(BrowserWindowInterface* browser);
++  ~WorkspaceButton() override;
++  void SetCompact(bool compact);
++
++ private:
++  void ShowMenu(const ui::Event& event);
++  void UpdateLabel();
++  std::u16string GroupTitle(const tab_groups::TabGroupId& id) const;
++  void ExecuteCommand(int command_id, int event_flags) override;
++  void OnTabGroupChanged(const TabGroupChange& change) override;
++  void OnTabGroupFocusChanged(
++      std::optional<tab_groups::TabGroupId> new_group,
++      std::optional<tab_groups::TabGroupId> old_group) override;
++  void OnTabStripModelDestroyed(TabStripModel* model) override;
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  raw_ptr<TabStripModel> tabs_;
++  bool compact_ = false;
++  std::vector<tab_groups::TabGroupId> menu_groups_;
++  std::unique_ptr<ui::SimpleMenuModel> menu_;
++  std::unique_ptr<views::MenuRunner> runner_;
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_BUTTON_H_
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_unittest.cc b/chrome/browser/ui/tabs/tab_strip_model_unittest.cc
+index d3e6c5f..0e27af4 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model_unittest.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model_unittest.cc
+@@ -1435,6 +1435,27 @@ TEST_F(TabStripModelTest, PrivilegedWebContentsCannotBeInserted) {
+       model.AppendWebContents(std::move(privileged), true), "");
+ }
+ 
++TEST_F(TabStripModelTest, WorkspaceReturnsToLastVisitedPage) {
++  TestTabStripModelDelegate delegate;
++  TabStripModel model(&delegate, profile());
++  for (int i = 0; i < 4; ++i) {
++    model.AppendWebContents(CreateWebContents(), true);
++  }
++
++  const auto workspace = model.AddToNewGroup({0, 1, 2});
++  for (int i : {0, 1}) {
++    auto* tester = content::WebContentsTester::For(model.GetWebContentsAt(i));
++    tester->NavigateAndCommit(GURL("https://example.test/"));
++    tester->SetLastActiveTime(base::Time::UnixEpoch() + base::Seconds(i + 1));
++  }
++  // A newly opened background tab has a recent creation time but no visit.
++  content::WebContentsTester::For(model.GetWebContentsAt(2))
++      ->SetLastActiveTime(base::Time::Now());
++  model.ActivateTabAt(3);
++  model.EnterFocusMode(workspace);
++  EXPECT_EQ(1, model.active_index());
++}
++
+ TEST_F(TabStripModelTest, ClosingFocusedGroupUnsetsFocus) {
+   TestTabStripModelDelegate delegate;
+   TabStripModel model(&delegate, profile());
