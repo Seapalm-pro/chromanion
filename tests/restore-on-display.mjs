@@ -15,7 +15,7 @@ const binary = process.argv[2];
 assert.ok(binary, 'Pass the browser executable as the first argument');
 const scenario = process.argv[3] ?? '--restore';
 assert.ok(['--restore', '--default-startup', '--background-link', '--ctrl-click', '--pending-restart',
-  '--extension', '--workspace-restore', '--two-windows', '--minimized-restore', '--crash-move',
+  '--extension', '--workspace-restore', '--two-windows', '--minimized-restore', '--crash-move', '--crash-last-member',
   '--appearance', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
 const upgrade = scenario === '--upgrade' ? { binary: process.argv[4], seed: process.argv[5], id: process.argv[6] } : null;
 if (upgrade) assert.ok(upgrade.binary && ((!upgrade.seed && !upgrade.id) || (upgrade.seed && /^[a-p]{32}$/.test(upgrade.id ?? ''))),
@@ -96,7 +96,7 @@ async function start(restore) {
     '--no-first-run', '--no-default-browser-check',
     '--enable-logging=stderr', '--log-level=1',
     '--remote-debugging-port=0', '--user-data-dir=' + profile,
-    ...((['--extension', '--minimized-restore', '--crash-move'].includes(scenario) || checkGroups)
+    ...((['--extension', '--minimized-restore', '--crash-move', '--crash-last-member'].includes(scenario) || checkGroups)
       ? ['--load-extension=' + fileURLToPath(new URL('./extension/', import.meta.url))]
       : []),
     ...startupArgs,
@@ -506,6 +506,7 @@ async function checkCrashMove() {
     }
     const tab = await chrome.tabs.create({url:${JSON.stringify(pendingUrl)}, active:false});
     await chrome.tabs.group({groupId:groups[0], tabIds:tab.id});
+    if (${scenario === '--crash-last-member'}) await chrome.tabs.ungroup(anchors[0].id);
   })()`);
   // A clean restart proves that the original membership is already durable.
   await stop();
@@ -619,7 +620,7 @@ try {
   else if (scenario === '--extension') await checkExtension();
   else if (scenario === '--two-windows') await checkTwoWindows();
   else if (scenario === '--minimized-restore') await checkMinimizedRestore();
-  else if (scenario === '--crash-move') await checkCrashMove();
+  else if (scenario === '--crash-move' || scenario === '--crash-last-member') await checkCrashMove();
   else if (scenario === '--appearance') await checkAppearance();
   else if (scenario === '--measure') await measure();
   else await checkRestore();
