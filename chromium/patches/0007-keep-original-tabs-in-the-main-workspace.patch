@@ -22,10 +22,10 @@ index 25412b3..870d18c 100644
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
-index 6c74f8d2b158630e04f05a2e277890392f55bd1a..ba62218db7fd59923979a2a0142fc1c09e313617 100644
+index 5b40fc238c7649742498157ddef22707d6f5a414..1b5edd09b64ee3b0b6ef336a9ca654927925aa96 100644
 --- a/chrome/browser/ui/views/tabs/shared/workspace_button.cc
 +++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
-@@ -103,6 +103,23 @@ void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
+@@ -105,6 +105,23 @@ void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
      return;
    }
    if (command_id == kCreate) {

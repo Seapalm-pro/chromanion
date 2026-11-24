@@ -168,10 +168,10 @@ index 6180232..e920f1f 100644
    void UpdateButtonsVisibility();
 diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..6c74f8d2b158630e04f05a2e277890392f55bd1a
+index 0000000000000000000000000000000000000000..5b40fc238c7649742498157ddef22707d6f5a414
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,144 @@
 +// Copyright 2026 The Chromanion Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -200,6 +200,8 @@ index 0000000000000000000000000000000000000000..6c74f8d2b158630e04f05a2e27789039
 +                                     base::Unretained(this))),
 +      browser_(browser),
 +      tabs_(browser->GetTabStripModel()) {
++  // The tab strip paints these controls on a transparent layer.
++  label()->SetSubpixelRenderingEnabled(false);
 +  SetMaxSize(gfx::Size(160, 0));
 +  tabs_->AddObserver(this);
 +  UpdateLabel();

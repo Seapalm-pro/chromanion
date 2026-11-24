@@ -162,23 +162,34 @@ index cf92997..86b8729 100644
    performance_manager::policies::ScheduleLoadForRestoredTabs(
        std::move(web_contents_vector));
 diff --git a/chrome/browser/sessions/session_service_base.cc b/chrome/browser/sessions/session_service_base.cc
-index ee887ad..ef3cf63 100644
+index ee887add6afbd32bbb227cb26b586afa9a7eb3f2..1a714a392da074e3c7fd81c553425e9766cb15ac 100644
 --- a/chrome/browser/sessions/session_service_base.cc
 +++ b/chrome/browser/sessions/session_service_base.cc
-@@ -648,6 +648,11 @@ void SessionServiceBase::BuildCommandsForTab(
+@@ -648,6 +648,13 @@ void SessionServiceBase::BuildCommandsForTab(
      NavigationEntry* entry = (i == pending_index)
                                   ? tab->GetController().GetPendingEntry()
                                   : tab->GetController().GetEntryAtIndex(i);
++    auto options = ContentSerializedNavigationBuilder::DEFAULT;
 +    if (i == current_index) {
 +      if (auto* pending = session_tab_helper->GetDeferredNavigation()) {
 +        entry = pending;
++        options = ContentSerializedNavigationBuilder::EXCLUDE_PAGE_STATE;
 +      }
 +    }
      DCHECK(entry);
      if (ShouldTrackURLForRestore(entry->GetVirtualURL()) &&
          !entry->IsInitialEntry()) {
+@@ -655,7 +662,7 @@ void SessionServiceBase::BuildCommandsForTab(
+       // associated with any navigation and will just result in about:blank on
+       // session restore.
+       const SerializedNavigationEntry navigation =
+-          ContentSerializedNavigationBuilder::FromNavigationEntry(i, entry);
++          ContentSerializedNavigationBuilder::FromNavigationEntry(i, entry, options);
+       command_storage_manager()->AppendRebuildCommand(
+           CreateUpdateTabNavigationCommand(session_id, navigation));
+     }
 diff --git a/components/sessions/content/session_tab_helper.cc b/components/sessions/content/session_tab_helper.cc
-index b1926b6..846a11c 100644
+index b1926b65cd6629a8a4e745e96367de0c3fdb544b..b7c7d9269443b100c435800b93f8f8a702890b61 100644
 --- a/components/sessions/content/session_tab_helper.cc
 +++ b/components/sessions/content/session_tab_helper.cc
 @@ -11,6 +11,7 @@
@@ -189,7 +200,7 @@ index b1926b6..846a11c 100644
  #include "content/public/browser/web_contents.h"
  
  namespace sessions {
-@@ -25,8 +26,34 @@ SessionTabHelper::SessionTabHelper(content::WebContents* contents,
+@@ -25,8 +26,37 @@ SessionTabHelper::SessionTabHelper(content::WebContents* contents,
  
  SessionTabHelper::~SessionTabHelper() = default;
  
@@ -211,8 +222,11 @@ index b1926b6..846a11c 100644
 +    return;
 +  }
 +  const int index = web_contents()->GetController().GetCurrentEntryIndex();
-+  delegate->UpdateTabNavigation(window_id(), session_id(),
-+      ContentSerializedNavigationBuilder::FromNavigationEntry(index, entry));
++  // A pending navigation has no committed document state to restore.
++  delegate->UpdateTabNavigation(
++      window_id(), session_id(),
++      ContentSerializedNavigationBuilder::FromNavigationEntry(
++          index, entry, ContentSerializedNavigationBuilder::EXCLUDE_PAGE_STATE));
 +  delegate->SetSelectedNavigationIndex(window_id(), session_id(), index);
 +}
 +
@@ -276,7 +290,7 @@ index 72fc94f..a49c0f7 100644
      return SessionStartupPref::LAST;
    }
 diff --git a/components/sessions/content/content_live_tab.cc b/components/sessions/content/content_live_tab.cc
-index 2d4396f..d01b6ab 100644
+index 2d4396ffb564e7a7a1965032f39d6ee08e2e7fd6..22ff5809e3eb86f57e18557a20be61bd34ed658e 100644
 --- a/components/sessions/content/content_live_tab.cc
 +++ b/components/sessions/content/content_live_tab.cc
 @@ -28,7 +28,9 @@ SessionID ContentLiveTab::GetSessionID() const {
@@ -290,14 +304,15 @@ index 2d4396f..d01b6ab 100644
  }
  
  int ContentLiveTab::GetCurrentEntryIndex() {
-@@ -40,6 +42,12 @@ int ContentLiveTab::GetPendingEntryIndex() {
+@@ -40,6 +42,13 @@ int ContentLiveTab::GetPendingEntryIndex() {
  }
  
  sessions::SerializedNavigationEntry ContentLiveTab::GetEntryAtIndex(int index) {
 +  auto* helper = SessionTabHelper::FromWebContents(&GetWebContents());
 +  if (helper && index == GetCurrentEntryIndex()) {
 +    if (auto* entry = helper->GetDeferredNavigation()) {
-+      return ContentSerializedNavigationBuilder::FromNavigationEntry(index, entry);
++      return ContentSerializedNavigationBuilder::FromNavigationEntry(
++          index, entry, ContentSerializedNavigationBuilder::EXCLUDE_PAGE_STATE);
 +    }
 +  }
    return sessions::ContentSerializedNavigationBuilder::FromNavigationEntry(
