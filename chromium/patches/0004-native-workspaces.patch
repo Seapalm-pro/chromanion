@@ -397,3 +397,43 @@ index d3e6c5f..0e27af4 100644
  TEST_F(TabStripModelTest, ClosingFocusedGroupUnsetsFocus) {
    TestTabStripModelDelegate delegate;
    TabStripModel model(&delegate, profile());
+diff --git a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+index 1e8642e..3a5872c 100644
+--- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+@@ -559,14 +559,9 @@ HorizontalTabStripRegionViewOld::GetExpandOnHoverLock(
+ }
+ 
+ bool HorizontalTabStripRegionViewOld::HasLeadingButtons() const {
+-  if (combo_button_ && combo_button_->GetVisible() &&
+-      ((combo_button_->start_button() &&
+-        combo_button_->start_button()->GetVisible()) ||
+-       (combo_button_->end_button() &&
+-        combo_button_->end_button()->GetVisible()))) {
+-    return true;
+-  }
+-  return false;
++  return combo_button_ && combo_button_->GetVisible() &&
++         !combo_button_->GetPreferredSizeForOrientation(
++             views::LayoutOrientation::kHorizontal).IsEmpty();
+ }
+ 
+ void HorizontalTabStripRegionViewOld::UpdateButtonBorders() {
+@@ -829,14 +824,9 @@ void HorizontalTabStripRegionViewNew::ChildPreferredSizeChanged(
+ }
+ 
+ bool HorizontalTabStripRegionViewNew::HasLeadingButtons() const {
+-  if (combo_button_ && combo_button_->GetVisible() &&
+-      ((combo_button_->start_button() &&
+-        combo_button_->start_button()->GetVisible()) ||
+-       (combo_button_->end_button() &&
+-        combo_button_->end_button()->GetVisible()))) {
+-    return true;
+-  }
+-  return false;
++  return combo_button_ && combo_button_->GetVisible() &&
++         !combo_button_->GetPreferredSizeForOrientation(
++             views::LayoutOrientation::kHorizontal).IsEmpty();
+ }
+ 
+ void HorizontalTabStripRegionViewNew::Layout(PassKey) {
