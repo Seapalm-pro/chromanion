@@ -168,10 +168,10 @@ index 6180232..e920f1f 100644
    void UpdateButtonsVisibility();
 diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
 new file mode 100644
-index 0000000..8f8255e
+index 0000000000000000000000000000000000000000..6c74f8d2b158630e04f05a2e277890392f55bd1a
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,142 @@
 +// Copyright 2026 The Chromanion Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -187,6 +187,7 @@ index 0000000..8f8255e
 +#include "components/tabs/public/tab_group.h"
 +#include "ui/base/l10n/l10n_util.h"
 +#include "ui/base/menu_source_utils.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
 +#include "ui/views/accessibility/view_accessibility.h"
 +#include "ui/views/controls/menu/menu_runner.h"
 +
@@ -310,12 +311,15 @@ index 0000000..8f8255e
 +void WorkspaceButton::OnTabStripModelDestroyed(TabStripModel* model) {
 +  tabs_ = nullptr;
 +}
++
++BEGIN_METADATA(WorkspaceButton)
++END_METADATA
 diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.h b/chrome/browser/ui/views/tabs/shared/workspace_button.h
 new file mode 100644
-index 0000000..c82f023
+index 0000000000000000000000000000000000000000..89033dc5f3cd7d5c2278c3b669a8fcc59c6f69de
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/shared/workspace_button.h
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,52 @@
 +// Copyright 2026 The Chromanion Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -329,6 +333,7 @@ index 0000000..c82f023
 +
 +#include "base/memory/raw_ptr.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "ui/base/metadata/metadata_header_macros.h"
 +#include "ui/menus/simple_menu_model.h"
 +#include "ui/views/controls/button/menu_button.h"
 +
@@ -340,6 +345,8 @@ index 0000000..c82f023
 +class WorkspaceButton final : public views::MenuButton,
 +                              public ui::SimpleMenuModel::Delegate,
 +                              public TabStripModelObserver {
++  METADATA_HEADER(WorkspaceButton, views::MenuButton)
++
 + public:
 +  explicit WorkspaceButton(BrowserWindowInterface* browser);
 +  ~WorkspaceButton() override;
