@@ -14,7 +14,7 @@ const binary = process.argv[2];
 assert.ok(binary, 'Pass the browser executable as the first argument');
 const scenario = process.argv[3] ?? '--restore';
 assert.ok(['--restore', '--default-startup', '--background-link', '--pending-restart',
-  '--extension', '--workspace-restore', '--two-windows', '--measure'].includes(scenario), 'Unknown scenario: ' + scenario);
+  '--extension', '--workspace-restore', '--two-windows', '--appearance', '--measure'].includes(scenario), 'Unknown scenario: ' + scenario);
 const tabCount = 20;
 const profile = await mkdtemp(join(tmpdir(), 'chromanion-restore-test-'));
 const requests = [];
@@ -357,11 +357,77 @@ async function checkTwoWindows() {
   console.log('PASS: the second restored window waited for activation');
 }
 
+async function appearancePage(targetId) {
+  await command('Target.activateTarget', { targetId });
+  const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+  async function evaluate(expression) {
+    const { result, exceptionDetails } = await command('Runtime.evaluate',
+      { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+    return result.value;
+  }
+  await until(() => evaluate('location.href.startsWith("chrome://settings/appearance") && !!document.querySelector("settings-ui")'),
+    'appearance settings document');
+  await evaluate(`globalThis.testControl = function findControl(selector, root = document) {
+    const match = root.querySelector(selector);
+    if (match) return match;
+    for (const element of root.querySelectorAll('*')) {
+      if (element.shadowRoot) {
+        const nested = findControl(selector, element.shadowRoot);
+        if (nested) return nested;
+      }
+    }
+    return null;
+  }; true`);
+  await until(() => evaluate('!!testControl("settings-dropdown-menu#tabStripPosition")?.shadowRoot?.querySelector("select")'),
+    'tab position dropdown');
+  const pref = key => evaluate(`new Promise(resolve => chrome.settingsPrivate.getPref(${JSON.stringify(key)}, p => resolve(p.value)))`);
+  return {
+    pref,
+    async vertical(enabled) {
+      await evaluate(`(() => {
+        const select = testControl('settings-dropdown-menu#tabStripPosition').shadowRoot.querySelector('select');
+        select.value = '${enabled}';
+        select.dispatchEvent(new Event('change', {bubbles:true, composed:true}));
+      })()`);
+      await until(async () => (await pref('vertical_tabs.enabled')) === enabled, 'tab orientation updated');
+    },
+    async flipSide(right) {
+      await until(() => evaluate('testControl("settings-toggle-button#verticalTabsOnRight")?.getBoundingClientRect().height > 0'),
+        'visible side control');
+      await evaluate('testControl("settings-toggle-button#verticalTabsOnRight").click()');
+      await until(async () => (await pref('vertical_tabs.on_right')) === right, 'tab side updated');
+    },
+  };
+}
+
+async function checkAppearance() {
+  const url = 'chrome://settings/appearance';
+  const target = await command('Target.createTarget', { url });
+  let settings = await appearancePage(target.targetId);
+  assert.equal(await settings.pref('vertical_tabs.enabled'), false);
+  await settings.vertical(true);
+  await settings.flipSide(true);
+  await stop();
+  requests.length = 0;
+  await start(true);
+  const restored = await until(async () => (await command('Target.getTargets')).targetInfos.find(t => t.url.startsWith(url)),
+    'restored appearance settings');
+  settings = await appearancePage(restored.targetId);
+  assert.equal(await settings.pref('vertical_tabs.enabled'), true);
+  assert.equal(await settings.pref('vertical_tabs.on_right'), true);
+  await settings.flipSide(false);
+  await settings.vertical(false);
+  assert.deepEqual(requests.filter(p => p.startsWith('/tab/')), [], 'Settings woke a restored background page');
+  console.log('PASS: all three positions are reachable in Settings, survive restart and preserve pending pages');
+}
+
 try {
   await start(false);
   if (['--background-link', '--pending-restart'].includes(scenario)) await checkBackgroundLink();
   else if (scenario === '--extension') await checkExtension();
   else if (scenario === '--two-windows') await checkTwoWindows();
+  else if (scenario === '--appearance') await checkAppearance();
   else if (scenario === '--measure') await measure();
   else await checkRestore();
 } finally {

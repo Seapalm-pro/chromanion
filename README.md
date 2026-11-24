@@ -71,11 +71,14 @@ node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --two-windows
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --default-startup
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --workspace-restore
+node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --appearance
 ```
 
 Le premier test prépare vingt onglets, ferme le navigateur proprement, restaure sa session puis sélectionne un deuxième onglet. Le deuxième ouvre un lien au clic milieu et vérifie que la première requête arrive lors de sa sélection. Le troisième répète ce scénario avec un redémarrage avant la sélection. Le quatrième vérifie les API de création, modification, fermeture et activation d’onglets depuis une extension Manifest V3. Le cinquième restaure deux fenêtres en comptant les requêtes de la fenêtre inactive.
 
 `--default-startup` contrôle le démarrage avec les préférences par défaut. `--workspace-restore` répartit les vingt pages dans trois espaces nommés, vérifie leur ordre après relance et contrôle le partage d’un cookie entre deux espaces.
+
+`--appearance` utilise les contrôles de la page Apparence, bascule entre les trois dispositions et vérifie leur persistance sans réveiller la page laissée en arrière-plan.
 
 Pour comparer deux binaires sur une machine au repos, utiliser le même script avec `--measure`. Il effectue cinq relances du processus avec le cache OS disponible, chronomètre la réponse de la page active après deux rappels de rendu et rapporte la mémoire privée cumulée en Mio et le CPU rapporté à un cœur. Le JSON contient les mesures individuelles et leurs médianes après restauration, puis après visite des vingt onglets.
 
