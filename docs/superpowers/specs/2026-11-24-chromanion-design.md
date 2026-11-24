@@ -25,6 +25,8 @@ Pour la V1, la proposition est de rattacher les espaces à leur fenêtre et de p
 
 ## Interface et réglages
 
+L’interface suit automatiquement le thème clair ou sombre de Windows dès la première fenêtre et lors d’un changement à chaud. La barre d’onglets, le sélecteur d’espace, les menus et les paramètres utilisent les couleurs sémantiques de Chromium. Garder une surface sobre, des icônes natives et un seul sélecteur portant le nom de l’espace actif. La sélection et le focus clavier doivent rester distinguables en clair, en sombre et avec un thème Windows à contraste élevé. Une bascule de thème conserve le focus, le texte saisi et l’état des onglets en attente.
+
 Un sélecteur d’espace reste accessible dans les trois dispositions. Le choix haut, gauche ou droite est enregistré dans le profil. Changer de position conserve le même onglet, le focus et le contenu saisi. Utiliser les vues d’onglets natives et vérifier les interactions au clavier, les noms accessibles et le déplacement d’onglets dans chaque disposition. Exposer les réglages d’apparence, de recherche, de démarrage, de téléchargements, de confidentialité et d’autorisations des sites.
 
 ## Ordre de réalisation et critères de passage
