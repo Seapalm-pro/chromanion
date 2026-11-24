@@ -14,8 +14,9 @@ import { promisify } from 'node:util';
 const binary = process.argv[2];
 assert.ok(binary, 'Pass the browser executable as the first argument');
 const scenario = process.argv[3] ?? '--restore';
-assert.ok(['--restore', '--default-startup', '--background-link', '--pending-restart',
-  '--extension', '--workspace-restore', '--two-windows', '--appearance', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
+assert.ok(['--restore', '--default-startup', '--background-link', '--ctrl-click', '--pending-restart',
+  '--extension', '--workspace-restore', '--two-windows', '--minimized-restore', '--crash-move',
+  '--appearance', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
 const upgrade = scenario === '--upgrade' ? { binary: process.argv[4], seed: process.argv[5], id: process.argv[6] } : null;
 if (upgrade) assert.ok(upgrade.binary && ((!upgrade.seed && !upgrade.id) || (upgrade.seed && /^[a-p]{32}$/.test(upgrade.id ?? ''))),
   'Pass the newer executable and, optionally, a closed test profile and its Store extension ID');
@@ -91,10 +92,11 @@ async function start(restore) {
   const startupArgs = restore ? [] : [origin + '/tab/0'];
   if (restore && scenario !== '--default-startup') startupArgs.push('--restore-last-session');
   child = spawn(restore && upgrade ? upgrade.binary : binary, [
-    '--headless=new', '--no-first-run', '--no-default-browser-check',
+    ...(scenario === '--minimized-restore' ? [] : ['--headless=new']),
+    '--no-first-run', '--no-default-browser-check',
     '--enable-logging=stderr', '--log-level=1',
     '--remote-debugging-port=0', '--user-data-dir=' + profile,
-    ...((scenario === '--extension' || checkGroups)
+    ...((['--extension', '--minimized-restore', '--crash-move'].includes(scenario) || checkGroups)
       ? ['--load-extension=' + fileURLToPath(new URL('./extension/', import.meta.url))]
       : []),
     ...startupArgs,
@@ -321,16 +323,18 @@ async function checkBackgroundLink() {
     expression: 'document.querySelector("a").getBoundingClientRect().toJSON()', returnByValue: true,
   }, sessionId);
   const { x, y, width, height } = rect.result.value;
+  const ctrlClick = scenario === '--ctrl-click';
   for (const type of ['mousePressed', 'mouseReleased']) {
     await command('Input.dispatchMouseEvent', {
-      type, button: 'middle', buttons: type === 'mousePressed' ? 4 : 0,
+      type, button: ctrlClick ? 'left' : 'middle', modifiers: ctrlClick ? 2 : 0,
+      buttons: type === 'mousePressed' ? (ctrlClick ? 1 : 4) : 0,
       x: x + width / 2, y: y + height / 2, clickCount: 1,
     }, sessionId);
   }
   let tab = await until(async () => (await pages()).find(t =>
     !initial.some(existing => existing.targetId === t.targetId)), 'background tab created');
   await delay(2000);
-  assert.deepEqual(requests.filter(p => p.endsWith('/20')), [], 'Unselected middle-click tab contacted the site');
+  assert.deepEqual(requests.filter(p => p.endsWith('/20')), [], 'Unselected background link contacted the site');
   if (scenario === '--pending-restart') {
     await stop();
     requests.length = 0;
@@ -343,7 +347,7 @@ async function checkBackgroundLink() {
   await command('Target.activateTarget', { targetId: tab.targetId });
   await until(() => requests.includes('/script/20'), 'background link first displayed');
   assert.equal(requests.filter(p => p === '/tab/20').length, 1);
-  console.log('PASS: middle-click loaded the destination only on display');
+  console.log('PASS:', ctrlClick ? 'Ctrl+click' : 'middle-click', 'loaded the destination only on display');
 }
 
 async function testExtension() {
@@ -437,6 +441,103 @@ async function checkTwoWindows() {
   console.log('PASS: the second restored window waited for activation');
 }
 
+async function checkMinimizedRestore() {
+  const api = await testExtension();
+  const secondUrl = origin + '/tab/30';
+  const { targetId } = await command('Target.createTarget', { url: secondUrl, newWindow: true });
+  await until(() => requests.includes('/script/30'), 'seed the second window');
+  const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+  const token = 'history-' + Date.now();
+  const saved = await command('Runtime.evaluate', {
+    expression: `history.replaceState({proof:${JSON.stringify(token)}}, ''); history.state.proof`,
+  }, sessionId);
+  assert.equal(saved.result.value, token);
+  const { windowId } = await command('Browser.getWindowForTarget', { targetId });
+  await command('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+  assert.equal((await command('Browser.getWindowBounds', { windowId })).bounds.windowState, 'minimized');
+  const main = await api(`chrome.tabs.query({}).then(items => items.find(t => t.url === ${JSON.stringify(origin + '/tab/0')}))`);
+  const first = (await command('Target.getTargets')).targetInfos.find(t => t.url === origin + '/tab/0');
+  await command('Target.activateTarget', { targetId: first.targetId });
+  await until(async () => (await api(`chrome.windows.get(${main.windowId})`)).focused, 'first window active before restart');
+  assert.equal((await command('Browser.getWindowBounds', { windowId })).bounds.windowState, 'minimized');
+  await stop();
+  requests.length = 0;
+  await start(true);
+  const reopened = await testExtension();
+  const findTab = `chrome.tabs.query({}).then(items => items.find(t => (t.url || t.pendingUrl) === ${JSON.stringify(secondUrl)}))`;
+  const cold = await until(() => reopened(findTab), 'restored inactive tab');
+  assert.deepEqual(requests.filter(p => p.endsWith('/30')), []);
+  await reopened(`chrome.windows.remove(${cold.windowId})`);
+  const savedId = await until(() => reopened(`chrome.sessions.getRecentlyClosed().then(items => {
+    const item = items.find(x => x.window?.tabs.some(t => t.url === ${JSON.stringify(secondUrl)}) ||
+      x.tab?.url === ${JSON.stringify(secondUrl)});
+    return item?.window?.sessionId || item?.tab?.sessionId;
+  })`), 'closed window stored in session history');
+  assert.deepEqual(requests.filter(p => p.endsWith('/30')), []);
+  await reopened(`chrome.sessions.restore(${JSON.stringify(savedId)}).then(() => true)`);
+  const restored = await until(() => reopened(findTab), 'reopened window');
+  await reopened(`chrome.windows.update(${restored.windowId}, {state:'normal'}).then(() =>
+    chrome.windows.update(${restored.windowId}, {focused:true})).then(() => chrome.tabs.update(${restored.id}, {active:true}))`);
+  await until(() => requests.includes('/script/30'), 'visit the restored document');
+  const page = (await command('Target.getTargets')).targetInfos.find(t => t.url === secondUrl);
+  const attached = await command('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+  const history = await command('Runtime.evaluate', { expression: 'history.state?.proof' }, attached.sessionId);
+  assert.equal(history.result.value, token, 'Reopening the unvisited window retained committed history.state');
+  assert.equal(requests.filter(p => p === '/tab/30').length, 1);
+  console.log('PASS: minimized session closed before activation retained history and loaded only on visit');
+}
+
+async function checkCrashMove() {
+  const api = await testExtension();
+  const pendingUrl = origin + '/tab/71';
+  for (const id of [66, 67]) {
+    await command('Target.createTarget', { url: origin + '/tab/' + id });
+    await until(() => requests.includes('/script/' + id), 'visit workspace anchor ' + id);
+  }
+  await testExtension();
+  await api(`(async () => {
+    const items = await chrome.tabs.query({});
+    const anchors = [66, 67].map(id => items.find(t => t.url === ${JSON.stringify(origin + '/tab/')} + id));
+    const groups = [];
+    for (const [i, tab] of anchors.entries()) {
+      const group = await chrome.tabs.group({tabIds:tab.id});
+      await chrome.tabGroups.update(group, {title:['First', 'Second'][i]});
+      groups.push(group);
+    }
+    const tab = await chrome.tabs.create({url:${JSON.stringify(pendingUrl)}, active:false});
+    await chrome.tabs.group({groupId:groups[0], tabIds:tab.id});
+  })()`);
+  // A clean restart proves that the original membership is already durable.
+  await stop();
+  await start(true);
+  const move = await testExtension();
+  const findPending = `chrome.tabs.query({}).then(items => items.filter(
+    t => t.url === ${JSON.stringify(pendingUrl)} || t.pendingUrl === ${JSON.stringify(pendingUrl)}))`;
+  const before = await move(findPending);
+  assert.equal(before.length, 1);
+  assert.equal((await move(`chrome.tabGroups.get(${before[0].groupId})`)).title, 'First');
+  const second = await move("chrome.tabGroups.query({title:'Second'}).then(groups => groups[0].id)");
+  // Let the native session writer finish its first snapshot in this process.
+  // The interruption under test is immediately after the move below.
+  await delay(3500);
+  await move(`chrome.tabs.group({groupId:${second}, tabIds:${before[0].id}})`);
+  child.kill();
+  await exited;
+  child = undefined;
+  await start(true);
+  const recovered = await testExtension();
+  await until(async () => (await recovered(findPending)).length, 'pending URL recovered after crash');
+  const matches = await recovered(findPending);
+  assert.equal(matches.length, 1, 'Interrupted move restored exactly one tab');
+  const group = await recovered(`chrome.tabGroups.get(${matches[0].groupId})`);
+  assert.ok(['First', 'Second'].includes(group.title));
+  assert.deepEqual(requests.filter(p => p.endsWith('/71')), []);
+  await recovered(`chrome.tabs.update(${matches[0].id}, {active:true})`);
+  await until(() => requests.includes('/script/71'), 'activate the recovered tab');
+  assert.equal(requests.filter(p => p === '/tab/71').length, 1);
+  console.log('PASS: interrupted workspace move restored one pending tab in a valid workspace');
+}
+
 async function appearancePage(targetId) {
   await command('Target.activateTarget', { targetId });
   const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
@@ -514,9 +615,11 @@ async function checkAppearance() {
 try {
   if (upgrade?.seed) await cp(upgrade.seed, profile, { recursive: true });
   await start(false);
-  if (['--background-link', '--pending-restart'].includes(scenario)) await checkBackgroundLink();
+  if (['--background-link', '--ctrl-click', '--pending-restart'].includes(scenario)) await checkBackgroundLink();
   else if (scenario === '--extension') await checkExtension();
   else if (scenario === '--two-windows') await checkTwoWindows();
+  else if (scenario === '--minimized-restore') await checkMinimizedRestore();
+  else if (scenario === '--crash-move') await checkCrashMove();
   else if (scenario === '--appearance') await checkAppearance();
   else if (scenario === '--measure') await measure();
   else await checkRestore();
