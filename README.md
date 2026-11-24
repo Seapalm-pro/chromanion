@@ -2,6 +2,8 @@
 
 Navigateur Windows x64 basé sur Chromium. La [conception](docs/superpowers/specs/2026-11-24-chromanion-design.md) et le [plan d’implémentation](docs/superpowers/plans/2026-11-24-chromanion-v1.md) décrivent les espaces à session partagée, les onglets chargés à la demande et les dispositions haut, gauche et droite.
 
+Les [résultats de validation Windows](docs/validation-windows.md) couvrent le chargement des onglets, le parcours réel du Store et les mesures face à Chromium.
+
 ## Utilisation
 
 Le bouton **Espaces** de la barre d’onglets permet de créer un espace, de le renommer et de retrouver ses onglets. Lors de la première création, les onglets ordinaires déjà ouverts sont réunis dans **Espace principal**. Le menu contextuel d’un onglet permet de le déplacer vers le groupe correspondant à l’espace voulu. Tous les espaces du même profil partagent les connexions aux sites, y compris entre fenêtres.
@@ -74,9 +76,13 @@ Depuis le dépôt Chromanion, ces tests Node.js (22 ou supérieur) ouvrent le bi
 ```powershell
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --background-link
+node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --ctrl-click
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --pending-restart
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --extension
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --two-windows
+node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --minimized-restore
+node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --crash-move
+node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --crash-last-member
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --default-startup
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --workspace-restore
 node tests/restore-on-display.mjs C:\chromanion\src\out\Chromanion\chrome.exe --appearance
@@ -88,6 +94,10 @@ Le premier test prépare vingt onglets, ferme le navigateur proprement, restaure
 
 `--appearance` utilise les contrôles de la page Apparence, bascule entre les trois dispositions et vérifie leur persistance sans réveiller la page laissée en arrière-plan.
 
+`--minimized-restore` ouvre deux fenêtres Windows. Il réduit la seconde, relance le navigateur, ferme cette fenêtre avant de la visiter et la rouvre depuis l’historique. Il vérifie la conservation de `history.state` et compte les requêtes de sa page.
+
+`--crash-move` déplace un onglet jamais visité entre deux espaces puis interrompt le processus du navigateur de test. Après récupération, il vérifie que l’onglet existe une seule fois dans un espace valide et attend toujours sa première sélection. La variante `--crash-last-member` déplace le dernier onglet de l’espace d’origine.
+
 Pour comparer deux binaires sur une machine au repos, utiliser le même script avec `--measure`. Il effectue cinq relances avec le cache OS disponible sur vingt pages de même origine locale. Le démarrage est chronométré jusqu’à la réponse de la page active après deux rappels de rendu. Après huit secondes sans requête, le test mesure le CPU pendant trois secondes et relève la mémoire privée cumulée en Mio. L’échantillon est repris si une page contacte le serveur pendant ces trois secondes. Le JSON contient les valeurs individuelles et les médianes après restauration, puis après visite des vingt onglets.
 
 Les tests C++ utilisent les lanceurs natifs de Chromium. Depuis le répertoire `src` du checkout préparé :
@@ -95,7 +105,7 @@ Les tests C++ utilisent les lanceurs natifs de Chromium. Depuis le répertoire `
 ```powershell
 autoninja -C out\Chromanion chrome/test:chromanion_tab_tests chrome/test:chromanion_browser_tests
 .\out\Chromanion\chromanion_tab_tests.exe --gtest_filter=TabStripModelTest.WorkspaceReturnsToLastVisitedPage:ChromanionStoreTest.*
-.\out\Chromanion\chromanion_browser_tests.exe --gtest_filter=VerticalTabStripRegionViewTest.PositionChangesKeepPageAndInput:VerticalTabStripRegionViewTest.WorkspaceRenameUsesVisibleAnchor:BrowserWidgetColorProviderTest.SystemAppearancePreservesInput --test-launcher-jobs=1
+.\out\Chromanion\chromanion_browser_tests.exe --gtest_filter=ChromanionWorkspaceFeatureOffTest.*:VerticalTabStripRegionViewTest.PositionChangesKeepPageAndInput:VerticalTabStripRegionViewTest.WorkspaceRenameUsesVisibleAnchor:BrowserWidgetColorProviderTest.SystemAppearancePreservesInput --test-launcher-jobs=1
 ```
 
 Pour capturer les six dispositions natives, définir `CHROMANION_QA_IMAGE_DIR` sur un dossier de sortie et lancer `chromanion_browser_tests.exe --gtest_filter=ChromanionVisualTest.SystemThemeAndTabPosition --enable-pixel-output-in-tests`.
