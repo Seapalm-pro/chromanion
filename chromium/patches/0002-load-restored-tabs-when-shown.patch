@@ -14,3 +14,42 @@ index 5af2184..093cfe4 100644
      // Restore the favicon for deferred tabs to have some visual indication of
      // its contents.
      if (favicon::ContentFaviconDriver* favicon_driver =
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 88668a0..f8eff54 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -513,6 +513,7 @@ if (!is_android) {
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/webui_browser",
+       "//chrome/common:buildflags",
++      "//components/favicon/content",
+       "//components/sessions",
+       "//components/tab_groups",
+       "//components/tabs:public",
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index f2a9542aea8d31977a7918886c41d5d9a49617af..5428b79cb2492d679409ec4dd1d7caf3d6d1721c 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui_browser/webui_browser.h"
+ #include "chrome/common/buildflags.h"
++#include "components/favicon/content/content_favicon_driver.h"
+ #include "components/sessions/content/content_serialized_navigation_builder.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_group.h"
+@@ -220,6 +221,14 @@ WebContents* AddRestoredTabImpl(std::unique_ptr<WebContents> web_contents,
+   raw_web_contents->Resize(gfx::Rect(size));
+ 
+   const bool initially_hidden = !select || browser->GetWindow()->IsMinimized();
++  if (initially_hidden || !is_active_browser.value_or(true)) {
++    // On a newly restored document the driver reads its local history entry.
++    // Network refresh needs icon candidates from a document that has loaded.
++    if (auto* icons = favicon::ContentFaviconDriver::FromWebContents(raw_web_contents);
++        icons && !icons->FaviconIsValid()) {
++      icons->FetchFavicon(icons->GetActiveURL(), /*is_same_document=*/false);
++    }
++  }
+   if (initially_hidden) {
+     raw_web_contents->WasHidden();
+   } else {

@@ -70,7 +70,7 @@ index 1dc3fdf..e9f4dda 100644
      if (auto throttle =
              GeolocationNavigationThrottle::MaybeCreateThrottleFor(registry)) {
 diff --git a/chrome/browser/ui/tab_ui_helper.cc b/chrome/browser/ui/tab_ui_helper.cc
-index f469749..345ff99 100644
+index f469749b3ff03d04d55b50a3b30f7a7c273bf678..fe67d5c56a90317bc74267bd1dc89c3ccfc5d275 100644
 --- a/chrome/browser/ui/tab_ui_helper.cc
 +++ b/chrome/browser/ui/tab_ui_helper.cc
 @@ -64,6 +64,18 @@ ui::ColorId GetDefaultFaviconBackgroundColorId(
@@ -112,11 +112,15 @@ index f469749..345ff99 100644
           !GetVisibleURL().SchemeIs(content::kChromeUIUntrustedScheme);
  }
  
-@@ -251,7 +267,8 @@ bool TabUIHelper::ShouldHideThrobber() const {
-   // We want to hide a background tab's throbber during page load if it is
-   // created by session restore. A restored tab's favicon is already fetched
-   // by |SessionRestoreDelegate|.
+@@ -248,10 +264,9 @@ ui::ImageModel TabUIHelper::GetFavicon() {
+ }
+ 
+ bool TabUIHelper::ShouldHideThrobber() const {
+-  // We want to hide a background tab's throbber during page load if it is
+-  // created by session restore. A restored tab's favicon is already fetched
+-  // by |SessionRestoreDelegate|.
 -  return created_by_session_restore_ && !was_active_at_least_once_;
++  // A waiting tab displays its saved metadata until it is first shown.
 +  return PendingWebEntryForHiddenTab(tab()) ||
 +         (created_by_session_restore_ && !was_active_at_least_once_);
  }

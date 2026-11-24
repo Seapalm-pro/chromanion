@@ -19,12 +19,17 @@ const tabCount = 20;
 const profile = await mkdtemp(join(tmpdir(), 'chromanion-restore-test-'));
 const requests = [];
 const readyAt = new Map();
+const icon = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPQdU0iCTGMahjVMHw1AACBDNQBZJ+/lAAAAABJRU5ErkJggg==', 'base64');
 let sharedCookieOnTabZero = false;
 let seededGroups;
 const server = createServer((request, response) => {
   requests.push(request.url);
   if (request.url.startsWith('/ready/')) readyAt.set(request.url, performance.now());
   response.setHeader('Cache-Control', 'no-store');
+  if (/^\/icon\/\d+$/.test(request.url)) {
+    response.writeHead(200, { 'Content-Type': 'image/png' }).end(icon);
+    return;
+  }
   const match = /^\/tab\/(\d+)$/.exec(request.url);
   if (!match) {
     response.writeHead(204).end();
@@ -135,11 +140,18 @@ async function stop() {
 }
 
 async function prepareSession() {
-  for (let i = 1; i < tabCount; ++i) {
-    await command('Target.createTarget', { url: origin + '/tab/' + i });
+  const opener = await until(async () => (await command('Target.getTargets')).targetInfos
+    .find(t => t.type === 'page' && t.url === origin + '/tab/0'), 'initial test tab');
+  await command('Target.activateTarget', { targetId: opener.targetId });
+  await until(() => requests.includes('/script/0'), 'visit initial tab');
+  if (scenario === '--workspace-restore') {
+    await until(() => requests.includes('/icon/0'), 'seed an icon for the first tab');
   }
-  await until(() => Array.from({ length: tabCount }, (_, i) => '/script/' + i)
-    .every(path => requests.includes(path)), 'seed all twenty visited pages');
+  for (let i = 1; i < tabCount; ++i) {
+    const { targetId } = await command('Target.createTarget', { url: origin + '/tab/' + i });
+    await command('Target.activateTarget', { targetId });
+    await until(() => requests.includes('/script/' + i), 'visit seed tab ' + i);
+  }
   if (scenario === '--workspace-restore') {
     const call = await testExtension();
     seededGroups = await call(`(async () => {
@@ -184,6 +196,10 @@ async function checkRestore() {
       return result;
     })()`);
     assert.deepEqual(groups, seededGroups, 'Workspace membership and tab order survived restart');
+    await until(async () => (await call(`chrome.tabs.query({}).then(items =>
+      items.find(t => (t.url || t.pendingUrl) === ${JSON.stringify(origin + '/tab/0')})?.favIconUrl)`)) === origin + '/icon/0',
+    'cached icon on the unvisited restored tab');
+    assert.deepEqual(requests.filter(p => p.endsWith('/0')), [], 'Cached icon contacted the unvisited site');
     sharedCookieOnTabZero = false;
   }
   const restored = (await command('Target.getTargets')).targetInfos;
