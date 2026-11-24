@@ -82,6 +82,14 @@ Le premier test prépare vingt onglets, ferme le navigateur proprement, restaure
 
 Pour comparer deux binaires sur une machine au repos, utiliser le même script avec `--measure`. Il effectue cinq relances du processus avec le cache OS disponible, chronomètre la réponse de la page active après deux rappels de rendu et rapporte la mémoire privée cumulée en Mio et le CPU rapporté à un cœur. Le JSON contient les mesures individuelles et leurs médianes après restauration, puis après visite des vingt onglets.
 
+Les tests C++ utilisent les lanceurs natifs de Chromium. Depuis le répertoire `src` du checkout préparé :
+
+```powershell
+autoninja -C out\Chromanion chrome/test:chromanion_tab_tests chrome/test:chromanion_browser_tests
+.\out\Chromanion\chromanion_tab_tests.exe --gtest_filter=TabStripModelTest.WorkspaceReturnsToLastVisitedPage
+.\out\Chromanion\chromanion_browser_tests.exe --gtest_filter=VerticalTabStripRegionViewTest.PositionChangesKeepPageAndInput:BrowserWidgetColorProviderTest.SystemAppearancePreservesInput --test-launcher-jobs=1
+```
+
 ## Intégrer une version corrective de Chromium
 
 Relever le SHA de la version stable Windows dans [ChromiumDash](https://chromiumdash.appspot.com/releases?platform=Windows). Dans une branche de mise à jour de ce dépôt, modifier `chromium/revision.txt` et synchroniser un checkout dédié à ce SHA. Exécuter `chromium/apply.ps1 -Source <checkout> -Check`, adapter les correctifs dont le contexte a changé, puis construire le binaire avec les mêmes arguments GN.
