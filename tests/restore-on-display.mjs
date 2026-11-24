@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,11 @@ const binary = process.argv[2];
 assert.ok(binary, 'Pass the browser executable as the first argument');
 const scenario = process.argv[3] ?? '--restore';
 assert.ok(['--restore', '--default-startup', '--background-link', '--pending-restart',
-  '--extension', '--workspace-restore', '--two-windows', '--appearance', '--measure'].includes(scenario), 'Unknown scenario: ' + scenario);
+  '--extension', '--workspace-restore', '--two-windows', '--appearance', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
+const upgrade = scenario === '--upgrade' ? { binary: process.argv[4], seed: process.argv[5], id: process.argv[6] } : null;
+if (upgrade) assert.ok(upgrade.binary && ((!upgrade.seed && !upgrade.id) || (upgrade.seed && /^[a-p]{32}$/.test(upgrade.id ?? ''))),
+  'Pass the newer executable and, optionally, a closed test profile and its Store extension ID');
+const checkGroups = scenario === '--workspace-restore' || !!upgrade;
 const tabCount = 20;
 const profile = await mkdtemp(join(tmpdir(), 'chromanion-restore-test-'));
 const requests = [];
@@ -36,7 +41,7 @@ const server = createServer((request, response) => {
     return;
   }
   const id = match[1];
-  if (scenario === '--workspace-restore') {
+  if (checkGroups) {
     if (id === '19') response.setHeader('Set-Cookie', 'workspace_test=shared; Max-Age=600; Path=/; HttpOnly; SameSite=Lax');
     if (id === '0') sharedCookieOnTabZero = (request.headers.cookie ?? '').split('; ').includes('workspace_test=shared');
   }
@@ -68,13 +73,14 @@ let nextId = 0;
 const pending = new Map();
 function command(method, params = {}, sessionId) {
   const id = ++nextId;
+  const connection = socket;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error('No reply to ' + method));
     }, 15000);
-    pending.set(id, { resolve, reject, timer });
-    socket.send(JSON.stringify({ id, method, params, sessionId }));
+    pending.set(id, { resolve, reject, timer, method, connection });
+    connection.send(JSON.stringify({ id, method, params, sessionId }));
   });
 }
 
@@ -84,23 +90,35 @@ async function start(restore) {
   await rm(endpoint, { force: true });
   const startupArgs = restore ? [] : [origin + '/tab/0'];
   if (restore && scenario !== '--default-startup') startupArgs.push('--restore-last-session');
-  child = spawn(binary, [
+  child = spawn(restore && upgrade ? upgrade.binary : binary, [
     '--headless=new', '--no-first-run', '--no-default-browser-check',
+    '--enable-logging=stderr', '--log-level=1',
     '--remote-debugging-port=0', '--user-data-dir=' + profile,
-    ...(['--extension', '--workspace-restore'].includes(scenario)
+    ...((scenario === '--extension' || checkGroups)
       ? ['--load-extension=' + fileURLToPath(new URL('./extension/', import.meta.url))]
       : []),
     ...startupArgs,
-  ], { windowsHide: true, stdio: 'ignore' });
+  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  const nativeErrors = [];
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    if (process.env.CHROMANION_TEST_BROWSER_LOG) appendFileSync(process.env.CHROMANION_TEST_BROWSER_LOG, chunk);
+    for (const line of chunk.split(/\r?\n/)) {
+      if (/ERROR:|FATAL:/.test(line)) nativeErrors.push(line);
+    }
+    if (nativeErrors.length > 10) nativeErrors.splice(0, nativeErrors.length - 10);
+  });
   await once(child, 'spawn');
   exited = once(child, 'exit');
   const [port, path] = await until(async () => {
-    if (child.exitCode !== null) throw new Error('Browser exited: ' + child.exitCode);
+    if (child.exitCode !== null) {
+      throw new Error(['Browser exited: ' + child.exitCode, ...nativeErrors].join('\n'));
+    }
     const lines = (await readFile(endpoint, 'utf8').catch(() => '')).trim().split(/\r?\n/);
     return lines.length === 2 && lines[1].startsWith('/devtools/') && lines;
   }, 'browser control endpoint');
-  socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-  socket.addEventListener('message', ({ data }) => {
+  const connection = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+  socket = connection;
+  connection.addEventListener('message', ({ data }) => {
     const { id, result, error } = JSON.parse(data);
     const call = pending.get(id);
     if (!call) return;
@@ -109,14 +127,15 @@ async function start(restore) {
     if (error) call.reject(new Error(error.message));
     else call.resolve(result);
   });
-  socket.addEventListener('close', () => {
-    for (const { reject, timer } of pending.values()) {
-      clearTimeout(timer);
-      reject(new Error('Browser disconnected'));
+  connection.addEventListener('close', () => {
+    for (const [id, call] of pending) {
+      if (call.connection !== connection) continue;
+      pending.delete(id);
+      clearTimeout(call.timer);
+      call.reject(new Error(['Browser disconnected during ' + call.method, ...nativeErrors].join('\n')));
     }
-    pending.clear();
   });
-  await once(socket, 'open');
+  await once(connection, 'open');
 }
 
 async function stop() {
@@ -144,7 +163,7 @@ async function prepareSession() {
     .find(t => t.type === 'page' && t.url === origin + '/tab/0'), 'initial test tab');
   await command('Target.activateTarget', { targetId: opener.targetId });
   await until(() => requests.includes('/script/0'), 'visit initial tab');
-  if (scenario === '--workspace-restore') {
+  if (checkGroups) {
     await until(() => requests.includes('/icon/0'), 'seed an icon for the first tab');
   }
   for (let i = 1; i < tabCount; ++i) {
@@ -152,7 +171,7 @@ async function prepareSession() {
     await command('Target.activateTarget', { targetId });
     await until(() => requests.includes('/script/' + i), 'visit seed tab ' + i);
   }
-  if (scenario === '--workspace-restore') {
+  if (checkGroups) {
     const call = await testExtension();
     seededGroups = await call(`(async () => {
       const tabs = (await chrome.tabs.query({})).filter(t => t.url?.startsWith(${JSON.stringify(origin + '/tab/')}));
@@ -168,6 +187,13 @@ async function prepareSession() {
     })()`);
     assert.deepEqual(Object.values(seededGroups).map(members => members.length), [7, 7, 6]);
   }
+  if (upgrade) {
+    const target = await command('Target.createTarget', { url: 'chrome://settings/appearance' });
+    const settings = await appearancePage(target.targetId);
+    await settings.vertical(true);
+    if (!(await settings.pref('vertical_tabs.on_right'))) await settings.flipSide(true);
+    await command('Target.closeTarget', { targetId: target.targetId });
+  }
   const lastURL = origin + '/tab/19';
   const targets = (await command('Target.getTargets')).targetInfos;
   await command('Target.activateTarget', { targetId: targets.find(t => t.url === lastURL).targetId });
@@ -175,6 +201,8 @@ async function prepareSession() {
 }
 
 async function checkRestore() {
+  const previous = upgrade ? { version: (await command('Browser.getVersion')).product,
+    extension: upgrade.id ? await installedStoreExtension(upgrade.id) : null } : null;
   await prepareSession();
   requests.length = 0;
   await start(true);
@@ -184,7 +212,7 @@ async function checkRestore() {
   console.log('Restored document requests:', destinations().length, 'of', tabCount);
   assert.deepEqual(destinations(), ['/tab/19']);
   assert.deepEqual(requests.filter(p => /^\/(?:tab|script|icon)\/\d+$/.test(p) && !p.endsWith('/19')), []);
-  if (scenario === '--workspace-restore') {
+  if (checkGroups) {
     const call = await testExtension();
     const groups = await call(`(async () => {
       const result = {};
@@ -208,19 +236,39 @@ async function checkRestore() {
   await command('Target.activateTarget', { targetId: next.targetId });
   await until(() => requests.includes('/script/0'), 'first display of another restored tab');
   assert.deepEqual(requests.filter(p => p.startsWith('/tab/')), ['/tab/19', '/tab/0']);
-  if (scenario === '--workspace-restore') assert.ok(sharedCookieOnTabZero, 'Cookie shared across restored workspaces');
+  if (checkGroups) assert.ok(sharedCookieOnTabZero, 'Cookie shared across restored workspaces');
+  if (upgrade) {
+    const version = (await command('Browser.getVersion')).product;
+    assert.ok(version.split('/').pop().localeCompare(previous.version.split('/').pop(), 'en', {numeric:true}) > 0);
+    if (upgrade.id) assert.deepEqual(await installedStoreExtension(upgrade.id), previous.extension);
+    const target = await command('Target.createTarget', { url: 'chrome://settings/appearance' });
+    const settings = await appearancePage(target.targetId);
+    assert.equal(await settings.pref('vertical_tabs.enabled'), true);
+    assert.equal(await settings.pref('vertical_tabs.on_right'), true);
+    console.log('PASS: upgrade', previous.version, '->', version, JSON.stringify(previous.extension));
+  }
   console.log('PASS: only the displayed pages navigated and ran their scripts');
 }
 
 async function idleSample() {
   const processes = async () => (await command('SystemInfo.getProcessInfo')).processInfo;
-  await delay(3000);
-  const before = new Map((await processes()).map(p => [p.id, p.cpuTime]));
-  const startTime = performance.now();
-  await delay(3000);
-  const after = await processes();
-  const elapsedSeconds = (performance.now() - startTime) / 1000;
-  const cpuSeconds = after.reduce((sum, p) => sum + Math.max(0, p.cpuTime - (before.get(p.id) ?? 0)), 0);
+  const deadline = Date.now() + 90000;
+  let after, cpuPercent;
+  do {
+    const count = requests.length;
+    await delay(8000);
+    if (requests.length !== count) continue;
+    const before = new Map((await processes()).map(p => [p.id, p.cpuTime]));
+    const startTime = performance.now();
+    await delay(3000);
+    after = await processes();
+    if (requests.length !== count) continue;
+    const elapsedSeconds = (performance.now() - startTime) / 1000;
+    const cpuSeconds = after.reduce((sum, p) => sum + Math.max(0, p.cpuTime - (before.get(p.id) ?? 0)), 0);
+    cpuPercent = 100 * cpuSeconds / elapsedSeconds;
+    break;
+  } while (Date.now() < deadline);
+  assert.ok(Number.isFinite(cpuPercent), 'Unable to sample an idle browser without requests to the fixture');
   const ids = after.map(p => Number(p.id)).filter(id => Number.isSafeInteger(id) && id > 0);
   assert.ok(ids.length);
   const { stdout } = await promisify(execFile)('powershell.exe', [
@@ -229,7 +277,7 @@ async function idleSample() {
   ], { windowsHide: true });
   const privateBytes = Number(stdout.trim());
   assert.ok(privateBytes > 0);
-  return { privateMiB: privateBytes / 2 ** 20, idleCpuPercentOfOneCore: 100 * cpuSeconds / elapsedSeconds };
+  return { privateMiB: privateBytes / 2 ** 20, idleCpuPercentOfOneCore: cpuPercent };
 }
 
 async function measure() {
@@ -337,6 +385,27 @@ async function checkExtension() {
   console.log('PASS: extension create, replace, close and activation preserved lazy loading');
 }
 
+async function installedStoreExtension(id) {
+  const { targetId } = await command('Target.createTarget', { url: 'chrome://extensions/' });
+  try {
+    const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+    await until(async () => (await command('Runtime.evaluate', {
+      expression: 'typeof globalThis.chrome?.developerPrivate?.getExtensionsInfo === "function"',
+    }, sessionId)).result.value, 'extensions manager');
+    const { result } = await command('Runtime.evaluate', {
+      expression: `new Promise(resolve => chrome.developerPrivate.getExtensionsInfo({}, list => {
+        const e = list.find(x => x.id === ${JSON.stringify(id)});
+        resolve(e ? {id:e.id, name:e.name, version:e.version, state:e.state, location:e.location} : null);
+      }))`, awaitPromise: true, returnByValue: true,
+    }, sessionId);
+    assert.equal(result.value?.location, 'FROM_STORE');
+    assert.equal(result.value.state, 'ENABLED');
+    return result.value;
+  } finally {
+    await command('Target.closeTarget', { targetId });
+  }
+}
+
 async function checkTwoWindows() {
   const targets = async () => (await command('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
   await until(() => requests.includes('/script/0'), 'first window ready');
@@ -347,13 +416,24 @@ async function checkTwoWindows() {
   await stop();
   requests.length = 0;
   await start(true);
-  await until(() => requests.includes('/script/0'), 'foreground window restored');
-  const other = await until(async () => (await targets()).find(t => t.url === origin + '/tab/30'), 'second window restored');
+  await until(() => requests.includes('/script/0') || requests.includes('/script/30'), 'foreground window restored');
   await delay(3000);
-  assert.deepEqual(requests.filter(p => p.endsWith('/30')), [], 'Inactive window loaded before activation');
+  const loaded = ['/tab/0', '/tab/30'].filter(path => requests.includes(path));
+  assert.equal(loaded.length, 1, 'Exactly one restored window may navigate');
+  const pages = await targets();
+  const foreground = pages.find(t => t.url === origin + loaded[0]);
+  const { sessionId } = await command('Target.attachToTarget', { targetId: foreground.targetId, flatten: true });
+  const { result } = await command('Runtime.evaluate', {
+    expression: 'document.visibilityState === "visible" && document.hasFocus()',
+  }, sessionId);
+  assert.equal(result.value, true, 'The loaded document must belong to the foreground window');
+  const otherId = loaded[0] === '/tab/0' ? 30 : 0;
+  const other = pages.find(t => t.url === origin + '/tab/' + otherId);
+  assert.ok(other, 'Inactive window restored with its URL');
+  assert.deepEqual(requests.filter(p => p.endsWith('/' + otherId)), [], 'Inactive window loaded before activation');
   await command('Target.activateTarget', { targetId: other.targetId });
-  await until(() => requests.includes('/script/30'), 'second window activated');
-  assert.equal(requests.filter(p => p === '/tab/30').length, 1);
+  await until(() => requests.includes('/script/' + otherId), 'second window activated');
+  assert.equal(requests.filter(p => p === '/tab/' + otherId).length, 1);
   console.log('PASS: the second restored window waited for activation');
 }
 
@@ -416,13 +496,23 @@ async function checkAppearance() {
   settings = await appearancePage(restored.targetId);
   assert.equal(await settings.pref('vertical_tabs.enabled'), true);
   assert.equal(await settings.pref('vertical_tabs.on_right'), true);
+  // Measure the layout change independently of which window Windows restored
+  // to the foreground. The new background page must be cold before the action.
+  const cold = await command('Target.createTarget', { url: origin + '/tab/51', background: true, newWindow: false });
+  await delay(500);
+  assert.deepEqual(requests.filter(p => p.endsWith('/51')), [], 'The background page must start pending');
+  const before = requests.filter(p => p.startsWith('/tab/'));
   await settings.flipSide(false);
   await settings.vertical(false);
-  assert.deepEqual(requests.filter(p => p.startsWith('/tab/')), [], 'Settings woke a restored background page');
+  await delay(500);
+  assert.deepEqual(requests.filter(p => p.startsWith('/tab/')), before, 'Settings woke a background page');
+  await command('Target.activateTarget', { targetId: cold.targetId });
+  await until(() => requests.includes('/script/51'), 'visit the pending page after the layout change');
   console.log('PASS: all three positions are reachable in Settings, survive restart and preserve pending pages');
 }
 
 try {
+  if (upgrade?.seed) await cp(upgrade.seed, profile, { recursive: true });
   await start(false);
   if (['--background-link', '--pending-restart'].includes(scenario)) await checkBackgroundLink();
   else if (scenario === '--extension') await checkExtension();
@@ -430,6 +520,24 @@ try {
   else if (scenario === '--appearance') await checkAppearance();
   else if (scenario === '--measure') await measure();
   else await checkRestore();
+} catch (error) {
+  if (process.env.CHROMANION_TEST_DIAGNOSTICS === '1' && socket?.readyState === WebSocket.OPEN) {
+    console.error('Requests at failure:', JSON.stringify(requests));
+    const { targetInfos } = await command('Target.getTargets');
+    for (const target of targetInfos.filter(t => t.type === 'page')) {
+      try {
+        const { sessionId } = await command('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+        const history = await command('Page.getNavigationHistory', {}, sessionId);
+        const document = await command('Runtime.evaluate', {
+          expression: '({url:location.href,visibility:document.visibilityState,focus:document.hasFocus()})', returnByValue: true,
+        }, sessionId);
+        console.error('Test tab at failure:', JSON.stringify({ url: target.url, history, document: document.result.value }));
+      } catch (diagnosticError) {
+        console.error('Test tab:', target.url, diagnosticError.message);
+      }
+    }
+  }
+  throw error;
 } finally {
   try {
     await stop();

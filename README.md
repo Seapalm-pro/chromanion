@@ -8,6 +8,8 @@ Le bouton **Espaces** de la barre d’onglets permet de créer un espace, de le 
 
 Dans **Paramètres → Apparence**, choisir la barre du haut ou la barre latérale. En mode latéral, **Afficher les onglets à droite** permet de changer de côté. L’apparence par défaut suit Windows. Le réglage de démarrage permet de choisir entre la reprise de session, un nouvel onglet et des pages définies.
 
+Pour installer une extension, ouvrir sa fiche sur le **Chrome Web Store** et utiliser **Ajouter à Chromanion…** dans le bandeau du navigateur. Chromanion récupère le manifeste auprès du Store, vérifie les règles du profil et présente la boîte de dialogue de permissions de Chromium. L’extension installée se gère dans `chrome://extensions`.
+
 ## Compiler sur Windows
 
 La base est Chromium **158.0.8127.89**. Le SHA exact est dans [revision.txt](chromium/revision.txt). Prévoir Visual Studio Build Tools 2026 avec MSVC x64, MFC/ATL, le Windows SDK 10.0.28000.2270 et ses Debugging Tools. [Prérequis de la révision épinglée](https://chromium.googlesource.com/chromium/src/+/1de57fa19722fa6d6841d4f596c394d015580656/docs/windows_build_instructions.md)
@@ -59,6 +61,12 @@ if ($LASTEXITCODE) { throw 'Échec de compilation de Chromanion' }
 
 Dans `chrome://version`, le chemin de profil par défaut attendu sur Windows se trouve sous `%LOCALAPPDATA%\Chromanion\User Data`. Le premier essai du Store se fait sur ce profil en ouvrant une fiche publique, en acceptant les permissions, puis en vérifiant l’action de l’extension avant et après redémarrage et sa désinstallation.
 
+Pour obtenir un dossier prêt à lancer, exécuter la commande suivante avec une destination neuve. Le script utilise le manifeste de distribution Windows de Chromium et applique l’autorisation de lecture et d’exécution des sous-processus isolés au dossier exporté.
+
+```powershell
+& "$repo\chromium\export.ps1" -Source "$checkout\src" -Destination "$checkout\app"
+```
+
 ## Vérifier le premier affichage
 
 Depuis le dépôt Chromanion, ces tests Node.js (22 ou supérieur) ouvrent le binaire indiqué dans un profil temporaire. Un serveur HTTP sur la boucle locale enregistre les navigations, les requêtes des scripts et les icônes.
@@ -80,18 +88,22 @@ Le premier test prépare vingt onglets, ferme le navigateur proprement, restaure
 
 `--appearance` utilise les contrôles de la page Apparence, bascule entre les trois dispositions et vérifie leur persistance sans réveiller la page laissée en arrière-plan.
 
-Pour comparer deux binaires sur une machine au repos, utiliser le même script avec `--measure`. Il effectue cinq relances du processus avec le cache OS disponible, chronomètre la réponse de la page active après deux rappels de rendu et rapporte la mémoire privée cumulée en Mio et le CPU rapporté à un cœur. Le JSON contient les mesures individuelles et leurs médianes après restauration, puis après visite des vingt onglets.
+Pour comparer deux binaires sur une machine au repos, utiliser le même script avec `--measure`. Il effectue cinq relances avec le cache OS disponible sur vingt pages de même origine locale. Le démarrage est chronométré jusqu’à la réponse de la page active après deux rappels de rendu. Après huit secondes sans requête, le test mesure le CPU pendant trois secondes et relève la mémoire privée cumulée en Mio. L’échantillon est repris si une page contacte le serveur pendant ces trois secondes. Le JSON contient les valeurs individuelles et les médianes après restauration, puis après visite des vingt onglets.
 
 Les tests C++ utilisent les lanceurs natifs de Chromium. Depuis le répertoire `src` du checkout préparé :
 
 ```powershell
 autoninja -C out\Chromanion chrome/test:chromanion_tab_tests chrome/test:chromanion_browser_tests
-.\out\Chromanion\chromanion_tab_tests.exe --gtest_filter=TabStripModelTest.WorkspaceReturnsToLastVisitedPage
-.\out\Chromanion\chromanion_browser_tests.exe --gtest_filter=VerticalTabStripRegionViewTest.PositionChangesKeepPageAndInput:BrowserWidgetColorProviderTest.SystemAppearancePreservesInput --test-launcher-jobs=1
+.\out\Chromanion\chromanion_tab_tests.exe --gtest_filter=TabStripModelTest.WorkspaceReturnsToLastVisitedPage:ChromanionStoreTest.*
+.\out\Chromanion\chromanion_browser_tests.exe --gtest_filter=VerticalTabStripRegionViewTest.PositionChangesKeepPageAndInput:VerticalTabStripRegionViewTest.WorkspaceRenameUsesVisibleAnchor:BrowserWidgetColorProviderTest.SystemAppearancePreservesInput --test-launcher-jobs=1
 ```
+
+Pour capturer les six dispositions natives, définir `CHROMANION_QA_IMAGE_DIR` sur un dossier de sortie et lancer `chromanion_browser_tests.exe --gtest_filter=ChromanionVisualTest.SystemThemeAndTabPosition --enable-pixel-output-in-tests`.
 
 ## Intégrer une version corrective de Chromium
 
 Relever le SHA de la version stable Windows dans [ChromiumDash](https://chromiumdash.appspot.com/releases?platform=Windows). Dans une branche de mise à jour de ce dépôt, modifier `chromium/revision.txt` et synchroniser un checkout dédié à ce SHA. Exécuter `chromium/apply.ps1 -Source <checkout> -Check`, adapter les correctifs dont le contexte a changé, puis construire le binaire avec les mêmes arguments GN.
 
 Pour tester la migration, fermer la version précédente et copier son **profil de test**. Ouvrir la copie avec le nouveau binaire et `--user-data-dir=<copie>`. Contrôler les noms et l’ordre des espaces, le dernier onglet sélectionné, le côté de la barre et l’action d’une extension déjà installée. Rejouer les scénarios de chargement à la demande avant de distribuer le nouveau binaire. Une installation locale de développement reçoit ses correctifs en reconstruisant Chromanion à la révision validée.
+
+Le scénario `node tests/restore-on-display.mjs <ancien-exe> --upgrade <nouvel-exe>` effectue cette répétition avec un profil neuf. Ajouter le chemin d’un profil de test fermé et l’identifiant d’une extension du Store pour vérifier aussi sa persistance. Le scénario travaille alors sur une copie temporaire.
