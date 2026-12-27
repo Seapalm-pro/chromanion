@@ -575,11 +575,21 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    white-space: nowrap;
     line-height: 1;
   }
   .ws-rail-btn .ws-rail-glyph svg.icon {
     width: 16.5px;
     height: 16.5px;
+  }
+  .ws-glyph-text {
+    font-size: 11px !important;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
   }
   .ws-rail-btn.active::before {
     opacity: 1;
@@ -1337,13 +1347,23 @@
     background: var(--bg-elevated);
   }
 
+  .top-tabs-track {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   .top-tabs-scroll {
     position: relative;
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
     gap: 3px;
+    padding: 2px 1px;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-behavior: smooth;
@@ -1351,10 +1371,51 @@
   .top-tabs-scroll::-webkit-scrollbar {
     display: none;
   }
+  .top-tabs-scroll.is-overflowing {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--fade-left, 0px),
+      #000 calc(100% - var(--fade-right, 0px)),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--fade-left, 0px),
+      #000 calc(100% - var(--fade-right, 0px)),
+      transparent 100%
+    );
+  }
+  .top-new-tab-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+  .top-new-tab-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .top-tabs-track.is-overflowing .top-new-tab-btn {
+    position: relative;
+    margin-left: 2px;
+  }
+  .top-tabs-track.is-overflowing .top-new-tab-btn::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: 7px;
+    bottom: 7px;
+    width: 1px;
+    background: var(--border-strong);
+    pointer-events: none;
+  }
   .sliding-top-indicator {
     position: absolute;
     left: 0;
-    bottom: 0;
+    bottom: 2px;
     width: 100px;
     height: 2px;
     border-radius: 99px;
@@ -3636,12 +3697,14 @@
       <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <div id="top-ws-drop-bar" class="top-ws-drop-bar"></div>
-    <div id="top-tabs-scroll" class="top-tabs-scroll">
-      <div id="top-tab-indicator" class="sliding-top-indicator" aria-hidden="true"></div>
+    <div id="top-tabs-track" class="top-tabs-track">
+      <div id="top-tabs-scroll" class="top-tabs-scroll" role="tablist">
+        <div id="top-tab-indicator" class="sliding-top-indicator" aria-hidden="true"></div>
+      </div>
+      <button id="top-new-tab-btn" class="icon-btn top-new-tab-btn" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
     </div>
-    <button id="top-new-tab-btn" class="icon-btn" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
-      <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
   </div>
 
   <!-- SIDEBAR (Left / Right Layouts) -->
@@ -4238,6 +4301,24 @@
     }
   }
 
+  function updateTopTabsOverflow() {
+    const track = document.getElementById("top-tabs-track");
+    const scroller = document.getElementById("top-tabs-scroll");
+    if (!track || !scroller || scroller.offsetParent === null) return;
+    const overflowing = scroller.scrollWidth - scroller.clientWidth > 1;
+    track.classList.toggle("is-overflowing", overflowing);
+    scroller.classList.toggle("is-overflowing", overflowing);
+    if (overflowing) {
+      const fadeL = scroller.scrollLeft > 2 ? "14px" : "0px";
+      const fadeR = (scroller.scrollLeft + scroller.clientWidth) < (scroller.scrollWidth - 2) ? "14px" : "0px";
+      scroller.style.setProperty("--fade-left", fadeL);
+      scroller.style.setProperty("--fade-right", fadeR);
+    } else {
+      scroller.style.removeProperty("--fade-left");
+      scroller.style.removeProperty("--fade-right");
+    }
+  }
+
   function updateSlidingIndicators() {
     // 1. Sidebar tabs rail indicator
     const sbList = document.getElementById("sidebar-tabs");
@@ -4258,6 +4339,7 @@
     const topScroll = document.getElementById("top-tabs-scroll");
     const topInd = document.getElementById("top-tab-indicator");
     if (topScroll && topInd) {
+      updateTopTabsOverflow();
       const activeTop = topScroll.querySelector(".top-tab.active");
       if (activeTop && topScroll.offsetParent !== null) {
         const inset = activeTop.classList.contains("pinned") ? 7 : 10;
@@ -4451,15 +4533,48 @@
     return isDark ? found.hexDark : found.hexLight;
   }
 
+  const WS_BUILT_IN_ICONS = new Set([
+    ...WS_SVG_ICONS.map(i => `svg:${i.id}`),
+    ...WS_EMOJI_CATEGORIES.flatMap(c => c.items.map(it => it.v)),
+  ]);
+  const graphemeSegmenter = typeof Intl !== "undefined" && Intl.Segmenter
+    ? new Intl.Segmenter("fr", { granularity: "grapheme" })
+    : null;
+
+  function splitGraphemes(str) {
+    if (!str) return [];
+    if (graphemeSegmenter) {
+      return Array.from(graphemeSegmenter.segment(str), s => s.segment);
+    }
+    return Array.from(str);
+  }
+
+  function normalizeWorkspaceIconDisplay(iconVal) {
+    const raw = String(iconVal || "🌐").trim();
+    if (!raw) return { text: "🌐", isText: false };
+    const segs = splitGraphemes(raw);
+    const firstEmoji = segs.find(g => /\p{Extended_Pictographic}/u.test(g));
+    if (firstEmoji) {
+      return { text: firstEmoji, isText: false };
+    }
+    const short = segs.slice(0, 2).join("").trim();
+    if (!short) return { text: "🌐", isText: false };
+    const isAsciiText = /^[a-zA-Z0-9._-]+$/.test(short);
+    return { text: isAsciiText ? short.toUpperCase() : short, isText: isAsciiText };
+  }
+
   function renderWorkspaceIcon(el, iconVal, sizeClass = "") {
     if (!el) return;
     const raw = String(iconVal || "🌐").trim();
     if (raw.startsWith("svg:")) {
       const id = raw.slice(4);
       const path = WS_SVG_MAP[id] || WS_SVG_MAP.globe;
+      el.classList.remove("ws-glyph-text");
       el.innerHTML = `<svg class="icon${sizeClass ? " " + sizeClass : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
     } else {
-      el.textContent = raw || "🌐";
+      const norm = normalizeWorkspaceIconDisplay(raw);
+      el.classList.toggle("ws-glyph-text", norm.isText);
+      el.textContent = norm.text;
     }
   }
 
@@ -7401,6 +7516,7 @@
     }
 
     const sameWorkspace = lastRenderedWsId === ws.id;
+    const topNewTabBtn = document.getElementById("top-new-tab-btn");
     const beforeRects = new Map();
     if (sameWorkspace && !prefersReducedMotion()) {
       for (const el of sbTabNodes.values()) {
@@ -7411,6 +7527,9 @@
       }
       for (const el of topTabNodes.values()) {
         if (el.offsetParent !== null) beforeRects.set(el, el.getBoundingClientRect());
+      }
+      if (topNewTabBtn && topNewTabBtn.offsetParent !== null) {
+        beforeRects.set(topNewTabBtn, topNewTabBtn.getBoundingClientRect());
       }
     }
 
@@ -7560,6 +7679,9 @@
     reconcileOrder(topContainer, orderedTop, "top-tab-indicator");
 
     if (sameWorkspace) {
+      if (topNewTabBtn && beforeRects.has(topNewTabBtn)) {
+        survivingForFlip.push(topNewTabBtn);
+      }
       runFlipAnimations(beforeRects, survivingForFlip);
     }
 
@@ -8078,7 +8200,9 @@
       const customEmoji = document.createElement("input");
       customEmoji.className = "text-input";
       customEmoji.placeholder = "Autre emoji (Win + .) ou 1–2 initiales";
-      customEmoji.value = String(draftIcon).startsWith("svg:") ? "" : draftIcon;
+      customEmoji.maxLength = 12;
+      customEmoji.value = WS_BUILT_IN_ICONS.has(String(draftIcon)) ? "" : normalizeWorkspaceIconDisplay(draftIcon).text;
+      customEmoji.addEventListener("focus", () => customEmoji.select());
       customRow.appendChild(customEmoji);
 
       icTop.append(searchWrap, catTabs, icGrid);
@@ -8161,7 +8285,7 @@
           eb.addEventListener("click", () => {
             draftIcon = entry.value;
             activeModal.draftIcon = draftIcon;
-            customEmoji.value = draftIcon.startsWith("svg:") ? "" : draftIcon;
+            customEmoji.value = "";
             icGrid.querySelectorAll(".emoji-btn.active").forEach(b => b.classList.remove("active"));
             eb.classList.add("active");
             syncPreviewAndColors();
@@ -8228,7 +8352,8 @@
       customEmoji.addEventListener("input", () => {
         const val = customEmoji.value.trim();
         if (val) {
-          draftIcon = val;
+          const norm = normalizeWorkspaceIconDisplay(val);
+          draftIcon = norm.text;
           activeModal.draftIcon = draftIcon;
           icGrid.querySelectorAll(".emoji-btn.active").forEach(b => b.classList.remove("active"));
           syncPreviewAndColors();
@@ -8600,7 +8725,7 @@
   document.getElementById("nt-open-resources").addEventListener("click", () => send({ cmd: "open_settings", section: "resources" }));
 
   // Trailing drop area for tabs
-  ["sidebar-tabs", "top-tabs-scroll"].forEach(containerId => {
+  ["sidebar-tabs", "top-tabs-scroll", "top-tabs-track"].forEach(containerId => {
     const el = document.getElementById(containerId);
     if (!el) return;
     el.addEventListener("dragover", (e) => {
@@ -8619,6 +8744,34 @@
       }
     });
   });
+
+  // Top tab strip ergonomics: double-click empty space opens a new tab, mouse wheel scrolls horizontally
+  const topTabsTrack = document.getElementById("top-tabs-track");
+  if (topTabsTrack) {
+    topTabsTrack.addEventListener("dblclick", (e) => {
+      if (e.target === topTabsTrack) {
+        send({ cmd: "new_tab" });
+      }
+    });
+  }
+  const topTabsScroll = document.getElementById("top-tabs-scroll");
+  if (topTabsScroll) {
+    let topScrollRaf = 0;
+    topTabsScroll.addEventListener("scroll", () => {
+      if (topScrollRaf) return;
+      topScrollRaf = requestAnimationFrame(() => {
+        topScrollRaf = 0;
+        updateTopTabsOverflow();
+      });
+    }, { passive: true });
+    topTabsScroll.addEventListener("wheel", (e) => {
+      if (topTabsScroll.scrollWidth <= topTabsScroll.clientWidth + 1) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
+        e.preventDefault();
+        topTabsScroll.scrollBy({ left: e.deltaY, behavior: "auto" });
+      }
+    }, { passive: false });
+  }
 
   // Drag hover over sidebar workspace selector opens workspace drawer
   const sbWsBtn = document.getElementById("sidebar-ws-btn");
