@@ -1,0 +1,498 @@
+use crate::downloads::{DownloadItem, DownloadStatus};
+use crate::extensions::{extract_store_id, InstalledExtension};
+use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
+use crate::resources::ResourceSnapshot;
+use crate::state::{
+    BrowserSettings, LayoutMode, SessionState, StartupBehavior, TabLoadState, ThemePreference,
+    WorkspaceDisplayMode,
+};
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum FromUi {
+    Ready,
+    Navigate {
+        input: String,
+    },
+    Back,
+    Forward,
+    Reload,
+    NewTab {
+        url: Option<String>,
+        background: Option<bool>,
+    },
+    ActivateTab {
+        tab_id: u64,
+    },
+    CloseTab {
+        tab_id: u64,
+    },
+    UnloadTab {
+        tab_id: u64,
+    },
+    UnloadOtherTabs,
+    TogglePinTab {
+        tab_id: u64,
+    },
+    ReorderTab {
+        tab_id: u64,
+        target_index: usize,
+    },
+    MoveTabToWorkspace {
+        tab_id: u64,
+        workspace_id: u64,
+    },
+    MoveTabToWindow {
+        tab_id: u64,
+        target_window_id: u64,
+    },
+    MoveTabToNewWindow {
+        tab_id: u64,
+    },
+    OpenUrlInPrivate {
+        url: String,
+    },
+    NewWindow {
+        #[serde(default)]
+        private: bool,
+        url: Option<String>,
+    },
+    CloseWindow,
+    FocusWindow {
+        window_id: u64,
+    },
+    SwitchWorkspace {
+        workspace_id: u64,
+    },
+    CreateWorkspace {
+        name: String,
+        icon: String,
+        color: String,
+    },
+    UpdateWorkspace {
+        workspace_id: u64,
+        name: String,
+        icon: String,
+        color: String,
+    },
+    DeleteWorkspace {
+        workspace_id: u64,
+    },
+    SetLayout {
+        layout: LayoutMode,
+    },
+    SetWorkspaceDisplay {
+        display: WorkspaceDisplayMode,
+    },
+    ToggleSidebarCollapsed,
+    SetTheme {
+        theme: ThemePreference,
+    },
+    SetStartup {
+        startup: StartupBehavior,
+    },
+    SetMemorySaver {
+        enabled: bool,
+        timeout_secs: u64,
+        max_loaded_tabs: usize,
+        protect_pinned: bool,
+        protect_audible: bool,
+    },
+    SetSearchEngine {
+        template: String,
+    },
+    OpenSettings {
+        section: Option<String>,
+    },
+    OpenBookmarks,
+    OpenHistory,
+    SetShowBookmarksBar {
+        show: bool,
+    },
+    AddBookmark {
+        url: String,
+        title: String,
+        folder: Option<String>,
+    },
+    UpdateBookmark {
+        id: u64,
+        title: String,
+        url: String,
+        folder: String,
+    },
+    RemoveBookmark {
+        id: u64,
+    },
+    RemoveBookmarkByUrl {
+        url: String,
+    },
+    QueryAutocomplete {
+        query: String,
+    },
+    QueryHistory {
+        query: String,
+        limit: Option<usize>,
+    },
+    DeleteHistoryEntry {
+        id: u64,
+    },
+    ClearHistory {
+        range: ClearHistoryRange,
+    },
+    SetOverlayOpen {
+        open: bool,
+    },
+    NextTab,
+    PrevTab,
+    ActivateTabIndex {
+        index: usize,
+    },
+    // Chrome Extensions Bridge commands
+    InstallExtensionStore {
+        input: String,
+    },
+    InstallExtensionLocal {
+        path: String,
+    },
+    ToggleExtension {
+        key: String,
+        enabled: bool,
+    },
+    RemoveExtension {
+        key: String,
+    },
+    ClickExtensionAction {
+        key: String,
+    },
+    OpenExtensionOptions {
+        key: String,
+    },
+    CloseExtensionPopup,
+    // Downloads Manager commands
+    OpenDownloads,
+    CancelDownload {
+        download_id: u64,
+    },
+    OpenDownloadFile {
+        download_id: u64,
+    },
+    RevealDownloadInFolder {
+        download_id: u64,
+    },
+    RemoveDownload {
+        download_id: u64,
+    },
+    ClearFinishedDownloads,
+    OpenDownloadsFolder,
+    SetDownloadDir {
+        path: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum FromContent {
+    OpenBackgroundLink { url: String },
+    Shortcut { action: String },
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiTab {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub pinned: bool,
+    pub load_state: TabLoadState,
+    pub is_audible: bool,
+    pub auto_unloaded: bool,
+    pub sleep_in_secs: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiWorkspace {
+    pub id: u64,
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+    pub active_tab_id: Option<u64>,
+    pub tabs: Vec<UiTab>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiWindowSummary {
+    pub id: u64,
+    pub is_private: bool,
+    pub is_current: bool,
+    pub active_title: String,
+    pub tab_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiExtension {
+    pub key: String,
+    pub wv2_id: Option<String>,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub enabled: bool,
+    pub has_icon: bool,
+    pub has_popup: bool,
+    pub has_options: bool,
+    pub badge_text: String,
+    pub badge_color: String,
+    pub title: String,
+    pub source: String,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiDownload {
+    pub id: u64,
+    pub url: String,
+    pub filename: String,
+    pub file_path: String,
+    pub mime_type: String,
+    pub bytes_received: u64,
+    pub total_bytes: Option<u64>,
+    pub status: DownloadStatus,
+    pub started_at: u64,
+    pub completed_at: Option<u64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiSnapshot {
+    pub window_id: u64,
+    pub is_private: bool,
+    pub window_count: usize,
+    pub private_window_count: usize,
+    pub windows: Vec<UiWindowSummary>,
+    pub workspaces: Vec<UiWorkspace>,
+    pub active_workspace_id: u64,
+    pub active_tab_id: Option<u64>,
+    pub active_url: String,
+    pub active_title: String,
+    pub active_is_internal: bool,
+    pub settings: BrowserSettings,
+    pub effective_theme: &'static str,
+    pub total_tabs: usize,
+    pub loaded_tabs: usize,
+    pub deferred_tabs: usize,
+    pub extensions: Vec<UiExtension>,
+    pub active_popup_ext: Option<String>,
+    pub store_listing_id: Option<String>,
+    pub ext_status: Option<String>,
+    pub downloads: Vec<UiDownload>,
+    pub active_downloads: usize,
+    pub effective_download_dir: String,
+    pub download_status: Option<String>,
+    pub awaiting_focus: bool,
+    pub auto_unloaded_count: usize,
+    pub ram_mb: u64,
+    pub process_count: usize,
+    pub active_is_bookmarked: bool,
+    pub bookmarks: Vec<Bookmark>,
+    pub recent_history: Vec<HistoryEntry>,
+    pub history_count: usize,
+}
+
+impl UiSnapshot {
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_window(
+        session: &SessionState,
+        places: &PlacesStore,
+        win_id: u64,
+        system_dark: bool,
+        extensions: &[InstalledExtension],
+        active_popup_ext: Option<&str>,
+        ext_status: Option<&str>,
+        downloads: &[DownloadItem],
+        effective_download_dir: &str,
+        download_status: Option<&str>,
+        awaiting_focus: bool,
+        auto_unloaded_count: usize,
+        resources: ResourceSnapshot,
+    ) -> Option<Self> {
+        let win = session.window(win_id)?;
+        let now = Instant::now();
+        let effective_theme = if win.is_private {
+            "dark"
+        } else {
+            match session.settings.theme {
+                ThemePreference::System => {
+                    if system_dark {
+                        "dark"
+                    } else {
+                        "light"
+                    }
+                }
+                ThemePreference::Dark => "dark",
+                ThemePreference::Light => "light",
+            }
+        };
+
+        let active_tab = win.active_tab();
+        let active_tab_id = active_tab.map(|t| t.id);
+        let active_url = active_tab.map(|t| t.url.clone()).unwrap_or_default();
+        let active_title = active_tab
+            .map(|t| t.display_title())
+            .unwrap_or_else(|| "Chromanion".to_string());
+        let active_is_internal = active_tab.map(|t| t.is_internal()).unwrap_or(true);
+        let (total_tabs, loaded_tabs, deferred_tabs) = win.tab_counts();
+
+        let store_listing_id = if !win.is_private
+            && (active_url.contains("chromewebstore.google.com/detail/")
+                || active_url.contains("chrome.google.com/webstore/detail/"))
+        {
+            extract_store_id(&active_url)
+        } else {
+            None
+        };
+
+        let workspaces = win
+            .workspaces
+            .iter()
+            .map(|ws| UiWorkspace {
+                id: ws.id,
+                name: ws.name.clone(),
+                icon: ws.icon.clone(),
+                color: ws.color.clone(),
+                active_tab_id: ws.active_tab_id,
+                tabs: ws
+                    .tabs
+                    .iter()
+                    .map(|t| UiTab {
+                        id: t.id,
+                        url: t.url.clone(),
+                        title: t.display_title(),
+                        pinned: t.pinned,
+                        load_state: t.load_state,
+                        is_audible: t.is_audible,
+                        auto_unloaded: t.auto_unloaded,
+                        sleep_in_secs: win.seconds_until_sleep(&session.settings, t, now),
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        // Hide extensions in private windows (WebView2 extensions are bound to the normal profile).
+        let ui_extensions = if win.is_private {
+            Vec::new()
+        } else {
+            extensions
+                .iter()
+                .map(|e| UiExtension {
+                    key: e.key.clone(),
+                    wv2_id: e.wv2_id.clone(),
+                    name: e.name.clone(),
+                    version: e.version.clone(),
+                    description: e.description.clone(),
+                    enabled: e.enabled,
+                    has_icon: e.icon_path.is_some(),
+                    has_popup: e.effective_popup().is_some(),
+                    has_options: e.options_page.is_some(),
+                    badge_text: e.badge_text.clone(),
+                    badge_color: e.badge_color.clone(),
+                    title: e.display_title().to_string(),
+                    source: e.source.clone(),
+                    permissions: e.permissions.clone(),
+                })
+                .collect()
+        };
+
+        // List open windows (normal windows see all windows for switching, and tab moves only show same-mode).
+        // Private windows only expose private windows in their switcher so normal titles are never leaked.
+        let windows = session
+            .windows
+            .iter()
+            .filter(|w| !win.is_private || w.is_private)
+            .map(|w| UiWindowSummary {
+                id: w.id,
+                is_private: w.is_private,
+                is_current: w.id == win.id,
+                active_title: w
+                    .active_tab()
+                    .map(|t| t.display_title())
+                    .unwrap_or_else(|| "Chromanion".to_string()),
+                tab_count: w.workspaces.iter().map(|ws| ws.tabs.len()).sum(),
+            })
+            .collect();
+
+        let active_is_bookmarked = !active_is_internal && places.is_bookmarked(&active_url);
+
+        // Normal windows hide ephemeral private-window downloads; private windows see session downloads.
+        let visible_downloads: Vec<&DownloadItem> = downloads
+            .iter()
+            .filter(|d| win.is_private || !d.is_private)
+            .collect();
+        let active_downloads = visible_downloads
+            .iter()
+            .filter(|d| d.status == DownloadStatus::InProgress)
+            .count();
+        let ui_downloads = visible_downloads
+            .into_iter()
+            .map(|d| UiDownload {
+                id: d.id,
+                url: d.url.clone(),
+                filename: d.filename.clone(),
+                file_path: d.file_path.clone(),
+                mime_type: d.mime_type.clone(),
+                bytes_received: d.bytes_received,
+                total_bytes: d.total_bytes,
+                status: d.status,
+                started_at: d.started_at,
+                completed_at: d.completed_at,
+                error: d.error.clone(),
+            })
+            .collect();
+
+        Some(Self {
+            window_id: win.id,
+            is_private: win.is_private,
+            window_count: session.windows.len(),
+            private_window_count: session.private_window_count(),
+            windows,
+            workspaces,
+            active_workspace_id: win.active_workspace_id,
+            active_tab_id,
+            active_url,
+            active_title,
+            active_is_internal,
+            settings: session.settings.clone(),
+            effective_theme,
+            total_tabs,
+            loaded_tabs,
+            deferred_tabs,
+            extensions: ui_extensions,
+            active_popup_ext: if win.is_private {
+                None
+            } else {
+                active_popup_ext.map(|s| s.to_string())
+            },
+            store_listing_id,
+            ext_status: if win.is_private {
+                None
+            } else {
+                ext_status.map(|s| s.to_string())
+            },
+            downloads: ui_downloads,
+            active_downloads,
+            effective_download_dir: effective_download_dir.to_string(),
+            download_status: download_status.map(|s| s.to_string()),
+            awaiting_focus,
+            auto_unloaded_count,
+            ram_mb: resources.total_ram_mb,
+            process_count: resources.process_count,
+            active_is_bookmarked,
+            bookmarks: places.bookmarks.clone(),
+            recent_history: if win.is_private {
+                Vec::new()
+            } else {
+                places.recent_history(6)
+            },
+            history_count: places.history.len(),
+        })
+    }
+}

@@ -1,0 +1,2083 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub const NEWTAB_URL: &str = "chromanion://newtab";
+pub const SETTINGS_URL: &str = "chromanion://settings";
+pub const EXTENSIONS_URL: &str = "chromanion://extensions";
+pub const BOOKMARKS_URL: &str = "chromanion://bookmarks";
+pub const HISTORY_URL: &str = "chromanion://history";
+pub const DOWNLOADS_URL: &str = "chromanion://downloads";
+pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q={}";
+pub const DEFAULT_MEMORY_SAVER_TIMEOUT_SECS: u64 = 1800; // 30 minutes (Chromanion spec)
+
+pub const WORKSPACE_COLORS: &[&str] = &[
+    "blue", "cyan", "green", "amber", "orange", "red", "pink", "purple", "slate",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutMode {
+    #[default]
+    Left,
+    Right,
+    Top,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceDisplayMode {
+    #[default]
+    Selector,
+    Sidebar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupBehavior {
+    #[default]
+    RestoreSession,
+    NewTab,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TabLoadState {
+    #[default]
+    Deferred,
+    Loading,
+    Loaded,
+    Internal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tab {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(skip)]
+    pub load_state: TabLoadState,
+    #[serde(skip)]
+    pub last_active_at: Option<Instant>,
+    #[serde(skip)]
+    pub is_audible: bool,
+    #[serde(skip)]
+    pub auto_unloaded: bool,
+}
+
+impl Tab {
+    pub fn new_internal(id: u64) -> Self {
+        Self {
+            id,
+            url: NEWTAB_URL.to_string(),
+            title: "Nouvel onglet".to_string(),
+            pinned: false,
+            load_state: TabLoadState::Internal,
+            last_active_at: Some(Instant::now()),
+            is_audible: false,
+            auto_unloaded: false,
+        }
+    }
+
+    pub fn from_url(id: u64, url: String, background: bool) -> Self {
+        let normalized_url = if url.trim().is_empty() {
+            NEWTAB_URL.to_string()
+        } else {
+            url
+        };
+        let internal = is_internal_url(&normalized_url);
+        let initial_title = if internal {
+            internal_page_title(&normalized_url).to_string()
+        } else {
+            normalized_url
+                .strip_prefix("https://")
+                .or_else(|| normalized_url.strip_prefix("http://"))
+                .unwrap_or(&normalized_url)
+                .trim_end_matches('/')
+                .to_string()
+        };
+        Self {
+            id,
+            url: normalized_url,
+            title: initial_title,
+            pinned: false,
+            load_state: if internal {
+                TabLoadState::Internal
+            } else {
+                TabLoadState::Deferred
+            },
+            last_active_at: if background {
+                None
+            } else {
+                Some(Instant::now())
+            },
+            is_audible: false,
+            auto_unloaded: false,
+        }
+    }
+
+    pub fn is_internal(&self) -> bool {
+        is_internal_url(&self.url)
+    }
+
+    pub fn display_title(&self) -> String {
+        if !self.title.trim().is_empty() {
+            return self.title.clone();
+        }
+        if self.is_internal() {
+            return internal_page_title(&self.url).to_string();
+        }
+        self.url
+            .strip_prefix("https://")
+            .or_else(|| self.url.strip_prefix("http://"))
+            .unwrap_or(&self.url)
+            .trim_end_matches('/')
+            .to_string()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Workspace {
+    pub id: u64,
+    pub name: String,
+    #[serde(default = "default_workspace_icon")]
+    pub icon: String,
+    #[serde(default = "default_workspace_color")]
+    pub color: String,
+    pub tabs: Vec<Tab>,
+    pub active_tab_id: Option<u64>,
+}
+
+fn default_workspace_icon() -> String {
+    "🌐".to_string()
+}
+
+fn default_workspace_color() -> String {
+    "blue".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrowserSettings {
+    #[serde(default)]
+    pub layout: LayoutMode,
+    #[serde(default)]
+    pub workspace_display: WorkspaceDisplayMode,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub theme: ThemePreference,
+    #[serde(default)]
+    pub startup: StartupBehavior,
+    #[serde(default = "default_search_template")]
+    pub search_engine_url: String,
+    #[serde(default = "default_true")]
+    pub memory_saver_enabled: bool,
+    #[serde(default = "default_memory_saver_timeout")]
+    pub memory_saver_timeout_secs: u64,
+    #[serde(default)]
+    pub max_loaded_tabs: usize,
+    #[serde(default = "default_true")]
+    pub protect_pinned_tabs: bool,
+    #[serde(default = "default_true")]
+    pub protect_audible_tabs: bool,
+    #[serde(default)]
+    pub show_bookmarks_bar: bool,
+    #[serde(default)]
+    pub download_dir: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_memory_saver_timeout() -> u64 {
+    DEFAULT_MEMORY_SAVER_TIMEOUT_SECS
+}
+
+fn default_search_template() -> String {
+    DEFAULT_SEARCH_TEMPLATE.to_string()
+}
+
+impl Default for BrowserSettings {
+    fn default() -> Self {
+        Self {
+            layout: LayoutMode::Left,
+            workspace_display: WorkspaceDisplayMode::Selector,
+            sidebar_collapsed: false,
+            theme: ThemePreference::System,
+            startup: StartupBehavior::RestoreSession,
+            search_engine_url: DEFAULT_SEARCH_TEMPLATE.to_string(),
+            memory_saver_enabled: true,
+            memory_saver_timeout_secs: DEFAULT_MEMORY_SAVER_TIMEOUT_SECS,
+            max_loaded_tabs: 0,
+            protect_pinned_tabs: true,
+            protect_audible_tabs: true,
+            show_bookmarks_bar: false,
+            download_dir: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowState {
+    pub id: u64,
+    /// Ephemeral incognito window (`with_incognito(true)`). Never persisted to `session.json`.
+    #[serde(skip)]
+    pub is_private: bool,
+    pub workspaces: Vec<Workspace>,
+    pub active_workspace_id: u64,
+}
+
+impl WindowState {
+    pub fn active_workspace(&self) -> Option<&Workspace> {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == self.active_workspace_id)
+    }
+
+    pub fn active_workspace_mut(&mut self) -> Option<&mut Workspace> {
+        let id = self.active_workspace_id;
+        self.workspaces.iter_mut().find(|w| w.id == id)
+    }
+
+    pub fn active_tab(&self) -> Option<&Tab> {
+        let ws = self.active_workspace()?;
+        let tid = ws.active_tab_id?;
+        ws.tabs.iter().find(|t| t.id == tid)
+    }
+
+    pub fn active_tab_id(&self) -> Option<u64> {
+        self.active_workspace().and_then(|w| w.active_tab_id)
+    }
+
+    pub fn find_tab(&self, tab_id: u64) -> Option<(u64, &Tab)> {
+        for ws in &self.workspaces {
+            if let Some(tab) = ws.tabs.iter().find(|t| t.id == tab_id) {
+                return Some((ws.id, tab));
+            }
+        }
+        None
+    }
+
+    pub fn find_tab_mut(&mut self, tab_id: u64) -> Option<(u64, &mut Tab)> {
+        for ws in &mut self.workspaces {
+            let ws_id = ws.id;
+            if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == tab_id) {
+                return Some((ws_id, tab));
+            }
+        }
+        None
+    }
+
+    pub fn tab_counts(&self) -> (usize, usize, usize) {
+        let mut total = 0;
+        let mut loaded = 0;
+        let mut deferred = 0;
+        for ws in &self.workspaces {
+            for tab in &ws.tabs {
+                total += 1;
+                match tab.load_state {
+                    TabLoadState::Loaded | TabLoadState::Loading => loaded += 1,
+                    TabLoadState::Deferred => deferred += 1,
+                    TabLoadState::Internal => {}
+                }
+            }
+        }
+        (total, loaded, deferred)
+    }
+
+    pub fn stamp_active_tab_now(&mut self) {
+        if let Some(aid) = self.active_tab_id() {
+            if let Some((_, tab)) = self.find_tab_mut(aid) {
+                tab.last_active_at = Some(Instant::now());
+                tab.auto_unloaded = false;
+            }
+        }
+    }
+
+    pub fn seconds_until_sleep(
+        &self,
+        settings: &BrowserSettings,
+        tab: &Tab,
+        now: Instant,
+    ) -> Option<u64> {
+        if !settings.memory_saver_enabled || settings.memory_saver_timeout_secs == 0 {
+            return None;
+        }
+        if self.active_tab_id() == Some(tab.id) || tab.is_internal() {
+            return None;
+        }
+        if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
+            return None;
+        }
+        if (settings.protect_pinned_tabs && tab.pinned)
+            || (settings.protect_audible_tabs && tab.is_audible)
+        {
+            return None;
+        }
+        let last = tab.last_active_at.unwrap_or(now);
+        let elapsed = now.saturating_duration_since(last).as_secs();
+        Some(settings.memory_saver_timeout_secs.saturating_sub(elapsed))
+    }
+}
+
+/// Legacy single-window `session.json` schema (v1) kept for seamless backward-compatible loading.
+#[derive(Debug, Deserialize)]
+struct LegacyBrowserState {
+    next_id: u64,
+    workspaces: Vec<Workspace>,
+    active_workspace_id: u64,
+    #[serde(default)]
+    settings: BrowserSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionState {
+    pub next_id: u64,
+    pub active_window_id: u64,
+    pub windows: Vec<WindowState>,
+    #[serde(default)]
+    pub settings: BrowserSettings,
+}
+
+#[derive(Debug, Serialize)]
+struct PersistedSession<'a> {
+    next_id: u64,
+    active_window_id: u64,
+    windows: Vec<&'a WindowState>,
+    settings: &'a BrowserSettings,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StateMutation {
+    /// Tab IDs whose WebViews must be destroyed (closed, deleted workspace, or moved across windows).
+    pub destroy_webviews: Vec<u64>,
+    /// Tab IDs whose WebViews should be unloaded (memory saver) without removing the tab.
+    pub unload_webviews: Vec<u64>,
+    /// Whether the active tab changed or needs ensuring/navigation.
+    pub active_tab_changed: bool,
+    /// Whether the persisted normal session should be saved to disk.
+    pub dirty: bool,
+}
+
+impl SessionState {
+    pub fn new_default() -> Self {
+        let mut session = Self {
+            next_id: 1,
+            active_window_id: 0,
+            windows: Vec::new(),
+            settings: BrowserSettings::default(),
+        };
+        let (win_id, _) = session.create_window(false, Vec::new());
+        session.active_window_id = win_id;
+        session
+    }
+
+    /// Starts directly in private mode (`--private` / `--incognito`): reads user `settings`
+    /// from `session.json` if available, without restoring or overwriting normal windows.
+    pub fn new_private_with_settings_from(path: &Path) -> Self {
+        let settings = fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|val| val.get("settings").cloned())
+            .and_then(|s| serde_json::from_value::<BrowserSettings>(s).ok())
+            .unwrap_or_default();
+
+        let mut session = Self {
+            next_id: 1,
+            active_window_id: 0,
+            windows: Vec::new(),
+            settings,
+        };
+        let (win_id, _) = session.create_window(true, Vec::new());
+        session.active_window_id = win_id;
+        session
+    }
+
+    pub fn load_or_default(path: &Path) -> Self {
+        let raw = match fs::read_to_string(path) {
+            Ok(r) => r,
+            Err(_) => return Self::new_default(),
+        };
+
+        let parsed: Option<SessionState> = serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|val| {
+                if val.get("windows").is_some() {
+                    serde_json::from_value::<SessionState>(val).ok()
+                } else {
+                    serde_json::from_value::<LegacyBrowserState>(val)
+                        .ok()
+                        .map(|legacy| {
+                            // Ensure window ID 1 does not collide with workspace/tab IDs from v1.
+                            let win_id = 1;
+                            SessionState {
+                                next_id: legacy.next_id.max(2),
+                                active_window_id: win_id,
+                                windows: vec![WindowState {
+                                    id: win_id,
+                                    is_private: false,
+                                    workspaces: legacy.workspaces,
+                                    active_workspace_id: legacy.active_workspace_id,
+                                }],
+                                settings: legacy.settings,
+                            }
+                        })
+                }
+            });
+
+        let mut state = match parsed {
+            Some(s) => s,
+            None => return Self::new_default(),
+        };
+
+        state.normalize_after_load();
+
+        // If user chose NewTab on startup, open a fresh internal tab in the active window's
+        // active workspace so restored tabs remain strictly deferred until explicitly visited.
+        if state.settings.startup == StartupBehavior::NewTab {
+            let win_id = state.active_window_id;
+            if let Some(ws_id) = state.window(win_id).map(|w| w.active_workspace_id) {
+                let _ = state.open_tab(win_id, ws_id, NEWTAB_URL.to_string(), false);
+            }
+        }
+
+        state
+    }
+
+    /// Ensures structural invariants across all windows and resets all external tabs to `Deferred`
+    /// so zero background requests fire on session restore.
+    pub fn normalize_after_load(&mut self) {
+        if self.windows.is_empty() {
+            *self = Self::new_default();
+            return;
+        }
+
+        let mut max_id = self.next_id.max(1);
+        let mut seen_win_ids = std::collections::HashSet::new();
+
+        for win in &mut self.windows {
+            if win.id == 0 || !seen_win_ids.insert(win.id) {
+                win.id = max_id;
+                max_id += 1;
+                seen_win_ids.insert(win.id);
+            }
+            max_id = max_id.max(win.id + 1);
+            for ws in &mut win.workspaces {
+                max_id = max_id.max(ws.id + 1);
+                if !WORKSPACE_COLORS.contains(&ws.color.as_str()) {
+                    ws.color = default_workspace_color();
+                }
+                if ws.icon.trim().is_empty() {
+                    ws.icon = default_workspace_icon();
+                }
+                if ws.name.trim().is_empty() {
+                    ws.name = "Espace".to_string();
+                }
+                for tab in &mut ws.tabs {
+                    max_id = max_id.max(tab.id + 1);
+                    tab.load_state = if tab.is_internal() {
+                        TabLoadState::Internal
+                    } else {
+                        TabLoadState::Deferred
+                    };
+                    tab.last_active_at = None;
+                    tab.is_audible = false;
+                    tab.auto_unloaded = false;
+                }
+            }
+        }
+        self.next_id = max_id;
+
+        for w_idx in 0..self.windows.len() {
+            if self.windows[w_idx].workspaces.is_empty() {
+                let ws_id = self.alloc_id();
+                let tab_id = self.alloc_id();
+                self.windows[w_idx].workspaces.push(Workspace {
+                    id: ws_id,
+                    name: "Espace principal".to_string(),
+                    icon: "🌐".to_string(),
+                    color: "blue".to_string(),
+                    tabs: vec![Tab::new_internal(tab_id)],
+                    active_tab_id: Some(tab_id),
+                });
+                self.windows[w_idx].active_workspace_id = ws_id;
+            } else {
+                let ws_len = self.windows[w_idx].workspaces.len();
+                for idx in 0..ws_len {
+                    if self.windows[w_idx].workspaces[idx].tabs.is_empty() {
+                        let tab_id = self.alloc_id();
+                        self.windows[w_idx].workspaces[idx]
+                            .tabs
+                            .push(Tab::new_internal(tab_id));
+                        self.windows[w_idx].workspaces[idx].active_tab_id = Some(tab_id);
+                    } else {
+                        let active_valid = self.windows[w_idx].workspaces[idx]
+                            .active_tab_id
+                            .map(|aid| {
+                                self.windows[w_idx].workspaces[idx]
+                                    .tabs
+                                    .iter()
+                                    .any(|t| t.id == aid)
+                            })
+                            .unwrap_or(false);
+                        if !active_valid {
+                            let first_id = self.windows[w_idx].workspaces[idx].tabs[0].id;
+                            self.windows[w_idx].workspaces[idx].active_tab_id = Some(first_id);
+                        }
+                    }
+                }
+                let active_ws = self.windows[w_idx].active_workspace_id;
+                if !self.windows[w_idx]
+                    .workspaces
+                    .iter()
+                    .any(|w| w.id == active_ws)
+                {
+                    self.windows[w_idx].active_workspace_id = self.windows[w_idx].workspaces[0].id;
+                }
+            }
+        }
+
+        if !self.windows.iter().any(|w| w.id == self.active_window_id) {
+            self.active_window_id = self.windows[0].id;
+        }
+    }
+
+    /// Saves ONLY non-private windows to `session.json`.
+    /// When zero normal windows exist (e.g. private-only run), leaves `session.json` untouched.
+    pub fn save_to_disk(&self, path: &Path) -> std::io::Result<()> {
+        let normal_windows: Vec<&WindowState> =
+            self.windows.iter().filter(|w| !w.is_private).collect();
+        if normal_windows.is_empty() {
+            return Ok(());
+        }
+
+        let active_window_id = if normal_windows.iter().any(|w| w.id == self.active_window_id) {
+            self.active_window_id
+        } else {
+            normal_windows[0].id
+        };
+
+        let payload = PersistedSession {
+            next_id: self.next_id,
+            active_window_id,
+            windows: normal_windows,
+            settings: &self.settings,
+        };
+
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(&payload)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, json)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn alloc_id(&mut self) -> u64 {
+        let id = self.next_id.max(1);
+        self.next_id = id + 1;
+        id
+    }
+
+    pub fn window(&self, win_id: u64) -> Option<&WindowState> {
+        self.windows.iter().find(|w| w.id == win_id)
+    }
+
+    pub fn window_mut(&mut self, win_id: u64) -> Option<&mut WindowState> {
+        self.windows.iter_mut().find(|w| w.id == win_id)
+    }
+
+    pub fn is_window_private(&self, win_id: u64) -> bool {
+        self.window(win_id).map(|w| w.is_private).unwrap_or(false)
+    }
+
+    pub fn normal_window_count(&self) -> usize {
+        self.windows.iter().filter(|w| !w.is_private).count()
+    }
+
+    pub fn private_window_count(&self) -> usize {
+        self.windows.iter().filter(|w| w.is_private).count()
+    }
+
+    pub fn find_tab(&self, tab_id: u64) -> Option<(u64, u64, &Tab)> {
+        for win in &self.windows {
+            if let Some((ws_id, tab)) = win.find_tab(tab_id) {
+                return Some((win.id, ws_id, tab));
+            }
+        }
+        None
+    }
+
+    pub fn find_tab_mut(&mut self, tab_id: u64) -> Option<(u64, u64, &mut Tab)> {
+        for win in &mut self.windows {
+            let win_id = win.id;
+            if let Some((ws_id, tab)) = win.find_tab_mut(tab_id) {
+                return Some((win_id, ws_id, tab));
+            }
+        }
+        None
+    }
+
+    pub fn find_workspace_window(&self, workspace_id: u64) -> Option<u64> {
+        self.windows
+            .iter()
+            .find(|w| w.workspaces.iter().any(|ws| ws.id == workspace_id))
+            .map(|w| w.id)
+    }
+
+    /// Creates a new normal or ephemeral private window.
+    /// When `initial_urls` is empty, creates a single `chromanion://newtab`.
+    /// When multiple URLs are given, the first is active and the rest stay strictly `Deferred`.
+    pub fn create_window(&mut self, is_private: bool, initial_urls: Vec<String>) -> (u64, StateMutation) {
+        let win_id = self.alloc_id();
+        let ws_id = self.alloc_id();
+
+        let tabs: Vec<Tab> = if initial_urls.is_empty() {
+            vec![Tab::new_internal(self.alloc_id())]
+        } else {
+            initial_urls
+                .into_iter()
+                .enumerate()
+                .map(|(i, u)| {
+                    let tid = self.alloc_id();
+                    Tab::from_url(tid, u, i > 0)
+                })
+                .collect()
+        };
+        let active_tab_id = tabs.first().map(|t| t.id);
+
+        let ws = if is_private {
+            Workspace {
+                id: ws_id,
+                name: "Navigation privée".to_string(),
+                icon: "🕵️".to_string(),
+                color: "purple".to_string(),
+                tabs,
+                active_tab_id,
+            }
+        } else {
+            Workspace {
+                id: ws_id,
+                name: "Espace principal".to_string(),
+                icon: "🌐".to_string(),
+                color: "blue".to_string(),
+                tabs,
+                active_tab_id,
+            }
+        };
+
+        self.windows.push(WindowState {
+            id: win_id,
+            is_private,
+            workspaces: vec![ws],
+            active_workspace_id: ws_id,
+        });
+
+        (
+            win_id,
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Removes a window from the session and returns `(was_private, mutation_with_destroyed_tabs)`.
+    pub fn close_window(&mut self, win_id: u64) -> Option<(bool, StateMutation)> {
+        let pos = self.windows.iter().position(|w| w.id == win_id)?;
+        let removed = self.windows.remove(pos);
+        let was_private = removed.is_private;
+        let destroy_webviews: Vec<u64> = removed
+            .workspaces
+            .into_iter()
+            .flat_map(|ws| ws.tabs.into_iter().map(|t| t.id))
+            .collect();
+
+        if self.active_window_id == win_id {
+            self.active_window_id = self
+                .windows
+                .iter()
+                .find(|w| !w.is_private)
+                .or_else(|| self.windows.first())
+                .map(|w| w.id)
+                .unwrap_or(0);
+        }
+
+        Some((
+            was_private,
+            StateMutation {
+                destroy_webviews,
+                active_tab_changed: false,
+                dirty: !was_private,
+                ..Default::default()
+            },
+        ))
+    }
+
+    pub fn create_workspace(
+        &mut self,
+        win_id: u64,
+        name: String,
+        icon: String,
+        color: String,
+    ) -> StateMutation {
+        let Some(ws_count) = self.window(win_id).map(|w| w.workspaces.len()) else {
+            return StateMutation::default();
+        };
+        let is_private = self.is_window_private(win_id);
+        let ws_id = self.alloc_id();
+        let tab_id = self.alloc_id();
+
+        let clean_name = if name.trim().is_empty() {
+            format!("Espace {}", ws_count + 1)
+        } else {
+            name.trim().to_string()
+        };
+        let clean_icon = if icon.trim().is_empty() {
+            default_workspace_icon()
+        } else {
+            icon.trim().to_string()
+        };
+        let clean_color = if WORKSPACE_COLORS.contains(&color.as_str()) {
+            color
+        } else {
+            WORKSPACE_COLORS[ws_count % WORKSPACE_COLORS.len()].to_string()
+        };
+
+        if let Some(win) = self.window_mut(win_id) {
+            win.stamp_active_tab_now();
+            win.workspaces.push(Workspace {
+                id: ws_id,
+                name: clean_name,
+                icon: clean_icon,
+                color: clean_color,
+                tabs: vec![Tab::new_internal(tab_id)],
+                active_tab_id: Some(tab_id),
+            });
+            win.active_workspace_id = ws_id;
+        }
+
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn update_workspace(
+        &mut self,
+        win_id: u64,
+        workspace_id: u64,
+        name: String,
+        icon: String,
+        color: String,
+    ) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == workspace_id) else {
+            return StateMutation::default();
+        };
+        if !name.trim().is_empty() {
+            ws.name = name.trim().to_string();
+        }
+        if !icon.trim().is_empty() {
+            ws.icon = icon.trim().to_string();
+        }
+        if WORKSPACE_COLORS.contains(&color.as_str()) {
+            ws.color = color;
+        }
+        StateMutation {
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn delete_workspace(&mut self, win_id: u64, workspace_id: u64) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let needs_replacement = {
+            let Some(win) = self.window(win_id) else {
+                return StateMutation::default();
+            };
+            if !win.workspaces.iter().any(|w| w.id == workspace_id) {
+                return StateMutation::default();
+            }
+            win.workspaces.len() == 1
+        };
+
+        let replacement_ids = if needs_replacement {
+            Some((self.alloc_id(), self.alloc_id()))
+        } else {
+            None
+        };
+
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let Some(pos) = win.workspaces.iter().position(|w| w.id == workspace_id) else {
+            return StateMutation::default();
+        };
+        let removed = win.workspaces.remove(pos);
+        let destroy_webviews: Vec<u64> = removed.tabs.into_iter().map(|t| t.id).collect();
+
+        if let Some((ws_id, tab_id)) = replacement_ids {
+            win.workspaces.push(Workspace {
+                id: ws_id,
+                name: if is_private {
+                    "Navigation privée".to_string()
+                } else {
+                    "Espace principal".to_string()
+                },
+                icon: if is_private {
+                    "🕵️".to_string()
+                } else {
+                    "🌐".to_string()
+                },
+                color: if is_private {
+                    "purple".to_string()
+                } else {
+                    "blue".to_string()
+                },
+                tabs: vec![Tab::new_internal(tab_id)],
+                active_tab_id: Some(tab_id),
+            });
+            win.active_workspace_id = ws_id;
+        } else if win.active_workspace_id == workspace_id {
+            let next_idx = pos.min(win.workspaces.len() - 1);
+            win.active_workspace_id = win.workspaces[next_idx].id;
+        }
+
+        StateMutation {
+            destroy_webviews,
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn switch_workspace(&mut self, win_id: u64, workspace_id: u64) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        if win.active_workspace_id == workspace_id {
+            return StateMutation::default();
+        }
+        if !win.workspaces.iter().any(|w| w.id == workspace_id) {
+            return StateMutation::default();
+        }
+        win.stamp_active_tab_now();
+        win.active_workspace_id = workspace_id;
+        win.stamp_active_tab_now();
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    /// Opens a tab in the specified window & workspace.
+    /// When `background` is true, the tab stays `Deferred` with ZERO network requests
+    /// until the user activates it for the first time.
+    pub fn open_tab(
+        &mut self,
+        win_id: u64,
+        workspace_id: u64,
+        url: String,
+        background: bool,
+    ) -> (u64, StateMutation) {
+        let is_private = self.is_window_private(win_id);
+        if !background {
+            if let Some(win) = self.window_mut(win_id) {
+                win.stamp_active_tab_now();
+            }
+        }
+        let tab_id = self.alloc_id();
+        let tab = Tab::from_url(tab_id, url, background);
+
+        if let Some(win) = self.window_mut(win_id) {
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == workspace_id) {
+                let insert_pos = if let Some(active_id) = ws.active_tab_id {
+                    ws.tabs
+                        .iter()
+                        .position(|t| t.id == active_id)
+                        .map(|p| p + 1)
+                        .unwrap_or(ws.tabs.len())
+                } else {
+                    ws.tabs.len()
+                };
+                ws.tabs.insert(insert_pos, tab);
+                if !background {
+                    ws.active_tab_id = Some(tab_id);
+                }
+            }
+            if !background {
+                win.active_workspace_id = workspace_id;
+            }
+        }
+
+        (
+            tab_id,
+            StateMutation {
+                active_tab_changed: !background,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn activate_tab(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, _, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        win.stamp_active_tab_now();
+        let mut target_ws = None;
+        for ws in &mut win.workspaces {
+            if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == tab_id) {
+                tab.last_active_at = Some(Instant::now());
+                tab.auto_unloaded = false;
+                ws.active_tab_id = Some(tab_id);
+                target_ws = Some(ws.id);
+                break;
+            }
+        }
+        let Some(ws_id) = target_ws else {
+            return (None, StateMutation::default());
+        };
+        win.active_workspace_id = ws_id;
+        (
+            Some(win_id),
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn close_tab(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let becomes_empty = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == ws_id))
+            .map(|ws| ws.tabs.len() <= 1)
+            .unwrap_or(false);
+        let replacement_id = if becomes_empty {
+            Some(self.alloc_id())
+        } else {
+            None
+        };
+
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(wi) = win.workspaces.iter().position(|ws| ws.id == ws_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(ti) = win.workspaces[wi].tabs.iter().position(|t| t.id == tab_id) else {
+            return (None, StateMutation::default());
+        };
+
+        let was_active = win.workspaces[wi].active_tab_id == Some(tab_id);
+        win.workspaces[wi].tabs.remove(ti);
+
+        // Spec: closing the last tab of a workspace keeps the workspace alive with a new tab.
+        if let Some(rep_id) = replacement_id {
+            win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
+            win.workspaces[wi].active_tab_id = Some(rep_id);
+        } else if was_active {
+            let next_idx = ti.min(win.workspaces[wi].tabs.len() - 1);
+            let next_id = win.workspaces[wi].tabs[next_idx].id;
+            win.workspaces[wi].active_tab_id = Some(next_id);
+            win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
+            win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+        }
+
+        let affected_active_ws = win.workspaces[wi].id == win.active_workspace_id;
+
+        (
+            Some(win_id),
+            StateMutation {
+                destroy_webviews: vec![tab_id],
+                active_tab_changed: was_active && affected_active_ws,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn unload_tab(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, _, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        // Never unload the currently visible active tab of its window.
+        if self.window(win_id).and_then(|w| w.active_tab_id()) == Some(tab_id) {
+            return (Some(win_id), StateMutation::default());
+        }
+        let Some((_, _, tab)) = self.find_tab_mut(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        if tab.is_internal() || tab.load_state == TabLoadState::Deferred {
+            return (Some(win_id), StateMutation::default());
+        }
+        tab.load_state = TabLoadState::Deferred;
+        tab.is_audible = false;
+        tab.auto_unloaded = false;
+        (
+            Some(win_id),
+            StateMutation {
+                unload_webviews: vec![tab_id],
+                dirty: false,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn unload_other_tabs(&mut self, win_id: u64) -> StateMutation {
+        let protect_pinned = self.settings.protect_pinned_tabs;
+        let protect_audible = self.settings.protect_audible_tabs;
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let active_id = win.active_tab_id();
+        let mut unloaded = Vec::new();
+        for ws in &mut win.workspaces {
+            for tab in &mut ws.tabs {
+                if Some(tab.id) == active_id || tab.is_internal() {
+                    continue;
+                }
+                if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                    continue;
+                }
+                if tab.load_state != TabLoadState::Deferred {
+                    tab.load_state = TabLoadState::Deferred;
+                    tab.is_audible = false;
+                    tab.auto_unloaded = false;
+                    unloaded.push(tab.id);
+                }
+            }
+        }
+        StateMutation {
+            unload_webviews: unloaded,
+            dirty: false,
+            ..Default::default()
+        }
+    }
+
+    pub fn set_tab_audible(&mut self, tab_id: u64, audible: bool) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.is_audible != audible {
+            tab.is_audible = audible;
+            if !audible {
+                tab.last_active_at = Some(Instant::now());
+            }
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+
+    /// Automatic Memory Saver sweep across ALL windows:
+    /// 1) Unloads eligible background tabs idle for >= `memory_saver_timeout_secs`.
+    /// 2) If `max_loaded_tabs > 0`, unloads oldest eligible background tabs (LRU) globally until within cap.
+    /// Never unloads any window's active tab, internal tabs, or protected pinned/audible tabs.
+    /// Returns `(win_id, tab_id)` pairs that were unloaded.
+    pub fn collect_tabs_to_auto_unload(&mut self, now: Instant) -> Vec<(u64, u64)> {
+        if !self.settings.memory_saver_enabled {
+            return Vec::new();
+        }
+
+        let timeout = Duration::from_secs(self.settings.memory_saver_timeout_secs);
+        let protect_pinned = self.settings.protect_pinned_tabs;
+        let protect_audible = self.settings.protect_audible_tabs;
+        let max_loaded = self.settings.max_loaded_tabs;
+
+        let mut unloaded = Vec::new();
+
+        // Pass 1: Inactivity timeout across all windows
+        if timeout.as_secs() > 0 {
+            for win in &mut self.windows {
+                let active_id = win.active_tab_id();
+                for ws in &mut win.workspaces {
+                    for tab in &mut ws.tabs {
+                        if Some(tab.id) == active_id || tab.is_internal() {
+                            continue;
+                        }
+                        if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
+                            continue;
+                        }
+                        if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                            continue;
+                        }
+                        let last = tab.last_active_at.get_or_insert(now);
+                        if now.saturating_duration_since(*last) >= timeout {
+                            tab.load_state = TabLoadState::Deferred;
+                            tab.is_audible = false;
+                            tab.auto_unloaded = true;
+                            unloaded.push((win.id, tab.id));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 2: Global LRU cap on loaded WebViews across all windows
+        if max_loaded > 0 {
+            let mut total_loaded = 0usize;
+            let mut candidates: Vec<(u64, u64, Instant)> = Vec::new();
+
+            for win in &self.windows {
+                let active_id = win.active_tab_id();
+                for ws in &win.workspaces {
+                    for tab in &ws.tabs {
+                        if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
+                            continue;
+                        }
+                        total_loaded += 1;
+                        if Some(tab.id) == active_id || tab.is_internal() {
+                            continue;
+                        }
+                        if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                            continue;
+                        }
+                        candidates.push((win.id, tab.id, tab.last_active_at.unwrap_or(now)));
+                    }
+                }
+            }
+
+            if total_loaded > max_loaded {
+                candidates.sort_by_key(|(_, _, ts)| *ts);
+                let excess = total_loaded - max_loaded;
+                for (wid, tid, _) in candidates.into_iter().take(excess) {
+                    if let Some((_, _, tab)) = self.find_tab_mut(tid) {
+                        tab.load_state = TabLoadState::Deferred;
+                        tab.is_audible = false;
+                        tab.auto_unloaded = true;
+                        unloaded.push((wid, tid));
+                    }
+                }
+            }
+        }
+
+        unloaded
+    }
+
+    pub fn toggle_pin_tab(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, _, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        for ws in &mut win.workspaces {
+            if let Some(pos) = ws.tabs.iter().position(|t| t.id == tab_id) {
+                let mut tab = ws.tabs.remove(pos);
+                tab.pinned = !tab.pinned;
+                let pinned_count = ws.tabs.iter().take_while(|t| t.pinned).count();
+                ws.tabs.insert(pinned_count, tab);
+                return (
+                    Some(win_id),
+                    StateMutation {
+                        dirty: !is_private,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        (None, StateMutation::default())
+    }
+
+    /// Reorders a tab within its current workspace while preserving its ID, WebView,
+    /// deferred load state, and pinned/unpinned section boundaries.
+    pub fn reorder_tab(&mut self, tab_id: u64, target_index: usize) -> (Option<u64>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        let Some(from_idx) = ws.tabs.iter().position(|t| t.id == tab_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        let len = ws.tabs.len();
+        if len <= 1 {
+            return (Some(win_id), StateMutation::default());
+        }
+        let is_pinned = ws.tabs[from_idx].pinned;
+        let pinned_count = ws.tabs.iter().take_while(|t| t.pinned).count();
+        let clamped = if is_pinned {
+            target_index.min(pinned_count.saturating_sub(1))
+        } else {
+            target_index.clamp(pinned_count, len.saturating_sub(1))
+        };
+        if from_idx == clamped {
+            return (Some(win_id), StateMutation::default());
+        }
+        let tab = ws.tabs.remove(from_idx);
+        ws.tabs.insert(clamped, tab);
+        (
+            Some(win_id),
+            StateMutation {
+                active_tab_changed: false,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Moves a tab to another workspace within the same window while preserving its ID,
+    /// WebView, and load state.
+    pub fn move_tab_to_workspace(
+        &mut self,
+        tab_id: u64,
+        target_ws_id: u64,
+    ) -> (Option<u64>, StateMutation) {
+        self.move_tab_to_workspace_at(tab_id, target_ws_id, None)
+    }
+
+    /// Moves a tab to another workspace at an optional index while preserving pinned boundaries,
+    /// its ID, WebView, and deferred load state.
+    pub fn move_tab_to_workspace_at(
+        &mut self,
+        tab_id: u64,
+        target_ws_id: u64,
+        target_index: Option<usize>,
+    ) -> (Option<u64>, StateMutation) {
+        let Some((win_id, src_ws_id, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        if src_ws_id == target_ws_id {
+            return (Some(win_id), StateMutation::default());
+        }
+        let target_exists = self
+            .window(win_id)
+            .map(|w| w.workspaces.iter().any(|ws| ws.id == target_ws_id))
+            .unwrap_or(false);
+        if !target_exists {
+            return (Some(win_id), StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+        let becomes_empty = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == src_ws_id))
+            .map(|ws| ws.tabs.len() <= 1)
+            .unwrap_or(false);
+        let replacement_id = if becomes_empty {
+            Some(self.alloc_id())
+        } else {
+            None
+        };
+
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(wi) = win.workspaces.iter().position(|ws| ws.id == src_ws_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(ti) = win.workspaces[wi].tabs.iter().position(|t| t.id == tab_id) else {
+            return (None, StateMutation::default());
+        };
+
+        let was_active = win.workspaces[wi].active_tab_id == Some(tab_id);
+        let src_is_active_ws = win.workspaces[wi].id == win.active_workspace_id;
+        let tab = win.workspaces[wi].tabs.remove(ti);
+
+        if let Some(rep_id) = replacement_id {
+            win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
+            win.workspaces[wi].active_tab_id = Some(rep_id);
+        } else if was_active {
+            let next_idx = ti.min(win.workspaces[wi].tabs.len() - 1);
+            let next_id = win.workspaces[wi].tabs[next_idx].id;
+            win.workspaces[wi].active_tab_id = Some(next_id);
+            win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
+            win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+        }
+
+        if let Some(dst) = win.workspaces.iter_mut().find(|w| w.id == target_ws_id) {
+            let pinned_count = dst.tabs.iter().take_while(|t| t.pinned).count();
+            let insert_at = if tab.pinned {
+                target_index
+                    .map(|idx| idx.min(pinned_count))
+                    .unwrap_or(pinned_count)
+            } else {
+                target_index
+                    .map(|idx| idx.clamp(pinned_count, dst.tabs.len()))
+                    .unwrap_or(dst.tabs.len())
+            };
+            dst.tabs.insert(insert_at, tab);
+        }
+
+        (
+            Some(win_id),
+            StateMutation {
+                active_tab_changed: was_active && src_is_active_ws,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Moves a tab to another open window of the SAME privacy mode (normal↔normal or private↔private).
+    /// Destroys its old child WebView (bound to the source window's HWND) and activates it in the target window.
+    pub fn move_tab_to_window(
+        &mut self,
+        tab_id: u64,
+        target_win_id: u64,
+    ) -> Option<(u64, StateMutation)> {
+        let (src_win_id, src_ws_id, _) = self.find_tab(tab_id)?;
+        if src_win_id == target_win_id {
+            return None;
+        }
+        let src_private = self.is_window_private(src_win_id);
+        let dst_private = self.window(target_win_id)?.is_private;
+        // Strict isolation: never move tabs between normal and private windows.
+        if src_private != dst_private {
+            return None;
+        }
+
+        let becomes_empty = self
+            .window(src_win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == src_ws_id))
+            .map(|ws| ws.tabs.len() <= 1)
+            .unwrap_or(false);
+        let replacement_id = if becomes_empty {
+            Some(self.alloc_id())
+        } else {
+            None
+        };
+
+        let mut moved_tab = {
+            let src_win = self.window_mut(src_win_id)?;
+            let wi = src_win.workspaces.iter().position(|ws| ws.id == src_ws_id)?;
+            let ti = src_win.workspaces[wi]
+                .tabs
+                .iter()
+                .position(|t| t.id == tab_id)?;
+            let was_active = src_win.workspaces[wi].active_tab_id == Some(tab_id);
+            let tab = src_win.workspaces[wi].tabs.remove(ti);
+
+            if let Some(rep_id) = replacement_id {
+                src_win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
+                src_win.workspaces[wi].active_tab_id = Some(rep_id);
+            } else if was_active {
+                let next_idx = ti.min(src_win.workspaces[wi].tabs.len() - 1);
+                let next_id = src_win.workspaces[wi].tabs[next_idx].id;
+                src_win.workspaces[wi].active_tab_id = Some(next_id);
+                src_win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
+                src_win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+            }
+            tab
+        };
+
+        // Reset load_state so the target window cleanly spawns the WebView on its own HWND.
+        if !moved_tab.is_internal() {
+            moved_tab.load_state = TabLoadState::Deferred;
+        }
+        moved_tab.is_audible = false;
+        moved_tab.auto_unloaded = false;
+        moved_tab.last_active_at = Some(Instant::now());
+
+        if let Some(dst_win) = self.window_mut(target_win_id) {
+            dst_win.stamp_active_tab_now();
+            if let Some(dst_ws) = dst_win.active_workspace_mut() {
+                dst_ws.tabs.push(moved_tab);
+                dst_ws.active_tab_id = Some(tab_id);
+            }
+        }
+
+        Some((
+            src_win_id,
+            StateMutation {
+                destroy_webviews: vec![tab_id],
+                active_tab_changed: true,
+                dirty: !src_private,
+                ..Default::default()
+            },
+        ))
+    }
+
+    /// Detaches a tab into a freshly created window of the same privacy mode.
+    /// Returns `(src_win_id, new_win_id, mutation)`.
+    pub fn move_tab_to_new_window(&mut self, tab_id: u64) -> Option<(u64, u64, StateMutation)> {
+        let (src_win_id, src_ws_id, _) = self.find_tab(tab_id)?;
+        let is_private = self.is_window_private(src_win_id);
+
+        let becomes_empty = self
+            .window(src_win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == src_ws_id))
+            .map(|ws| ws.tabs.len() <= 1)
+            .unwrap_or(false);
+        let replacement_id = if becomes_empty {
+            Some(self.alloc_id())
+        } else {
+            None
+        };
+        let new_win_id = self.alloc_id();
+        let new_ws_id = self.alloc_id();
+
+        let mut moved_tab = {
+            let src_win = self.window_mut(src_win_id)?;
+            let wi = src_win.workspaces.iter().position(|ws| ws.id == src_ws_id)?;
+            let ti = src_win.workspaces[wi]
+                .tabs
+                .iter()
+                .position(|t| t.id == tab_id)?;
+            let was_active = src_win.workspaces[wi].active_tab_id == Some(tab_id);
+            let tab = src_win.workspaces[wi].tabs.remove(ti);
+
+            if let Some(rep_id) = replacement_id {
+                src_win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
+                src_win.workspaces[wi].active_tab_id = Some(rep_id);
+            } else if was_active {
+                let next_idx = ti.min(src_win.workspaces[wi].tabs.len() - 1);
+                let next_id = src_win.workspaces[wi].tabs[next_idx].id;
+                src_win.workspaces[wi].active_tab_id = Some(next_id);
+                src_win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
+                src_win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+            }
+            tab
+        };
+
+        if !moved_tab.is_internal() {
+            moved_tab.load_state = TabLoadState::Deferred;
+        }
+        moved_tab.is_audible = false;
+        moved_tab.auto_unloaded = false;
+        moved_tab.last_active_at = Some(Instant::now());
+
+        let ws = Workspace {
+            id: new_ws_id,
+            name: if is_private {
+                "Navigation privée".to_string()
+            } else {
+                "Espace principal".to_string()
+            },
+            icon: if is_private {
+                "🕵️".to_string()
+            } else {
+                "🌐".to_string()
+            },
+            color: if is_private {
+                "purple".to_string()
+            } else {
+                "blue".to_string()
+            },
+            tabs: vec![moved_tab],
+            active_tab_id: Some(tab_id),
+        };
+        self.windows.push(WindowState {
+            id: new_win_id,
+            is_private,
+            workspaces: vec![ws],
+            active_workspace_id: new_ws_id,
+        });
+
+        Some((
+            src_win_id,
+            new_win_id,
+            StateMutation {
+                destroy_webviews: vec![tab_id],
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        ))
+    }
+
+    pub fn cycle_tab(&mut self, win_id: u64, delta: isize) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        win.stamp_active_tab_now();
+        let Some(ws) = win.active_workspace_mut() else {
+            return StateMutation::default();
+        };
+        if ws.tabs.len() <= 1 {
+            return StateMutation::default();
+        }
+        let current = ws
+            .active_tab_id
+            .and_then(|aid| ws.tabs.iter().position(|t| t.id == aid))
+            .unwrap_or(0);
+        let len = ws.tabs.len() as isize;
+        let next = ((current as isize + delta).rem_euclid(len)) as usize;
+        ws.active_tab_id = Some(ws.tabs[next].id);
+        ws.tabs[next].last_active_at = Some(Instant::now());
+        ws.tabs[next].auto_unloaded = false;
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn activate_tab_index(&mut self, win_id: u64, index: usize) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        win.stamp_active_tab_now();
+        let Some(ws) = win.active_workspace_mut() else {
+            return StateMutation::default();
+        };
+        let target_idx = if index >= ws.tabs.len() {
+            ws.tabs.len().checked_sub(1)
+        } else {
+            Some(index)
+        };
+        if let Some(i) = target_idx {
+            let tid = ws.tabs[i].id;
+            if ws.active_tab_id != Some(tid) {
+                ws.active_tab_id = Some(tid);
+                ws.tabs[i].last_active_at = Some(Instant::now());
+                ws.tabs[i].auto_unloaded = false;
+                return StateMutation {
+                    active_tab_changed: true,
+                    dirty: !is_private,
+                    ..Default::default()
+                };
+            }
+        }
+        StateMutation::default()
+    }
+
+    /// Opens an internal Chromanion page (e.g. `chromanion://settings#resources`) or focuses
+    /// an already-open tab of the same internal page in the window's active workspace.
+    pub fn open_or_focus_internal_page(&mut self, win_id: u64, url: &str) -> StateMutation {
+        let base_prefix = url.split('#').next().unwrap_or(url);
+        let existing_id = self
+            .window(win_id)
+            .and_then(|win| win.active_workspace())
+            .and_then(|ws| {
+                ws.tabs
+                    .iter()
+                    .find(|t| {
+                        t.url
+                            .split('#')
+                            .next()
+                            .unwrap_or(&t.url)
+                            .eq_ignore_ascii_case(base_prefix)
+                    })
+                    .map(|t| t.id)
+            });
+        if let Some(tid) = existing_id {
+            self.update_tab_url(tid, url.to_string());
+            let (_, m) = self.activate_tab(tid);
+            return m;
+        }
+        let Some(ws_id) = self.window(win_id).map(|w| w.active_workspace_id) else {
+            return StateMutation::default();
+        };
+        let (_, mutation) = self.open_tab(win_id, ws_id, url.to_string(), false);
+        mutation
+    }
+
+    pub fn update_tab_url(&mut self, tab_id: u64, new_url: String) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.url != new_url {
+            tab.url = new_url;
+            if tab.is_internal() {
+                tab.load_state = TabLoadState::Internal;
+                tab.title = internal_page_title(&tab.url).to_string();
+            }
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+
+    pub fn update_tab_title(&mut self, tab_id: u64, new_title: String) -> Option<(u64, bool)> {
+        let clean = new_title.trim().to_string();
+        if clean.is_empty() {
+            return None;
+        }
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.title != clean {
+            tab.title = clean;
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+
+    pub fn set_tab_load_state(
+        &mut self,
+        tab_id: u64,
+        load_state: TabLoadState,
+    ) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.load_state != load_state {
+            tab.load_state = load_state;
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+}
+
+pub fn is_internal_url(url: &str) -> bool {
+    let trimmed = url.trim().to_ascii_lowercase();
+    trimmed.is_empty()
+        || trimmed == NEWTAB_URL
+        || trimmed == "about:blank"
+        || trimmed.starts_with(SETTINGS_URL)
+        || trimmed.starts_with(EXTENSIONS_URL)
+        || trimmed.starts_with(BOOKMARKS_URL)
+        || trimmed.starts_with(HISTORY_URL)
+        || trimmed.starts_with(DOWNLOADS_URL)
+}
+
+pub fn internal_page_title(url: &str) -> &'static str {
+    let lower = url.trim().to_ascii_lowercase();
+    if lower.starts_with(SETTINGS_URL) {
+        "Paramètres"
+    } else if lower.starts_with(EXTENSIONS_URL) {
+        "Extensions"
+    } else if lower.starts_with(BOOKMARKS_URL) {
+        "Favoris"
+    } else if lower.starts_with(HISTORY_URL) {
+        "Historique"
+    } else if lower.starts_with(DOWNLOADS_URL) {
+        "Téléchargements"
+    } else {
+        "Nouvel onglet"
+    }
+}
+
+/// Converts user input from the address bar into a valid URL or search URL.
+pub fn resolve_address(input: &str, search_template: &str) -> String {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(NEWTAB_URL) {
+        return NEWTAB_URL.to_string();
+    }
+
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("file://")
+        || trimmed.starts_with("about:")
+        || trimmed.starts_with("chromanion://")
+    {
+        return trimmed.to_string();
+    }
+
+    let has_whitespace = trimmed.chars().any(char::is_whitespace);
+    if !has_whitespace {
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("localhost")
+            || lower.starts_with("127.0.0.1")
+            || lower.starts_with("[::1]")
+        {
+            return format!("http://{trimmed}");
+        }
+        if trimmed.contains('.') && !trimmed.starts_with('.') && !trimmed.ends_with('.') {
+            return format!("https://{trimmed}");
+        }
+    }
+
+    let encoded = percent_encode_query(trimmed);
+    let template = if search_template.contains("{}") {
+        search_template
+    } else {
+        DEFAULT_SEARCH_TEMPLATE
+    };
+    template.replace("{}", &encoded)
+}
+
+fn percent_encode_query(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+pub fn default_data_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("CHROMANION_SHELL_DATA_DIR") {
+        if !custom.trim().is_empty() {
+            return PathBuf::from(custom);
+        }
+    }
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        if !local_app_data.trim().is_empty() {
+            return PathBuf::from(local_app_data).join("ChromanionShell");
+        }
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        return PathBuf::from(home).join(".chromanion-shell");
+    }
+    PathBuf::from(".chromanion-shell")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "chromanion_shell_test_{}_{}_{}",
+            tag,
+            std::process::id(),
+            nanos
+        ))
+    }
+
+    #[test]
+    fn resolve_address_handles_urls_and_searches() {
+        assert_eq!(
+            resolve_address("example.com", DEFAULT_SEARCH_TEMPLATE),
+            "https://example.com"
+        );
+        assert_eq!(
+            resolve_address("localhost:3000/test", DEFAULT_SEARCH_TEMPLATE),
+            "http://localhost:3000/test"
+        );
+        assert_eq!(
+            resolve_address("https://rust-lang.org", DEFAULT_SEARCH_TEMPLATE),
+            "https://rust-lang.org"
+        );
+        assert_eq!(
+            resolve_address("chromanion://newtab", DEFAULT_SEARCH_TEMPLATE),
+            NEWTAB_URL
+        );
+        assert_eq!(
+            resolve_address("rust browser wry", DEFAULT_SEARCH_TEMPLATE),
+            "https://www.google.com/search?q=rust+browser+wry"
+        );
+    }
+
+    #[test]
+    fn restored_tabs_always_start_deferred() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/1".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/2".into(), true);
+        state.set_tab_load_state(t1, TabLoadState::Loaded);
+        state.set_tab_load_state(t2, TabLoadState::Loaded);
+
+        let dir = unique_test_dir("restore");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(restored.find_tab(t1).unwrap().2.load_state, TabLoadState::Deferred);
+        assert_eq!(restored.find_tab(t2).unwrap().2.load_state, TabLoadState::Deferred);
+    }
+
+    #[test]
+    fn legacy_v1_session_migrates_cleanly() {
+        let dir = unique_test_dir("v1_migrate");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("session.json");
+        let v1 = r#"{
+          "next_id": 20,
+          "active_workspace_id": 1,
+          "settings": { "layout": "right" },
+          "workspaces": [
+            {
+              "id": 1,
+              "name": "Espace principal",
+              "icon": "🌐",
+              "color": "blue",
+              "active_tab_id": 10,
+              "tabs": [
+                { "id": 10, "url": "https://example.com/a", "title": "A", "pinned": false },
+                { "id": 11, "url": "https://example.com/b", "title": "B", "pinned": false }
+              ]
+            }
+          ]
+        }"#;
+        fs::write(&path, v1).unwrap();
+
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(restored.windows.len(), 1);
+        assert!(!restored.windows[0].is_private);
+        assert_eq!(restored.settings.layout, LayoutMode::Right);
+        assert_eq!(restored.find_tab(10).unwrap().2.load_state, TabLoadState::Deferred);
+        assert_eq!(restored.find_tab(11).unwrap().2.load_state, TabLoadState::Deferred);
+    }
+
+    #[test]
+    fn private_windows_are_never_persisted() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws1 = state.window(w1).unwrap().active_workspace_id;
+        let (normal_tab, _) = state.open_tab(w1, ws1, "https://normal.example".into(), false);
+
+        let (priv_win, m) = state.create_window(true, vec!["https://secret.example".into()]);
+        assert!(!m.dirty);
+        assert!(state.is_window_private(priv_win));
+
+        let dir = unique_test_dir("private_no_persist");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("secret.example"));
+        assert!(raw.contains("normal.example"));
+
+        let restored = SessionState::load_or_default(&path);
+        assert_eq!(restored.windows.len(), 1);
+        assert!(!restored.windows[0].is_private);
+        assert!(restored.find_tab(normal_tab).is_some());
+
+        // Closing the normal window and saving with only a private window open must NOT overwrite session.json!
+        state.close_window(w1);
+        assert_eq!(state.normal_window_count(), 0);
+        assert_eq!(state.private_window_count(), 1);
+        state.save_to_disk(&path).unwrap();
+        let restored_after = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(restored_after.windows.len(), 1);
+        assert!(restored_after.find_tab(normal_tab).is_some());
+    }
+
+    #[test]
+    fn multi_window_save_restore_and_tab_move_respects_privacy() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws1 = state.window(w1).unwrap().active_workspace_id;
+        let (t1, _) = state.open_tab(w1, ws1, "https://one.example".into(), false);
+        let (w2, _) = state.create_window(false, vec!["https://two.example".into()]);
+        let (w_priv, _) = state.create_window(true, vec!["https://priv.example".into()]);
+
+        // Cross-privacy tab moves MUST be rejected
+        assert!(state.move_tab_to_window(t1, w_priv).is_none());
+
+        // Normal -> normal move succeeds and marks old WebView for destruction
+        let (src, mut_move) = state.move_tab_to_window(t1, w2).unwrap();
+        assert_eq!(src, w1);
+        assert_eq!(mut_move.destroy_webviews, vec![t1]);
+        assert_eq!(state.find_tab(t1).unwrap().0, w2);
+
+        // Save and restore both normal windows (excluding private window)
+        let dir = unique_test_dir("multiwin");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(restored.windows.len(), 2);
+        assert_eq!(restored.find_tab(t1).unwrap().0, w2);
+        assert_eq!(restored.find_tab(t1).unwrap().2.load_state, TabLoadState::Deferred);
+    }
+
+    #[test]
+    fn closing_last_tab_keeps_workspace_open() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws_id = state.window(w1).unwrap().active_workspace_id;
+        let only_tab = state.window(w1).unwrap().active_tab_id().unwrap();
+        let (_, m) = state.close_tab(only_tab);
+        assert_eq!(m.destroy_webviews, vec![only_tab]);
+        let win = state.window(w1).unwrap();
+        assert_eq!(win.workspaces.len(), 1);
+        assert_eq!(win.workspaces[0].id, ws_id);
+        assert_eq!(win.workspaces[0].tabs.len(), 1);
+        assert_ne!(win.workspaces[0].tabs[0].id, only_tab);
+        assert_eq!(win.workspaces[0].tabs[0].url, NEWTAB_URL);
+    }
+
+    #[test]
+    fn moving_tab_preserves_id_and_deferred_state() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws1 = state.window(w1).unwrap().active_workspace_id;
+        let (bg_tab, _) = state.open_tab(w1, ws1, "https://example.org/lazy".into(), true);
+        state.create_workspace(w1, "Travail".into(), "💼".into(), "purple".into());
+        let ws2 = state.window(w1).unwrap().active_workspace_id;
+
+        state.move_tab_to_workspace(bg_tab, ws2);
+        let (_, found_ws, tab) = state.find_tab(bg_tab).unwrap();
+        assert_eq!(found_ws, ws2);
+        assert_eq!(tab.load_state, TabLoadState::Deferred);
+    }
+
+    #[test]
+    fn memory_saver_unloads_idle_tabs_and_protects_active_pinned_audible() {
+        let mut state = SessionState::new_default();
+        state.settings.memory_saver_enabled = true;
+        state.settings.memory_saver_timeout_secs = 60;
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+
+        let (t_idle, _) = state.open_tab(w1, ws, "https://example.com/idle".into(), false);
+        let (t_pinned, _) = state.open_tab(w1, ws, "https://example.com/pinned".into(), false);
+        state.toggle_pin_tab(t_pinned);
+        let (t_audio, _) = state.open_tab(w1, ws, "https://example.com/audio".into(), false);
+        let (t_active, _) = state.open_tab(w1, ws, "https://example.com/active".into(), false);
+
+        // Second window's active tab must also be protected
+        let (w2, _) = state.create_window(false, vec!["https://example.com/w2-active".into()]);
+        let t_w2_active = state.window(w2).unwrap().active_tab_id().unwrap();
+
+        let now = Instant::now();
+        let old = now - Duration::from_secs(120);
+        for tid in [t_idle, t_pinned, t_audio, t_active, t_w2_active] {
+            let (_, _, tab) = state.find_tab_mut(tid).unwrap();
+            tab.load_state = TabLoadState::Loaded;
+            tab.last_active_at = Some(old);
+        }
+        state.find_tab_mut(t_audio).unwrap().2.is_audible = true;
+
+        let unloaded = state.collect_tabs_to_auto_unload(now);
+        assert_eq!(unloaded, vec![(w1, t_idle)]);
+        assert_eq!(state.find_tab(t_idle).unwrap().2.load_state, TabLoadState::Deferred);
+        assert!(state.find_tab(t_idle).unwrap().2.auto_unloaded);
+        assert_eq!(state.find_tab(t_pinned).unwrap().2.load_state, TabLoadState::Loaded);
+        assert_eq!(state.find_tab(t_audio).unwrap().2.load_state, TabLoadState::Loaded);
+        assert_eq!(state.find_tab(t_active).unwrap().2.load_state, TabLoadState::Loaded);
+        assert_eq!(state.find_tab(t_w2_active).unwrap().2.load_state, TabLoadState::Loaded);
+    }
+
+    #[test]
+    fn memory_saver_enforces_lru_max_loaded_tabs() {
+        let mut state = SessionState::new_default();
+        state.settings.memory_saver_enabled = true;
+        state.settings.memory_saver_timeout_secs = 3600;
+        state.settings.max_loaded_tabs = 2;
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/1".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/2".into(), false);
+        let (t3, _) = state.open_tab(w1, ws, "https://example.com/3".into(), false);
+
+        let now = Instant::now();
+        state.find_tab_mut(t1).unwrap().2.load_state = TabLoadState::Loaded;
+        state.find_tab_mut(t1).unwrap().2.last_active_at = Some(now - Duration::from_secs(30));
+        state.find_tab_mut(t2).unwrap().2.load_state = TabLoadState::Loaded;
+        state.find_tab_mut(t2).unwrap().2.last_active_at = Some(now - Duration::from_secs(10));
+        state.find_tab_mut(t3).unwrap().2.load_state = TabLoadState::Loaded;
+        state.find_tab_mut(t3).unwrap().2.last_active_at = Some(now);
+
+        let unloaded = state.collect_tabs_to_auto_unload(now);
+        assert_eq!(unloaded, vec![(w1, t1)]);
+        assert_eq!(state.find_tab(t1).unwrap().2.load_state, TabLoadState::Deferred);
+        assert_eq!(state.find_tab(t2).unwrap().2.load_state, TabLoadState::Loaded);
+        assert_eq!(state.find_tab(t3).unwrap().2.load_state, TabLoadState::Loaded);
+    }
+
+    #[test]
+    fn reorder_tab_respects_pinned_boundaries_and_preserves_deferred_state() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let t0 = state.window(w1).unwrap().active_tab_id().unwrap();
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/1".into(), true);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/2".into(), true);
+        let (t3, _) = state.open_tab(w1, ws, "https://example.com/3".into(), true);
+
+        // Pin t2 -> moves to index 0
+        state.toggle_pin_tab(t2);
+        let ids = |s: &SessionState| -> Vec<u64> {
+            s.window(w1)
+                .unwrap()
+                .active_workspace()
+                .unwrap()
+                .tabs
+                .iter()
+                .map(|t| t.id)
+                .collect()
+        };
+        assert_eq!(ids(&state), vec![t2, t0, t3, t1]);
+
+        // Reordering unpinned t1 to index 0 clamps to index 1 (after pinned t2)
+        let (wid, m) = state.reorder_tab(t1, 0);
+        assert_eq!(wid, Some(w1));
+        assert!(m.dirty);
+        assert!(!m.active_tab_changed);
+        assert_eq!(ids(&state), vec![t2, t1, t0, t3]);
+        assert_eq!(
+            state.find_tab(t1).unwrap().2.load_state,
+            TabLoadState::Deferred
+        );
+
+        // Reordering unpinned t1 forward to the end
+        let (_, m2) = state.reorder_tab(t1, 99);
+        assert!(m2.dirty);
+        assert_eq!(ids(&state), vec![t2, t0, t3, t1]);
+
+        // Reordering pinned t2 beyond pinned zone is a no-op
+        let (_, m3) = state.reorder_tab(t2, 3);
+        assert!(!m3.dirty);
+        assert_eq!(ids(&state), vec![t2, t0, t3, t1]);
+    }
+
+    #[test]
+    fn downloads_url_is_recognized_as_internal() {
+        assert!(is_internal_url(DOWNLOADS_URL));
+        assert_eq!(internal_page_title(DOWNLOADS_URL), "Téléchargements");
+        assert_eq!(
+            resolve_address(DOWNLOADS_URL, DEFAULT_SEARCH_TEMPLATE),
+            DOWNLOADS_URL
+        );
+    }
+
+    #[test]
+    fn workspace_display_defaults_to_selector_and_persists_sidebar() {
+        let mut state = SessionState::new_default();
+        assert_eq!(
+            state.settings.workspace_display,
+            WorkspaceDisplayMode::Selector
+        );
+
+        state.settings.layout = LayoutMode::Top;
+        state.settings.workspace_display = WorkspaceDisplayMode::Sidebar;
+
+        let dir = unique_test_dir("ws_display");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(restored.settings.layout, LayoutMode::Top);
+        assert_eq!(
+            restored.settings.workspace_display,
+            WorkspaceDisplayMode::Sidebar
+        );
+    }
+}
