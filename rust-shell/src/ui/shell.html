@@ -513,7 +513,7 @@
     z-index: 3;
     opacity: 0;
     transform: translate3d(0, 0, 0);
-    transition: transform 230ms var(--ease-out), height 220ms var(--ease-out), opacity 160ms var(--ease-out), background-color 220ms var(--ease-out);
+    transition: transform 230ms var(--ease-out), opacity 160ms var(--ease-out), background-color 220ms var(--ease-out);
   }
   html[data-layout="right"] .ws-rail-indicator {
     left: auto;
@@ -797,7 +797,7 @@
     margin-top: -6px;
     pointer-events: none;
     flex-shrink: 0;
-    transition: grid-template-rows 220ms var(--ease-out), opacity 160ms var(--ease-out), margin-top 220ms var(--ease-out);
+    transition: grid-template-rows 220ms var(--ease-out), opacity 160ms var(--ease-out);
   }
   .ws-inline-wrap.open {
     grid-template-rows: 1fr;
@@ -819,12 +819,14 @@
     border: 1px solid transparent;
     max-height: 248px;
     overflow: hidden;
-    transition: padding 220ms var(--ease-out), border-color 180ms var(--ease-out);
+    transform: translateY(-4px);
+    transition: transform 220ms var(--ease-out), border-color 180ms var(--ease-out);
   }
   .ws-inline-wrap.open .ws-inline-panel {
     padding: 4px;
     border-color: var(--border);
     overflow-y: auto;
+    transform: translateY(0);
   }
 
   .ws-item {
@@ -967,7 +969,7 @@
     z-index: 3;
     opacity: 0;
     transform: translate3d(0, 0, 0);
-    transition: transform 220ms var(--ease-out), height 200ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
+    transition: transform 220ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
   }
   html[data-collapsed="true"] .sliding-rail-indicator {
     left: 1px;
@@ -1046,6 +1048,36 @@
   .tab-badge svg.icon {
     width: 11px;
     height: 11px;
+  }
+  .favicon-img {
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+  }
+  .bm-bar-letter .favicon-img {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+  }
+  .nt-link-mono .favicon-img,
+  .places-badge .favicon-img,
+  .ac-icon .favicon-img {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+  }
+  .tab-badge.has-favicon,
+  .tab-row.active .tab-badge.has-favicon,
+  .top-tab.active .tab-badge.has-favicon,
+  .pinned-tile.active .tab-badge.has-favicon,
+  .bm-bar-letter.has-favicon {
+    background: transparent;
+  }
+  .has-favicon > .badge-fallback {
+    display: none;
   }
 
   /* Quiet status indicator dot on badge */
@@ -1337,15 +1369,16 @@
     position: absolute;
     left: 0;
     bottom: 0;
-    width: 0;
+    width: 100px;
     height: 2px;
     border-radius: 99px;
     background: var(--accent);
     pointer-events: none;
     z-index: 3;
     opacity: 0;
-    transform: translate3d(0, 0, 0);
-    transition: transform 220ms var(--ease-out), width 220ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
+    transform-origin: left center;
+    transform: translate3d(0, 0, 0) scaleX(0);
+    transition: transform 220ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
   }
 
   .top-tab {
@@ -2468,19 +2501,21 @@
     border-radius: 99px;
     background: #ffffff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-    transition: transform 200ms var(--ease-spring), width 130ms var(--ease-out);
+    transform-origin: left center;
+    transition: transform 200ms var(--ease-spring);
   }
   .toggle:active .toggle-track::after {
-    width: 19px;
+    transform: scaleX(1.16);
   }
   .toggle input:checked + .toggle-track {
     background: var(--accent);
   }
   .toggle input:checked + .toggle-track::after {
     transform: translateX(14px);
+    transform-origin: right center;
   }
   .toggle:active input:checked + .toggle-track::after {
-    transform: translateX(11px);
+    transform: translateX(14px) scaleX(1.16);
   }
   .toggle input:focus-visible + .toggle-track {
     outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
@@ -4003,10 +4038,197 @@
   let state = null;
   let inlineWsOpen = false;
   let activeModal = null;
+  let modalCloseTimer = null;
+  let omniboxCloseTimer = null;
+  let themeTransitionTimer = null;
+
+  // Motion & keyed reconciliation state
+  const prefersReducedMotion = () =>
+    !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  let lastEffectiveTheme = null;
+  let lastActiveWorkspaceId = null;
+  let lastActiveTabId = null;
+  let lastActiveViewKey = null;
+  let lastActiveBookmarkedUrl = null;
+  let lastActiveWasBookmarked = false;
+  let lastRenderedWsId = null;
+  let lastRenderedTabIds = new Set();
+  let lastBookmarksBarSig = "";
+  let lastExtStripSig = "";
+  let lastInlineWsSig = "";
+  let lastSettingsSection = null;
+  let lastSettingsStructSig = "";
+  let lastNewTabSig = "";
+
+  // Keyed DOM maps (prevent full teardown so CSS transitions & FLIP work smoothly)
+  const tabDataById = new Map();
+  const sbTabNodes = new Map();
+  const pinnedTabNodes = new Map();
+  const topTabNodes = new Map();
+  const wsRailNodes = new Map();
+
+  // Toolbar hairline loading progress state
+  let progressPhase = "idle"; // "idle" | "loading" | "finishing"
+  let progressValue = 0;
+  let progressTabId = null;
+  let progressTrickleTimer = null;
+  let progressResetTimer = null;
+
+  function triggerThemeTransition() {
+    if (prefersReducedMotion()) return;
+    const html = document.documentElement;
+    html.classList.add("theme-transitioning");
+    clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = setTimeout(() => {
+      html.classList.remove("theme-transitioning");
+    }, 260);
+  }
+
+  function pulseSectionEnter(el) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove("section-entering");
+    void el.offsetWidth;
+    el.classList.add("section-entering");
+    clearTimeout(el.__secTimer);
+    el.__secTimer = setTimeout(() => el.classList.remove("section-entering"), 210);
+  }
+
+  function pulseViewEnter(el) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove("view-entering");
+    void el.offsetWidth;
+    el.classList.add("view-entering");
+    clearTimeout(el.__viewTimer);
+    el.__viewTimer = setTimeout(() => el.classList.remove("view-entering"), 260);
+  }
+
+  function setProgressVisual(val) {
+    const bar = document.getElementById("toolbar-progress-bar");
+    if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, val))})`;
+  }
+
+  function syncToolbarProgress(activeTab) {
+    const wrap = document.getElementById("toolbar-progress");
+    const reloadBtn = document.getElementById("btn-reload");
+    if (!wrap) return;
+    const isLoading = !!(activeTab && activeTab.load_state === "loading");
+    const isLoaded = !!(activeTab && activeTab.load_state === "loaded");
+    const curId = activeTab ? activeTab.id : null;
+
+    if (reloadBtn) {
+      reloadBtn.classList.toggle("loading-spin", isLoading);
+    }
+
+    if (isLoading) {
+      clearTimeout(progressResetTimer);
+      if (progressPhase !== "loading" || progressTabId !== curId) {
+        progressPhase = "loading";
+        progressTabId = curId;
+        progressValue = 0.14;
+        wrap.classList.remove("finishing");
+        wrap.classList.add("active");
+        setProgressVisual(progressValue);
+        clearInterval(progressTrickleTimer);
+        progressTrickleTimer = setInterval(() => {
+          if (progressPhase !== "loading") {
+            clearInterval(progressTrickleTimer);
+            return;
+          }
+          progressValue = Math.min(0.88, progressValue + (0.9 - progressValue) * 0.22);
+          setProgressVisual(progressValue);
+        }, 260);
+      }
+      return;
+    }
+
+    clearInterval(progressTrickleTimer);
+    if (progressPhase === "loading" && isLoaded && progressTabId === curId) {
+      progressPhase = "finishing";
+      progressValue = 1;
+      wrap.classList.remove("active");
+      wrap.classList.add("finishing");
+      setProgressVisual(1);
+      clearTimeout(progressResetTimer);
+      progressResetTimer = setTimeout(() => {
+        progressPhase = "idle";
+        progressValue = 0;
+        wrap.classList.remove("finishing", "active");
+        setProgressVisual(0);
+      }, 390);
+    } else if (progressPhase !== "idle" && (progressTabId !== curId || !isLoaded)) {
+      clearTimeout(progressResetTimer);
+      progressPhase = "idle";
+      progressValue = 0;
+      progressTabId = curId;
+      wrap.classList.remove("finishing", "active");
+      setProgressVisual(0);
+    }
+  }
+
+  function updateSlidingIndicators() {
+    // 1. Sidebar tabs rail indicator
+    const sbList = document.getElementById("sidebar-tabs");
+    const sbInd = document.getElementById("sidebar-tab-indicator");
+    if (sbList && sbInd) {
+      const activeRow = sbList.querySelector(".tab-row.active");
+      if (activeRow && sbList.offsetParent !== null) {
+        sbList.classList.add("has-sliding-indicator");
+        const y = activeRow.offsetTop + Math.round((activeRow.offsetHeight - 18) / 2);
+        sbInd.style.transform = `translate3d(0, ${y}px, 0)`;
+        sbInd.style.opacity = "1";
+      } else {
+        sbInd.style.opacity = "0";
+      }
+    }
+
+    // 2. Top strip tab indicator (pure GPU transform: translate3d + scaleX)
+    const topScroll = document.getElementById("top-tabs-scroll");
+    const topInd = document.getElementById("top-tab-indicator");
+    if (topScroll && topInd) {
+      const activeTop = topScroll.querySelector(".top-tab.active");
+      if (activeTop && topScroll.offsetParent !== null) {
+        const inset = activeTop.classList.contains("pinned") ? 7 : 10;
+        const x = activeTop.offsetLeft + inset;
+        const w = Math.max(14, activeTop.offsetWidth - inset * 2);
+        topInd.style.transform = `translate3d(${x}px, 0, 0) scaleX(${(w / 100).toFixed(4)})`;
+        topInd.style.opacity = "1";
+      } else {
+        topInd.style.opacity = "0";
+      }
+    }
+
+    // 3. Opera GX workspace rail indicator
+    const railList = document.getElementById("ws-rail-list");
+    const railInd = document.getElementById("ws-rail-indicator");
+    if (railList && railInd) {
+      const activeWsBtn = railList.querySelector(".ws-rail-btn.active");
+      if (activeWsBtn && railList.offsetParent !== null) {
+        railList.classList.add("has-sliding-indicator");
+        const y = activeWsBtn.offsetTop + Math.round((activeWsBtn.offsetHeight - 20) / 2);
+        const itemColor = activeWsBtn.style.getPropertyValue("--item-color") || "var(--accent)";
+        railInd.style.background = itemColor;
+        railInd.style.transform = `translate3d(0, ${y}px, 0)`;
+        railInd.style.opacity = "1";
+      } else {
+        railInd.style.opacity = "0";
+      }
+    }
+  }
+
+  let indicatorRaf = 0;
+  function scheduleIndicatorsUpdate() {
+    if (indicatorRaf) cancelAnimationFrame(indicatorRaf);
+    indicatorRaf = requestAnimationFrame(() => {
+      indicatorRaf = 0;
+      updateSlidingIndicators();
+    });
+  }
 
   // Omnibox autocomplete state
   let omniboxOpen = false;
   let acSuggestions = [];
+  let acSiteFavicons = {};
   let acSelectedIdx = -1;
   let acRawInput = "";
   let acLastQuery = null;
@@ -4074,6 +4296,47 @@
     return (fallback || "·").trim()[0]?.toUpperCase() || "·";
   }
 
+  function urlOriginKey(url) {
+    try {
+      const u = new URL(String(url || "").trim());
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      return u.origin.toLowerCase();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function lookupSiteFavicon(url, extraMap = null) {
+    const origin = urlOriginKey(url);
+    if (!origin) return null;
+    if (extraMap && extraMap[origin]) return extraMap[origin];
+    if (state && state.site_favicons && state.site_favicons[origin]) {
+      return state.site_favicons[origin];
+    }
+    return null;
+  }
+
+  function applyFaviconToBadge(el, faviconKey, fallbackText) {
+    const fb = document.createElement("span");
+    fb.className = "badge-fallback";
+    fb.textContent = fallbackText;
+    el.appendChild(fb);
+    if (faviconKey) {
+      const img = document.createElement("img");
+      img.className = "favicon-img";
+      img.src = `/favicon/${encodeURIComponent(faviconKey)}`;
+      img.alt = "";
+      img.decoding = "async";
+      img.draggable = false;
+      img.addEventListener("error", () => {
+        img.remove();
+        el.classList.remove("has-favicon");
+      });
+      el.classList.add("has-favicon");
+      el.appendChild(img);
+    }
+  }
+
   function looksLikeUrl(input) {
     const t = String(input || "").trim();
     if (!t) return false;
@@ -4133,37 +4396,57 @@
     return state.workspaces.find(w => w.id === state.active_workspace_id) || state.workspaces[0] || null;
   }
 
+  function badgeContentKey(tab) {
+    if (tab.load_state === "internal") {
+      const u = (tab.url || "").toLowerCase();
+      if (u.startsWith("chromanion://settings") || u.startsWith("chromanion://extensions")) return "svg:settings";
+      if (u.startsWith("chromanion://bookmarks")) return "svg:star";
+      if (u.startsWith("chromanion://history")) return "svg:clock";
+      if (u.startsWith("chromanion://downloads")) return "svg:download";
+      return "svg:compass";
+    }
+    const favKey = tab.favicon_key || lookupSiteFavicon(tab.url) || "";
+    return `ext:${favKey}|${urlHostLetter(tab.url, tab.title)}`;
+  }
+
+  function updateTabBadge(badge, tab) {
+    const key = badgeContentKey(tab);
+    if (badge.dataset.glyphKey !== key) {
+      badge.dataset.glyphKey = key;
+      badge.classList.remove("has-favicon");
+      badge.innerHTML = "";
+      if (key.startsWith("svg:")) {
+        badge.innerHTML = iconSvg(key.slice(4), "icon-xs");
+      } else {
+        const favKey = tab.favicon_key || lookupSiteFavicon(tab.url);
+        applyFaviconToBadge(badge, favKey, urlHostLetter(tab.url, tab.title));
+      }
+      const sdot = document.createElement("span");
+      sdot.className = `state-dot ${tab.load_state}`;
+      badge.appendChild(sdot);
+      return;
+    }
+    const sdot = badge.querySelector(".state-dot");
+    if (sdot) {
+      const nextCls = `state-dot ${tab.load_state}`;
+      if (sdot.className !== nextCls) sdot.className = nextCls;
+    }
+  }
+
   function createTabBadge(tab) {
     const badge = document.createElement("span");
     badge.className = "tab-badge";
-    if (tab.load_state === "internal") {
-      const u = (tab.url || "").toLowerCase();
-      if (u.startsWith("chromanion://settings") || u.startsWith("chromanion://extensions")) {
-        badge.innerHTML = iconSvg("settings", "icon-xs");
-      } else if (u.startsWith("chromanion://bookmarks")) {
-        badge.innerHTML = iconSvg("star", "icon-xs");
-      } else if (u.startsWith("chromanion://history")) {
-        badge.innerHTML = iconSvg("clock", "icon-xs");
-      } else if (u.startsWith("chromanion://downloads")) {
-        badge.innerHTML = iconSvg("download", "icon-xs");
-      } else {
-        badge.innerHTML = iconSvg("compass", "icon-xs");
-      }
-    } else {
-      badge.textContent = urlHostLetter(tab.url, tab.title);
-    }
-    const sdot = document.createElement("span");
-    sdot.className = `state-dot ${tab.load_state}`;
-    badge.appendChild(sdot);
+    updateTabBadge(badge, tab);
     return badge;
   }
 
-  function createToggleSwitch(checked, onChange) {
+  function createToggleSwitch(checked, onChange, settingKey = null) {
     const lbl = document.createElement("label");
     lbl.className = "toggle";
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !!checked;
+    if (settingKey) cb.dataset.settingToggle = settingKey;
     cb.addEventListener("change", () => onChange(cb.checked));
     const track = document.createElement("span");
     track.className = "toggle-track";
@@ -4200,6 +4483,8 @@
 
   function openOmniboxDropdown(query) {
     if (activeModal) return;
+    clearTimeout(omniboxCloseTimer);
+    omniboxCloseTimer = null;
     const wasOpen = omniboxOpen;
     omniboxOpen = true;
     acRawInput = query;
@@ -4214,18 +4499,29 @@
     renderAutocompleteDropdown();
   }
 
-  function closeOmniboxDropdown(restoreValue = false) {
+  function closeOmniboxDropdown(restoreValue = false, immediate = false) {
     if (!omniboxOpen) return;
     omniboxOpen = false;
     acSelectedIdx = -1;
     document.getElementById("omnibox-dropdown-backdrop").classList.remove("open");
     document.getElementById("omnibox-dropdown").classList.remove("open");
+    document.getElementById("omnibox-scrim").classList.remove("visible");
     if (restoreValue && state) {
       const omnibox = document.getElementById("omnibox-input");
       const isNewTab = !state.active_url || state.active_url === "chromanion://newtab" || state.active_url === "about:blank";
       omnibox.value = isNewTab ? "" : (state.active_url || "");
     }
-    syncOverlayForOmnibox();
+    clearTimeout(omniboxCloseTimer);
+    if (immediate || prefersReducedMotion() || (state && state.active_is_internal)) {
+      syncOverlayForOmnibox();
+    } else {
+      omniboxCloseTimer = setTimeout(() => {
+        omniboxCloseTimer = null;
+        if (!omniboxOpen && !activeModal) {
+          syncOverlayForOmnibox();
+        }
+      }, 135);
+    }
   }
 
   function buildDisplayedSuggestions() {
@@ -4247,7 +4543,7 @@
     if (!item) return;
     const omnibox = document.getElementById("omnibox-input");
     omnibox.blur();
-    closeOmniboxDropdown(false);
+    closeOmniboxDropdown(false, true);
     if (item.kind === "open_tab" && item.tab_id != null && !inBackground) {
       send({ cmd: "activate_tab", tab_id: item.tab_id });
       return;
@@ -4284,11 +4580,31 @@
 
       const icon = document.createElement("span");
       icon.className = `ac-icon ${item.kind}`;
-      if (item.kind === "bookmark") icon.innerHTML = iconSvg("starFilled", "icon-xs");
-      else if (item.kind === "open_tab") icon.innerHTML = iconSvg("arrowUpRight", "icon-xs");
-      else if (item.kind === "history") icon.innerHTML = iconSvg("clock", "icon-xs");
-      else if (item.kind === "direct_url") icon.innerHTML = iconSvg("globe", "icon-xs");
-      else icon.innerHTML = iconSvg("search", "icon-xs");
+      const iconFb = document.createElement("span");
+      iconFb.className = "badge-fallback";
+      if (item.kind === "bookmark") iconFb.innerHTML = iconSvg("starFilled", "icon-xs");
+      else if (item.kind === "open_tab") iconFb.innerHTML = iconSvg("arrowUpRight", "icon-xs");
+      else if (item.kind === "history") iconFb.innerHTML = iconSvg("clock", "icon-xs");
+      else if (item.kind === "direct_url") iconFb.innerHTML = iconSvg("globe", "icon-xs");
+      else iconFb.innerHTML = iconSvg("search", "icon-xs");
+      icon.appendChild(iconFb);
+      if (!item.is_fallback && item.url) {
+        const favKey = lookupSiteFavicon(item.url, acSiteFavicons);
+        if (favKey) {
+          const img = document.createElement("img");
+          img.className = "favicon-img";
+          img.src = `/favicon/${encodeURIComponent(favKey)}`;
+          img.alt = "";
+          img.decoding = "async";
+          img.draggable = false;
+          img.addEventListener("error", () => {
+            img.remove();
+            icon.classList.remove("has-favicon");
+          });
+          icon.classList.add("has-favicon");
+          icon.appendChild(img);
+        }
+      }
 
       const main = document.createElement("div");
       main.className = "ac-main";
@@ -4353,6 +4669,10 @@
 
   /* ================= MODALS & POPOVER ================= */
   function openModal(modalObj) {
+    clearTimeout(modalCloseTimer);
+    modalCloseTimer = null;
+    clearTimeout(omniboxCloseTimer);
+    omniboxCloseTimer = null;
     if (omniboxOpen) {
       omniboxOpen = false;
       acSelectedIdx = -1;
@@ -4362,21 +4682,35 @@
     }
     activeModal = modalObj;
     inlineWsOpen = false;
-    document.getElementById("ws-inline-panel").classList.remove("open");
+    const wsWrap = document.getElementById("ws-inline-wrap");
+    if (wsWrap) wsWrap.classList.remove("open");
     document.getElementById("sidebar-ws-btn").setAttribute("aria-expanded", "false");
     send({ cmd: "set_overlay_open", open: true });
     renderModal();
   }
 
-  function closeModal() {
+  function closeModal(immediate = false) {
     if (!activeModal) return;
     activeModal = null;
     const backdrop = document.getElementById("modal-backdrop");
-    backdrop.classList.remove("open", "anchored");
     const card = document.getElementById("modal-card");
-    card.classList.remove("popover");
-    card.innerHTML = "";
-    send({ cmd: "set_overlay_open", open: false });
+    backdrop.classList.remove("open");
+    clearTimeout(modalCloseTimer);
+    const finalize = () => {
+      modalCloseTimer = null;
+      if (activeModal) return;
+      backdrop.classList.remove("anchored");
+      card.classList.remove("popover");
+      card.innerHTML = "";
+      if (!omniboxOpen) {
+        send({ cmd: "set_overlay_open", open: false });
+      }
+    };
+    if (immediate || prefersReducedMotion()) {
+      finalize();
+    } else {
+      modalCloseTimer = setTimeout(finalize, 145);
+    }
   }
 
   function bookmarkCurrentPage() {
@@ -4414,13 +4748,25 @@
     if (!state) return;
     const ws = activeWorkspace();
     const html = document.documentElement;
-    html.dataset.theme = state.effective_theme || "dark";
+    const nextTheme = state.effective_theme || "dark";
+    const nextWsId = ws ? ws.id : null;
+    if (lastEffectiveTheme !== null && (lastEffectiveTheme !== nextTheme || lastActiveWorkspaceId !== nextWsId)) {
+      triggerThemeTransition();
+    }
+    lastEffectiveTheme = nextTheme;
+    lastActiveWorkspaceId = nextWsId;
+
+    html.dataset.theme = nextTheme;
     html.dataset.layout = state.settings.layout || "left";
     html.dataset.wsDisplay = state.settings.workspace_display || "selector";
     html.dataset.collapsed = state.settings.sidebar_collapsed ? "true" : "false";
     html.dataset.bookmarksBar = state.settings.show_bookmarks_bar ? "true" : "false";
     html.dataset.private = state.is_private ? "true" : "false";
+    html.dataset.activeInternal = state.active_is_internal ? "true" : "false";
     html.style.setProperty("--accent", state.is_private ? "#9d86f5" : colorVar(ws ? ws.color : "blue"));
+
+    const activeTabObj = ws ? ws.tabs.find(t => t.id === state.active_tab_id) : null;
+    syncToolbarProgress(activeTabObj);
 
     const privLabel = document.getElementById("private-pill-label");
     if (privLabel && state.is_private) {
@@ -4484,8 +4830,18 @@
     // Omnibox star
     const starBtn = document.getElementById("btn-bookmark-star");
     const canStar = !state.active_is_internal && isRecordableUrl(state.active_url);
+    const isNowBookmarked = !!state.active_is_bookmarked;
+    const justBookmarked = canStar && isNowBookmarked && !lastActiveWasBookmarked && lastActiveBookmarkedUrl === state.active_url;
+    lastActiveBookmarkedUrl = state.active_url || null;
+    lastActiveWasBookmarked = isNowBookmarked;
     starBtn.classList.toggle("visible", canStar);
-    starBtn.classList.toggle("bookmarked", !!state.active_is_bookmarked);
+    starBtn.classList.toggle("bookmarked", isNowBookmarked);
+    if (justBookmarked && !prefersReducedMotion()) {
+      starBtn.classList.remove("star-pop");
+      void starBtn.offsetWidth;
+      starBtn.classList.add("star-pop");
+      setTimeout(() => starBtn.classList.remove("star-pop"), 320);
+    }
     starBtn.title = state.active_is_bookmarked
       ? "Modifier ou retirer ce favori (Ctrl+D)"
       : "Ajouter aux favoris (Ctrl+D)";
@@ -4511,11 +4867,32 @@
     const isDownloadsPage = state.active_is_internal && activeUrlLower.startsWith("chromanion://downloads");
     const isNewTabPage = !!state.active_is_internal && !isSettingsPage && !isBookmarksPage && !isHistoryPage && !isDownloadsPage;
 
-    document.getElementById("newtab-view").classList.toggle("visible", isNewTabPage);
-    document.getElementById("settings-view").classList.toggle("visible", isSettingsPage);
-    document.getElementById("bookmarks-view").classList.toggle("visible", isBookmarksPage);
-    document.getElementById("history-view").classList.toggle("visible", isHistoryPage);
-    document.getElementById("downloads-view").classList.toggle("visible", isDownloadsPage);
+    const newTabEl = document.getElementById("newtab-view");
+    const settingsEl = document.getElementById("settings-view");
+    const bookmarksEl = document.getElementById("bookmarks-view");
+    const historyEl = document.getElementById("history-view");
+    const downloadsEl = document.getElementById("downloads-view");
+
+    newTabEl.classList.toggle("visible", isNewTabPage);
+    settingsEl.classList.toggle("visible", isSettingsPage);
+    bookmarksEl.classList.toggle("visible", isBookmarksPage);
+    historyEl.classList.toggle("visible", isHistoryPage);
+    downloadsEl.classList.toggle("visible", isDownloadsPage);
+
+    const nextViewKey = isNewTabPage ? "newtab"
+      : isSettingsPage ? "settings"
+      : isBookmarksPage ? "bookmarks"
+      : isHistoryPage ? "history"
+      : isDownloadsPage ? "downloads"
+      : "external";
+    if (lastActiveViewKey !== null && nextViewKey !== lastActiveViewKey) {
+      if (isNewTabPage) pulseViewEnter(newTabEl);
+      else if (isSettingsPage) pulseViewEnter(settingsEl);
+      else if (isBookmarksPage) pulseViewEnter(bookmarksEl);
+      else if (isHistoryPage) pulseViewEnter(historyEl);
+      else if (isDownloadsPage) pulseViewEnter(downloadsEl);
+    }
+    lastActiveViewKey = nextViewKey;
 
     // Highlight active sidebar utility dock icon
     document.getElementById("sb-btn-bookmarks").classList.toggle("active", isBookmarksPage);
@@ -4568,10 +4945,13 @@
   function renderBookmarksBar() {
     const bar = document.getElementById("bookmarks-bar");
     if (!bar || !state) return;
-    bar.innerHTML = "";
     const all = state.bookmarks || [];
     const barItems = all.filter(b => (b.folder || "Barre de favoris") === "Barre de favoris");
     const shown = barItems.length > 0 ? barItems : all.slice(0, 12);
+    const sig = shown.map(b => `${b.id}|${b.title}|${b.url}|${lookupSiteFavicon(b.url) || ""}`).join("\n");
+    if (sig === lastBookmarksBarSig && bar.childElementCount > 0) return;
+    lastBookmarksBarSig = sig;
+    bar.innerHTML = "";
 
     if (shown.length === 0) {
       const empty = document.createElement("span");
@@ -4585,7 +4965,7 @@
         btn.title = `${bm.title}\n${bm.url}\nCtrl+clic : onglet en veille`;
         const lt = document.createElement("span");
         lt.className = "bm-bar-letter";
-        lt.textContent = urlHostLetter(bm.url, bm.title);
+        applyFaviconToBadge(lt, lookupSiteFavicon(bm.url), urlHostLetter(bm.url, bm.title));
         const tt = document.createElement("span");
         tt.className = "bm-bar-item-title";
         tt.textContent = bm.title;
@@ -4635,6 +5015,13 @@
     const shortcutsEl = document.getElementById("nt-shortcuts");
     const shortcutsLbl = document.getElementById("nt-shortcuts-lbl");
     const bookmarks = state.bookmarks || [];
+    const recent = state.recent_history || [];
+    const ntSig =
+      bookmarks.slice(0, 8).map(b => `${b.id}|${b.title}|${b.url}|${lookupSiteFavicon(b.url) || ""}`).join("\n") +
+      "::" +
+      recent.map(h => `${h.url}|${h.title}|${lookupSiteFavicon(h.url) || ""}`).join("\n");
+    if (ntSig === lastNewTabSig && shortcutsEl.childElementCount > 0) return;
+    lastNewTabSig = ntSig;
     shortcutsEl.innerHTML = "";
 
     const links = bookmarks.length > 0
@@ -4657,7 +5044,7 @@
       a.title = `${item.label}\n${item.url}`;
       const mono = document.createElement("span");
       mono.className = "nt-link-mono";
-      mono.textContent = urlHostLetter(item.url, item.label);
+      applyFaviconToBadge(mono, lookupSiteFavicon(item.url), urlHostLetter(item.url, item.label));
       const lbl = document.createElement("span");
       lbl.className = "nt-link-label";
       lbl.textContent = item.label;
@@ -4668,7 +5055,6 @@
     // Recent history chips
     const recentWrap = document.getElementById("nt-recent-wrap");
     const recentList = document.getElementById("nt-recent-list");
-    const recent = state.recent_history || [];
     recentWrap.classList.toggle("visible", recent.length > 0);
     recentList.innerHTML = "";
     recent.forEach(h => {
@@ -4678,7 +5064,7 @@
       a.title = `${h.title}\n${h.url}`;
       const badge = document.createElement("span");
       badge.className = "bm-bar-letter";
-      badge.textContent = urlHostLetter(h.url, h.title);
+      applyFaviconToBadge(badge, lookupSiteFavicon(h.url), urlHostLetter(h.url, h.title));
       const label = document.createElement("span");
       label.className = "nt-recent-lbl";
       label.textContent = h.title || cleanDisplayUrl(h.url);
@@ -4730,8 +5116,11 @@
       b.className = "page-nav-item" + (bmSelectedFolder === id ? " active" : "");
       b.innerHTML = `${iconSvg(icon, "icon-sm")}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(label)}</span><span class="nav-count">${count}</span>`;
       b.addEventListener("click", () => {
-        bmSelectedFolder = id;
-        renderBookmarksPage();
+        if (bmSelectedFolder !== id) {
+          bmSelectedFolder = id;
+          renderBookmarksPage();
+          pulseSectionEnter(document.getElementById("bookmarks-container"));
+        }
       });
       nav.appendChild(b);
     };
@@ -4856,7 +5245,7 @@
 
       const badge = document.createElement("span");
       badge.className = "places-badge";
-      badge.textContent = urlHostLetter(bm.url, bm.title);
+      applyFaviconToBadge(badge, lookupSiteFavicon(bm.url), urlHostLetter(bm.url, bm.title));
 
       const info = document.createElement("div");
       info.className = "item-main";
@@ -4949,8 +5338,11 @@
       b.className = "page-nav-item" + (historyRangeFilter === f.id ? " active" : "");
       b.innerHTML = `${iconSvg("clock", "icon-sm")}<span>${f.label}</span>`;
       b.addEventListener("click", () => {
-        historyRangeFilter = f.id;
-        renderHistoryPage();
+        if (historyRangeFilter !== f.id) {
+          historyRangeFilter = f.id;
+          renderHistoryPage();
+          pulseSectionEnter(document.getElementById("history-container"));
+        }
       });
       nav.appendChild(b);
     });
@@ -5089,7 +5481,11 @@
 
         const badge = document.createElement("span");
         badge.className = "places-badge";
-        badge.textContent = urlHostLetter(item.url, item.title);
+        applyFaviconToBadge(
+          badge,
+          lookupSiteFavicon(item.url, historyData.site_favicons),
+          urlHostLetter(item.url, item.title)
+        );
 
         const info = document.createElement("div");
         info.className = "item-main";
@@ -5169,6 +5565,13 @@
   function renderSettingsNav() {
     const nav = document.getElementById("settings-nav");
     if (!nav) return;
+    if (nav.dataset.initialized === "1") {
+      nav.querySelectorAll(".page-nav-item").forEach(b => {
+        b.classList.toggle("active", b.dataset.section === settingsSection);
+      });
+      return;
+    }
+    nav.dataset.initialized = "1";
     nav.innerHTML = `
       <div class="page-nav-head">
         <img src="/logo.png" alt="Chromanion" />
@@ -5187,33 +5590,116 @@
       b.dataset.section = item.id;
       b.innerHTML = `${iconSvg(item.icon, "icon-sm")}<span>${item.label}</span>`;
       b.addEventListener("click", () => {
-        settingsSection = item.id;
-        renderSettingsPage();
+        if (settingsSection !== item.id) {
+          settingsSection = item.id;
+          renderSettingsPage(true);
+        }
       });
       nav.appendChild(b);
     });
   }
 
-  function renderSettingsPage() {
+  function settingsStructuralSignature() {
+    if (!state) return "";
+    const s = state.settings;
+    if (settingsSection === "resources") {
+      const loadedSig = state.workspaces
+        .flatMap(w => w.tabs
+          .filter(t => t.load_state === "loaded" || t.load_state === "loading")
+          .map(t => `${w.id}:${t.id}:${t.title}:${t.load_state}:${t.is_audible}:${t.pinned}:${t.sleep_in_secs ?? ""}`))
+        .join("|");
+      return `res|en:${s.memory_saver_enabled}|to:${s.memory_saver_timeout_secs}|def:${state.deferred_tabs}|active:${state.active_tab_id}|tabs:${loadedSig}`;
+    }
+    if (settingsSection === "appearance") {
+      return `app|isTop:${s.layout === "top"}`;
+    }
+    if (settingsSection === "startup") {
+      return `start|se:${s.search_engine_url}|dd:${s.download_dir || ""}|edd:${state.effective_download_dir || ""}`;
+    }
+    if (settingsSection === "extensions") {
+      const exSig = (state.extensions || [])
+        .map(e => `${e.key}:${e.version}:${e.wv2_id || ""}:${e.has_popup}:${e.has_options}:${e.has_icon}:${e.name}`)
+        .join("|");
+      return `ext|st:${state.ext_status || ""}|${exSig}`;
+    }
+    return "shortcuts";
+  }
+
+  function syncSettingsLiveInPlace(container) {
+    if (!container || !state) return;
+    const s = state.settings;
+    const kpiRam = container.querySelector("[data-kpi='ram']");
+    if (kpiRam) kpiRam.textContent = `${state.ram_mb} Mo`;
+    const kpiProc = container.querySelector("[data-kpi='proc']");
+    if (kpiProc) kpiProc.textContent = `${state.process_count} processus`;
+    const kpiLoaded = container.querySelector("[data-kpi='loaded']");
+    if (kpiLoaded) kpiLoaded.textContent = String(state.loaded_tabs);
+    const kpiDef = container.querySelector("[data-kpi='deferred']");
+    if (kpiDef) kpiDef.textContent = String(state.deferred_tabs);
+    const kpiAuto = container.querySelector("[data-kpi='auto']");
+    if (kpiAuto) kpiAuto.textContent = String(state.auto_unloaded_count);
+
+    // Sync toggle switches smoothly in place (preserves thumb glide transition!)
+    const toggleValues = {
+      memory_saver_enabled: !!s.memory_saver_enabled,
+      protect_pinned_tabs: !!s.protect_pinned_tabs,
+      protect_audible_tabs: !!s.protect_audible_tabs,
+      sidebar_collapsed: !!s.sidebar_collapsed,
+      show_bookmarks_bar: !!s.show_bookmarks_bar,
+    };
+    (state.extensions || []).forEach(ext => {
+      toggleValues[`ext:${ext.key}`] = !!ext.enabled;
+    });
+    container.querySelectorAll("input[data-setting-toggle]").forEach(cb => {
+      const k = cb.dataset.settingToggle;
+      if (k in toggleValues && cb.checked !== toggleValues[k]) {
+        cb.checked = toggleValues[k];
+      }
+    });
+
+    // Sync segmented controls in place
+    const segValues = {
+      timeout_secs: String(s.memory_saver_timeout_secs),
+      max_loaded_tabs: String(s.max_loaded_tabs),
+      layout: String(s.layout),
+      workspace_display: String(s.workspace_display || "selector"),
+      theme: String(s.theme),
+      startup: String(s.startup),
+    };
+    container.querySelectorAll("[data-seg-group]").forEach(groupEl => {
+      const g = groupEl.dataset.segGroup;
+      if (!(g in segValues)) return;
+      const cur = segValues[g];
+      groupEl.querySelectorAll(".seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.segVal === cur);
+      });
+    });
+  }
+
+  function renderSettingsPage(animateSection = false) {
     renderSettingsNav();
 
     const container = document.getElementById("settings-container");
     const activeEl = document.activeElement;
     if (activeEl && container.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) {
-      const kpiRam = container.querySelector("[data-kpi='ram']");
-      if (kpiRam) kpiRam.textContent = `${state.ram_mb} Mo`;
-      const kpiProc = container.querySelector("[data-kpi='proc']");
-      if (kpiProc) kpiProc.textContent = `${state.process_count} processus`;
-      const kpiLoaded = container.querySelector("[data-kpi='loaded']");
-      if (kpiLoaded) kpiLoaded.textContent = String(state.loaded_tabs);
-      const kpiDef = container.querySelector("[data-kpi='deferred']");
-      if (kpiDef) kpiDef.textContent = String(state.deferred_tabs);
-      const kpiAuto = container.querySelector("[data-kpi='auto']");
-      if (kpiAuto) kpiAuto.textContent = String(state.auto_unloaded_count);
+      syncSettingsLiveInPlace(container);
       return;
     }
 
+    const structSig = settingsStructuralSignature();
+    if (settingsSection === lastSettingsSection && structSig === lastSettingsStructSig && container.childElementCount > 0) {
+      syncSettingsLiveInPlace(container);
+      return;
+    }
+
+    const sectionChanged = lastSettingsSection !== null && lastSettingsSection !== settingsSection;
+    lastSettingsSection = settingsSection;
+    lastSettingsStructSig = structSig;
+
     container.innerHTML = "";
+    if (animateSection || sectionChanged) {
+      pulseSectionEnter(container);
+    }
 
     const pushMemSettings = (patch) => {
       send({
@@ -5271,7 +5757,7 @@
           <div class="pref-row-hint">Décharge la WebView des onglets inactifs et la recharge instantanément à votre retour.</div>
         </div>
       `;
-      rEnable.appendChild(createToggleSwitch(state.settings.memory_saver_enabled, (val) => pushMemSettings({ enabled: val })));
+      rEnable.appendChild(createToggleSwitch(state.settings.memory_saver_enabled, (val) => pushMemSettings({ enabled: val }), "memory_saver_enabled"));
       group.appendChild(rEnable);
 
       if (state.settings.memory_saver_enabled) {
@@ -5287,6 +5773,7 @@
         `;
         const toSeg = document.createElement("div");
         toSeg.className = "segmented full";
+        toSeg.dataset.segGroup = "timeout_secs";
         [
           { secs: 60, label: "1 min" },
           { secs: 300, label: "5 min" },
@@ -5296,6 +5783,7 @@
         ].forEach(opt => {
           const b = document.createElement("button");
           b.className = "seg-btn" + (state.settings.memory_saver_timeout_secs === opt.secs ? " active" : "");
+          b.dataset.segVal = String(opt.secs);
           b.textContent = opt.label;
           b.addEventListener("click", () => pushMemSettings({ timeout_secs: opt.secs }));
           toSeg.appendChild(b);
@@ -5339,6 +5827,7 @@
         `;
         const capSeg = document.createElement("div");
         capSeg.className = "segmented full";
+        capSeg.dataset.segGroup = "max_loaded_tabs";
         [
           { n: 0, label: "Illimité" },
           { n: 3, label: "3" },
@@ -5348,6 +5837,7 @@
         ].forEach(opt => {
           const b = document.createElement("button");
           b.className = "seg-btn" + (state.settings.max_loaded_tabs === opt.n ? " active" : "");
+          b.dataset.segVal = String(opt.n);
           b.textContent = opt.label;
           b.addEventListener("click", () => pushMemSettings({ max_loaded_tabs: opt.n }));
           capSeg.appendChild(b);
@@ -5364,7 +5854,7 @@
             <div class="pref-row-hint">Ne jamais mettre en veille automatiquement un onglet épinglé.</div>
           </div>
         `;
-        rPin.appendChild(createToggleSwitch(state.settings.protect_pinned_tabs, (val) => pushMemSettings({ protect_pinned: val })));
+        rPin.appendChild(createToggleSwitch(state.settings.protect_pinned_tabs, (val) => pushMemSettings({ protect_pinned: val }), "protect_pinned_tabs"));
         group.appendChild(rPin);
 
         // Row 5: Protect audible
@@ -5376,7 +5866,7 @@
             <div class="pref-row-hint">Détection native Windows de la lecture audio ou vidéo en cours.</div>
           </div>
         `;
-        rAud.appendChild(createToggleSwitch(state.settings.protect_audible_tabs, (val) => pushMemSettings({ protect_audible: val })));
+        rAud.appendChild(createToggleSwitch(state.settings.protect_audible_tabs, (val) => pushMemSettings({ protect_audible: val }), "protect_audible_tabs"));
         group.appendChild(rAud);
       }
 
@@ -5505,6 +5995,7 @@
       `;
       const layoutSeg = document.createElement("div");
       layoutSeg.className = "segmented";
+      layoutSeg.dataset.segGroup = "layout";
       [
         { id: "left", label: "Gauche" },
         { id: "right", label: "Droite" },
@@ -5512,6 +6003,7 @@
       ].forEach(opt => {
         const b = document.createElement("button");
         b.className = "seg-btn" + (state.settings.layout === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_layout", layout: opt.id }));
         layoutSeg.appendChild(b);
@@ -5530,6 +6022,7 @@
       `;
       const wsDisplaySeg = document.createElement("div");
       wsDisplaySeg.className = "segmented";
+      wsDisplaySeg.dataset.segGroup = "workspace_display";
       const curWsDisplay = state.settings.workspace_display || "selector";
       [
         { id: "selector", label: "Sélecteur" },
@@ -5537,6 +6030,7 @@
       ].forEach(opt => {
         const b = document.createElement("button");
         b.className = "seg-btn" + (curWsDisplay === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_workspace_display", display: opt.id }));
         wsDisplaySeg.appendChild(b);
@@ -5553,7 +6047,7 @@
             <div class="pref-row-hint">Réduit la barre à une colonne d'icônes (<code>Ctrl+B</code>).</div>
           </div>
         `;
-        rCollapse.appendChild(createToggleSwitch(state.settings.sidebar_collapsed, () => send({ cmd: "toggle_sidebar_collapsed" })));
+        rCollapse.appendChild(createToggleSwitch(state.settings.sidebar_collapsed, () => send({ cmd: "toggle_sidebar_collapsed" }), "sidebar_collapsed"));
         group.appendChild(rCollapse);
       }
 
@@ -5568,6 +6062,7 @@
       `;
       const themeSeg = document.createElement("div");
       themeSeg.className = "segmented";
+      themeSeg.dataset.segGroup = "theme";
       [
         { id: "system", label: "Système" },
         { id: "light", label: "Clair" },
@@ -5575,6 +6070,7 @@
       ].forEach(opt => {
         const b = document.createElement("button");
         b.className = "seg-btn" + (state.settings.theme === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_theme", theme: opt.id }));
         themeSeg.appendChild(b);
@@ -5591,7 +6087,7 @@
           <div class="pref-row-hint">Afficher sous la barre d'adresse (<code>Ctrl+Shift+B</code>).</div>
         </div>
       `;
-      rBmBar.appendChild(createToggleSwitch(!!state.settings.show_bookmarks_bar, (val) => send({ cmd: "set_show_bookmarks_bar", show: val })));
+      rBmBar.appendChild(createToggleSwitch(!!state.settings.show_bookmarks_bar, (val) => send({ cmd: "set_show_bookmarks_bar", show: val }), "show_bookmarks_bar"));
       group.appendChild(rBmBar);
 
       container.appendChild(group);
@@ -5619,12 +6115,14 @@
       `;
       const stSeg = document.createElement("div");
       stSeg.className = "segmented";
+      stSeg.dataset.segGroup = "startup";
       [
         { id: "restore_session", label: "Reprendre la session" },
         { id: "new_tab", label: "Nouvel onglet" },
       ].forEach(opt => {
         const b = document.createElement("button");
         b.className = "seg-btn" + (state.settings.startup === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_startup", startup: opt.id }));
         stSeg.appendChild(b);
@@ -5879,7 +6377,7 @@
             optBtn.addEventListener("click", () => send({ cmd: "open_extension_options", key: ext.key }));
             acts.appendChild(optBtn);
           }
-          acts.appendChild(createToggleSwitch(ext.enabled, (val) => send({ cmd: "toggle_extension", key: ext.key, enabled: val })));
+          acts.appendChild(createToggleSwitch(ext.enabled, (val) => send({ cmd: "toggle_extension", key: ext.key, enabled: val }), `ext:${ext.key}`));
 
           const rmBtn = document.createElement("button");
           rmBtn.className = "icon-btn";
@@ -5936,9 +6434,14 @@
   /* ================= EXTENSIONS STRIP ================= */
   function renderExtensionStrip() {
     const strip = document.getElementById("ext-strip");
+    const exts = ((state && state.extensions) || []).filter(e => e.enabled);
+    const sig = exts
+      .map(e => `${e.key}|${e.title || e.name}|${e.has_icon}|${e.wv2_id || ""}|${e.badge_text || ""}|${e.badge_color || ""}|${state.active_popup_ext === e.key}`)
+      .join("\n");
+    if (sig === lastExtStripSig) return;
+    lastExtStripSig = sig;
     strip.innerHTML = "";
-    const exts = (state && state.extensions) || [];
-    exts.filter(e => e.enabled).forEach(ext => {
+    exts.forEach(ext => {
       const btn = document.createElement("button");
       btn.className = "ext-action-btn" + (state.active_popup_ext === ext.key ? " popup-open" : "");
       btn.title = `${ext.title || ext.name}${ext.wv2_id ? "" : " (chargement…)"}`;
@@ -5972,49 +6475,110 @@
   function renderWorkspaceRail() {
     const list = document.getElementById("ws-rail-list");
     if (!list || !state) return;
-    list.innerHTML = "";
-    (state.workspaces || []).forEach(w => {
+    const workspaces = state.workspaces || [];
+
+    // Remove deleted workspaces
+    for (const [wid, node] of wsRailNodes.entries()) {
+      if (!workspaces.some(w => w.id === wid)) {
+        node.remove();
+        wsRailNodes.delete(wid);
+      }
+    }
+
+    workspaces.forEach(w => {
       const isActive = w.id === state.active_workspace_id;
       const wsColor = state.is_private ? "#9d86f5" : colorVar(w.color);
-      const btn = document.createElement("button");
-      btn.className = "ws-rail-btn" + (isActive ? " active" : "");
-      btn.dataset.workspaceId = String(w.id);
+      let btn = wsRailNodes.get(w.id);
+
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.className = "ws-rail-btn";
+        btn.dataset.workspaceId = String(w.id);
+
+        const ic = document.createElement("span");
+        ic.className = "ws-rail-glyph";
+        const dot = document.createElement("span");
+        dot.className = "ws-rail-dot";
+        btn.append(ic, dot);
+
+        btn.addEventListener("click", () => {
+          send({ cmd: "switch_workspace", workspace_id: w.id });
+        });
+        btn.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          openModal({ type: "ws_item_menu", workspace_id: w.id });
+        });
+        btn.addEventListener("dragover", (e) => {
+          if (dragTabId === null || (state && state.active_workspace_id === w.id)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          btn.classList.add("drop-target");
+        });
+        btn.addEventListener("dragleave", (e) => {
+          if (e.relatedTarget && btn.contains(e.relatedTarget)) return;
+          btn.classList.remove("drop-target");
+        });
+        btn.addEventListener("drop", (e) => {
+          if (dragTabId === null || (state && state.active_workspace_id === w.id)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const movedTabId = dragTabId;
+          endTabDrag();
+          flashWorkspaceSelector(w.id);
+          send({ cmd: "move_tab_to_workspace", tab_id: movedTabId, workspace_id: w.id });
+        });
+
+        wsRailNodes.set(w.id, btn);
+        list.appendChild(btn);
+      }
+
+      btn.classList.toggle("active", isActive);
       btn.style.setProperty("--item-color", wsColor);
       btn.title = `${w.name} (${w.tabs.length} onglet${w.tabs.length > 1 ? "s" : ""})\nClic : ouvrir · Clic droit : options`;
       btn.setAttribute("aria-label", w.name);
       btn.setAttribute("aria-current", isActive ? "true" : "false");
 
-      const ic = document.createElement("span");
-      ic.className = "ws-rail-glyph";
-      renderWorkspaceIcon(ic, w.icon);
-      const dot = document.createElement("span");
-      dot.className = "ws-rail-dot";
-      btn.append(ic, dot);
-
-      btn.addEventListener("click", () => {
-        send({ cmd: "switch_workspace", workspace_id: w.id });
-      });
-      btn.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        openModal({ type: "ws_item_menu", workspace_id: w.id });
-      });
-      if (!isActive) {
-        bindWorkspaceDropTarget(btn, w.id);
+      const ic = btn.querySelector(".ws-rail-glyph");
+      if (ic && btn.dataset.iconVal !== w.icon) {
+        btn.dataset.iconVal = w.icon;
+        renderWorkspaceIcon(ic, w.icon);
       }
-      list.appendChild(btn);
     });
+
+    // Ensure order matches workspaces array without touching #ws-rail-indicator
+    let cursor = list.firstElementChild;
+    if (cursor && cursor.id === "ws-rail-indicator") cursor = cursor.nextElementSibling;
+    workspaces.forEach(w => {
+      const btn = wsRailNodes.get(w.id);
+      if (!btn) return;
+      if (cursor !== btn) {
+        list.insertBefore(btn, cursor);
+      } else {
+        cursor = cursor.nextElementSibling;
+      }
+    });
+
+    scheduleIndicatorsUpdate();
   }
 
   /* ================= INLINE WORKSPACES ================= */
   function renderInlineWorkspaces() {
+    const wrap = document.getElementById("ws-inline-wrap");
     const panel = document.getElementById("ws-inline-panel");
     const sbBtn = document.getElementById("sidebar-ws-btn");
     const isRail = state && (state.settings.workspace_display || "selector") === "sidebar";
     const isOpen = inlineWsOpen && !isRail && !state.settings.sidebar_collapsed && state.settings.layout !== "top";
+    if (wrap) wrap.classList.toggle("open", isOpen);
     panel.classList.toggle("open", isOpen);
     sbBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    panel.innerHTML = "";
     if (!state) return;
+
+    const sig = state.workspaces
+      .map(w => `${w.id}|${w.name}|${w.icon}|${w.color}|${w.tabs.length}|${w.id === state.active_workspace_id}`)
+      .join("\n");
+    if (sig === lastInlineWsSig && panel.childElementCount > 0) return;
+    lastInlineWsSig = sig;
+    panel.innerHTML = "";
 
     state.workspaces.forEach(w => {
       const btn = document.createElement("button");
@@ -6165,8 +6729,11 @@
       b.className = "page-nav-item" + (downloadsFilter === item.id ? " active" : "");
       b.innerHTML = `${iconSvg(item.icon, "icon-sm")}<span>${item.label}</span><span class="nav-count">${item.count}</span>`;
       b.addEventListener("click", () => {
-        downloadsFilter = item.id;
-        renderDownloadsPage();
+        if (downloadsFilter !== item.id) {
+          downloadsFilter = item.id;
+          renderDownloadsPage();
+          pulseSectionEnter(document.getElementById("downloads-container"));
+        }
       });
       nav.appendChild(b);
     });
@@ -6519,23 +7086,26 @@
     }
   }
 
-  function attachTabDragHandlers(el, tab, index, isHorizontal) {
+  function attachTabDragHandlers(el, tabId, getIsHorizontal) {
     el.draggable = true;
     el.addEventListener("dragstart", (e) => {
       if (e.target.closest("button")) {
         e.preventDefault();
         return;
       }
-      startTabDrag(tab, index, el, e);
+      const meta = tabDataById.get(tabId);
+      if (!meta) return;
+      startTabDrag(meta.tab, meta.index, el, e);
     });
     el.addEventListener("dragend", () => endTabDrag());
     el.addEventListener("dragover", (e) => {
-      if (dragTabId === null || dragTabId === tab.id) return;
-      if (!!tab.pinned !== dragTabPinned) return;
+      const meta = tabDataById.get(tabId);
+      if (!meta || dragTabId === null || dragTabId === tabId) return;
+      if (!!meta.tab.pinned !== dragTabPinned) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const rect = el.getBoundingClientRect();
-      const after = isHorizontal
+      const after = getIsHorizontal()
         ? e.clientX > rect.left + rect.width / 2
         : e.clientY > rect.top + rect.height / 2;
       el.classList.toggle("drop-after", after);
@@ -6543,15 +7113,16 @@
     });
     el.addEventListener("dragleave", () => el.classList.remove("drop-before", "drop-after"));
     el.addEventListener("drop", (e) => {
-      if (dragTabId === null || dragTabId === tab.id) return;
-      if (!!tab.pinned !== dragTabPinned) return;
+      const meta = tabDataById.get(tabId);
+      if (!meta || dragTabId === null || dragTabId === tabId) return;
+      if (!!meta.tab.pinned !== dragTabPinned) return;
       e.preventDefault();
       e.stopPropagation();
       const rect = el.getBoundingClientRect();
-      const after = isHorizontal
+      const after = getIsHorizontal()
         ? e.clientX > rect.left + rect.width / 2
         : e.clientY > rect.top + rect.height / 2;
-      const rawPos = after ? index + 1 : index;
+      const rawPos = after ? meta.index + 1 : meta.index;
       const finalIdx = dragFromIndex < rawPos ? rawPos - 1 : rawPos;
       const movedId = dragTabId;
       const unchanged = finalIdx === dragFromIndex;
@@ -6562,31 +7133,263 @@
     });
   }
 
-  /* ================= RENDER TABS ================= */
+  function createPinnedTileElement(tabId) {
+    const tile = document.createElement("div");
+    tile.className = "pinned-tile";
+    tile.dataset.tabId = String(tabId);
+    const badge = document.createElement("span");
+    badge.className = "tab-badge";
+    tile.appendChild(badge);
+    tile.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tabId }));
+    tile.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        send({ cmd: "close_tab", tab_id: tabId });
+      }
+    });
+    tile.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openModal({ type: "tab_menu", tab_id: tabId });
+    });
+    attachTabDragHandlers(tile, tabId, () => !(state && state.settings.sidebar_collapsed));
+    return tile;
+  }
+
+  function createSidebarRowElement(tabId) {
+    const row = document.createElement("div");
+    row.className = "tab-row";
+    row.dataset.tabId = String(tabId);
+    row.setAttribute("role", "tab");
+
+    const badge = document.createElement("span");
+    badge.className = "tab-badge";
+
+    const aud = document.createElement("span");
+    aud.className = "tab-audio";
+    aud.title = "Audio en cours — protégé contre la mise en veille";
+    aud.innerHTML = iconSvg("volume", "icon-xs");
+    aud.style.display = "none";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "tab-title";
+
+    const slMark = document.createElement("span");
+    slMark.className = "tab-sleep-mark";
+    slMark.innerHTML = iconSvg("moon", "icon-xs");
+    slMark.style.display = "none";
+
+    const actions = document.createElement("span");
+    actions.className = "tab-actions";
+
+    const sleepBtn = document.createElement("button");
+    sleepBtn.className = "tab-mini-btn tab-sleep-btn";
+    sleepBtn.title = "Mettre en veille";
+    sleepBtn.innerHTML = iconSvg("moon", "icon-xs");
+    sleepBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ cmd: "unload_tab", tab_id: tabId });
+    });
+
+    const menuBtn = document.createElement("button");
+    menuBtn.className = "tab-mini-btn";
+    menuBtn.title = "Options de l'onglet";
+    menuBtn.innerHTML = iconSvg("dots", "icon-xs");
+    menuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openModal({ type: "tab_menu", tab_id: tabId });
+    });
+
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "tab-mini-btn";
+    closeBtn.title = "Fermer";
+    closeBtn.innerHTML = iconSvg("x", "icon-xs");
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ cmd: "close_tab", tab_id: tabId });
+    });
+
+    actions.append(sleepBtn, menuBtn, closeBtn);
+    row.append(badge, aud, titleEl, slMark, actions);
+
+    row.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tabId }));
+    row.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        send({ cmd: "close_tab", tab_id: tabId });
+      }
+    });
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openModal({ type: "tab_menu", tab_id: tabId });
+    });
+    attachTabDragHandlers(row, tabId, () => false);
+    return row;
+  }
+
+  function createTopTabElement(tabId) {
+    const ttab = document.createElement("div");
+    ttab.className = "top-tab";
+    ttab.dataset.tabId = String(tabId);
+
+    const tbadge = document.createElement("span");
+    tbadge.className = "tab-badge";
+    const ttitle = document.createElement("span");
+    ttitle.className = "tab-title";
+    const tclose = document.createElement("button");
+    tclose.className = "tab-mini-btn";
+    tclose.title = "Fermer";
+    tclose.innerHTML = iconSvg("x", "icon-xs");
+    tclose.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ cmd: "close_tab", tab_id: tabId });
+    });
+
+    ttab.append(tbadge, ttitle, tclose);
+    ttab.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tabId }));
+    ttab.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        send({ cmd: "close_tab", tab_id: tabId });
+      }
+    });
+    ttab.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openModal({ type: "tab_menu", tab_id: tabId });
+    });
+    attachTabDragHandlers(ttab, tabId, () => true);
+    return ttab;
+  }
+
+  function runFlipAnimations(beforeRects, survivingEls) {
+    if (prefersReducedMotion() || beforeRects.size === 0) return;
+    survivingEls.forEach(el => {
+      const prev = beforeRects.get(el);
+      if (!prev) return;
+      const next = el.getBoundingClientRect();
+      if (next.width === 0 && next.height === 0) return;
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      if (typeof el.animate === "function") {
+        el.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: 210, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+        );
+      }
+    });
+  }
+
+  function markTabEntering(el) {
+    if (prefersReducedMotion()) return;
+    el.classList.remove("tab-entering");
+    void el.offsetWidth;
+    el.classList.add("tab-entering");
+    clearTimeout(el.__enterTimer);
+    el.__enterTimer = setTimeout(() => el.classList.remove("tab-entering"), 230);
+  }
+
+  function reconcileOrder(container, orderedNodes, skipFirstId = null) {
+    let cursor = container.firstElementChild;
+    if (skipFirstId && cursor && cursor.id === skipFirstId) {
+      cursor = cursor.nextElementSibling;
+    }
+    orderedNodes.forEach(node => {
+      if (cursor !== node) {
+        container.insertBefore(node, cursor);
+      } else {
+        cursor = cursor.nextElementSibling;
+      }
+    });
+  }
+
+  /* ================= RENDER TABS (KEYED + FLIP + SLIDING INDICATOR) ================= */
   function renderTabs(ws) {
     const pinnedContainer = document.getElementById("sidebar-pinned");
     const sbContainer = document.getElementById("sidebar-tabs");
     const topContainer = document.getElementById("top-tabs-scroll");
-    pinnedContainer.innerHTML = "";
-    sbContainer.innerHTML = "";
-    topContainer.innerHTML = "";
+
     if (!ws) {
+      pinnedTabNodes.forEach(n => n.remove());
+      pinnedTabNodes.clear();
+      sbTabNodes.forEach(n => n.remove());
+      sbTabNodes.clear();
+      topTabNodes.forEach(n => n.remove());
+      topTabNodes.clear();
+      tabDataById.clear();
       pinnedContainer.classList.remove("has-items");
+      lastRenderedWsId = null;
+      lastRenderedTabIds = new Set();
+      scheduleIndicatorsUpdate();
       return;
     }
 
-    let pinnedCount = 0;
+    const sameWorkspace = lastRenderedWsId === ws.id;
+    const beforeRects = new Map();
+    if (sameWorkspace && !prefersReducedMotion()) {
+      for (const el of sbTabNodes.values()) {
+        if (el.offsetParent !== null) beforeRects.set(el, el.getBoundingClientRect());
+      }
+      for (const el of pinnedTabNodes.values()) {
+        if (el.offsetParent !== null) beforeRects.set(el, el.getBoundingClientRect());
+      }
+      for (const el of topTabNodes.values()) {
+        if (el.offsetParent !== null) beforeRects.set(el, el.getBoundingClientRect());
+      }
+    }
+
+    const nextIds = new Set();
+    const nextPinnedIds = new Set();
+    const nextUnpinnedIds = new Set();
+    tabDataById.clear();
 
     ws.tabs.forEach((tab, index) => {
+      nextIds.add(tab.id);
+      if (tab.pinned) nextPinnedIds.add(tab.id);
+      else nextUnpinnedIds.add(tab.id);
+      tabDataById.set(tab.id, { tab, index });
+    });
+
+    // Prune removed or pin-switched nodes
+    for (const [id, node] of pinnedTabNodes.entries()) {
+      if (!nextPinnedIds.has(id)) {
+        node.remove();
+        pinnedTabNodes.delete(id);
+      }
+    }
+    for (const [id, node] of sbTabNodes.entries()) {
+      if (!nextUnpinnedIds.has(id)) {
+        node.remove();
+        sbTabNodes.delete(id);
+      }
+    }
+    for (const [id, node] of topTabNodes.entries()) {
+      if (!nextIds.has(id)) {
+        node.remove();
+        topTabNodes.delete(id);
+      }
+    }
+
+    const orderedPinned = [];
+    const orderedSb = [];
+    const orderedTop = [];
+    const survivingForFlip = [];
+    let activeSbEl = null;
+    let activeTopEl = null;
+
+    const formatCountdown = (secs) => {
+      if (secs == null) return "";
+      if (secs < 60) return ` · veille auto dans ${secs} s`;
+      return ` · veille auto dans ${Math.ceil(secs / 60)} min`;
+    };
+
+    ws.tabs.forEach((tab) => {
       const isActive = tab.id === state.active_tab_id;
       const isDeferred = tab.load_state === "deferred";
       const isLoaded = tab.load_state === "loaded" || tab.load_state === "loading";
-
-      const formatCountdown = (secs) => {
-        if (secs == null) return "";
-        if (secs < 60) return ` · veille auto dans ${secs} s`;
-        return ` · veille auto dans ${Math.ceil(secs / 60)} min`;
-      };
+      const isNewTabInSameWs = sameWorkspace && !lastRenderedTabIds.has(tab.id);
 
       const stateLabel =
         isDeferred
@@ -6606,142 +7409,102 @@
 
       const tooltip = `${tab.title}\n${tab.url}\n${stateLabel}`;
 
-      // Sidebar: pinned tabs go into the compact pinned grid; regular tabs into the list
       if (tab.pinned) {
-        pinnedCount += 1;
-        const tile = document.createElement("div");
-        tile.className = `pinned-tile${isActive ? " active" : ""}${isDeferred ? " deferred" : ""}`;
-        tile.title = tooltip;
-        tile.appendChild(createTabBadge(tab));
-        tile.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tab.id }));
-        tile.addEventListener("auxclick", (e) => {
-          if (e.button === 1) {
-            e.preventDefault();
-            send({ cmd: "close_tab", tab_id: tab.id });
-          }
-        });
-        tile.addEventListener("contextmenu", (e) => {
-          e.preventDefault();
-          openModal({ type: "tab_menu", tab_id: tab.id });
-        });
-        attachTabDragHandlers(tile, tab, index, !state.settings.sidebar_collapsed);
-        pinnedContainer.appendChild(tile);
+        let tile = pinnedTabNodes.get(tab.id);
+        const created = !tile;
+        if (!tile) {
+          tile = createPinnedTileElement(tab.id);
+          pinnedTabNodes.set(tab.id, tile);
+          pinnedContainer.appendChild(tile);
+        } else {
+          survivingForFlip.push(tile);
+        }
+        tile.classList.toggle("active", isActive);
+        tile.classList.toggle("deferred", isDeferred);
+        if (tile.title !== tooltip) tile.title = tooltip;
+        updateTabBadge(tile.querySelector(".tab-badge"), tab);
+        if (created && isNewTabInSameWs) markTabEntering(tile);
+        orderedPinned.push(tile);
       } else {
-        const row = document.createElement("div");
-        row.className = `tab-row${isActive ? " active" : ""}${isDeferred ? " deferred" : ""}`;
-        row.setAttribute("role", "tab");
+        let row = sbTabNodes.get(tab.id);
+        const created = !row;
+        if (!row) {
+          row = createSidebarRowElement(tab.id);
+          sbTabNodes.set(tab.id, row);
+          sbContainer.appendChild(row);
+        } else {
+          survivingForFlip.push(row);
+        }
+        row.classList.toggle("active", isActive);
+        row.classList.toggle("deferred", isDeferred);
         row.setAttribute("aria-selected", isActive ? "true" : "false");
-        row.title = tooltip;
+        if (row.title !== tooltip) row.title = tooltip;
 
-        const badge = createTabBadge(tab);
-        const titleEl = document.createElement("span");
-        titleEl.className = "tab-title";
-        titleEl.textContent = tab.title;
+        updateTabBadge(row.querySelector(".tab-badge"), tab);
+        const titleEl = row.querySelector(".tab-title");
+        if (titleEl && titleEl.textContent !== tab.title) titleEl.textContent = tab.title;
 
-        row.append(badge);
-        if (tab.is_audible) {
-          const aud = document.createElement("span");
-          aud.className = "tab-audio";
-          aud.title = "Audio en cours — protégé contre la mise en veille";
-          aud.innerHTML = iconSvg("volume", "icon-xs");
-          row.append(aud);
-        }
-        row.append(titleEl);
+        const audEl = row.querySelector(".tab-audio");
+        if (audEl) audEl.style.display = tab.is_audible ? "" : "none";
 
-        if (isDeferred) {
-          const slMark = document.createElement("span");
-          slMark.className = "tab-sleep-mark";
-          slMark.innerHTML = iconSvg("moon", "icon-xs");
-          row.append(slMark);
-        }
+        const slMark = row.querySelector(".tab-sleep-mark");
+        if (slMark) slMark.style.display = isDeferred ? "" : "none";
 
-        const actions = document.createElement("span");
-        actions.className = "tab-actions";
+        const sleepBtn = row.querySelector(".tab-sleep-btn");
+        if (sleepBtn) sleepBtn.style.display = (!isActive && isLoaded) ? "" : "none";
 
-        if (!isActive && isLoaded) {
-          const sleepBtn = document.createElement("button");
-          sleepBtn.className = "tab-mini-btn";
-          sleepBtn.title = "Mettre en veille";
-          sleepBtn.innerHTML = iconSvg("moon", "icon-xs");
-          sleepBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            send({ cmd: "unload_tab", tab_id: tab.id });
-          });
-          actions.appendChild(sleepBtn);
-        }
-
-        const menuBtn = document.createElement("button");
-        menuBtn.className = "tab-mini-btn";
-        menuBtn.title = "Options de l'onglet";
-        menuBtn.innerHTML = iconSvg("dots", "icon-xs");
-        menuBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openModal({ type: "tab_menu", tab_id: tab.id });
-        });
-        actions.appendChild(menuBtn);
-
-        const closeBtn = document.createElement("button");
-        closeBtn.className = "tab-mini-btn";
-        closeBtn.title = "Fermer";
-        closeBtn.innerHTML = iconSvg("x", "icon-xs");
-        closeBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          send({ cmd: "close_tab", tab_id: tab.id });
-        });
-        actions.appendChild(closeBtn);
-
-        row.append(actions);
-        row.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tab.id }));
-        row.addEventListener("auxclick", (e) => {
-          if (e.button === 1) {
-            e.preventDefault();
-            send({ cmd: "close_tab", tab_id: tab.id });
-          }
-        });
-        row.addEventListener("contextmenu", (e) => {
-          e.preventDefault();
-          openModal({ type: "tab_menu", tab_id: tab.id });
-        });
-        attachTabDragHandlers(row, tab, index, false);
-        sbContainer.appendChild(row);
+        if (created && isNewTabInSameWs) markTabEntering(row);
+        if (isActive) activeSbEl = row;
+        orderedSb.push(row);
       }
 
-      // Top bar tab
-      const ttab = document.createElement("div");
-      ttab.className = `top-tab${isActive ? " active" : ""}${isDeferred ? " deferred" : ""}${tab.pinned ? " pinned" : ""}`;
-      ttab.title = tooltip;
-
-      const tbadge = createTabBadge(tab);
-      const ttitle = document.createElement("span");
-      ttitle.className = "tab-title";
-      ttitle.textContent = tab.title;
-
-      const tclose = document.createElement("button");
-      tclose.className = "tab-mini-btn";
-      tclose.title = "Fermer";
-      tclose.innerHTML = iconSvg("x", "icon-xs");
-      tclose.addEventListener("click", (e) => {
-        e.stopPropagation();
-        send({ cmd: "close_tab", tab_id: tab.id });
-      });
-
-      ttab.append(tbadge, ttitle, tclose);
-      ttab.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tab.id }));
-      ttab.addEventListener("auxclick", (e) => {
-        if (e.button === 1) {
-          e.preventDefault();
-          send({ cmd: "close_tab", tab_id: tab.id });
-        }
-      });
-      ttab.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        openModal({ type: "tab_menu", tab_id: tab.id });
-      });
-      attachTabDragHandlers(ttab, tab, index, true);
-      topContainer.appendChild(ttab);
+      // Top bar tab (keyed)
+      let ttab = topTabNodes.get(tab.id);
+      const tCreated = !ttab;
+      if (!ttab) {
+        ttab = createTopTabElement(tab.id);
+        topTabNodes.set(tab.id, ttab);
+        topContainer.appendChild(ttab);
+      } else {
+        survivingForFlip.push(ttab);
+      }
+      ttab.classList.toggle("active", isActive);
+      ttab.classList.toggle("deferred", isDeferred);
+      ttab.classList.toggle("pinned", !!tab.pinned);
+      if (ttab.title !== tooltip) ttab.title = tooltip;
+      updateTabBadge(ttab.querySelector(".tab-badge"), tab);
+      const ttitle = ttab.querySelector(".tab-title");
+      if (ttitle && ttitle.textContent !== tab.title) ttitle.textContent = tab.title;
+      if (tCreated && isNewTabInSameWs) markTabEntering(ttab);
+      if (isActive) activeTopEl = ttab;
+      orderedTop.push(ttab);
     });
 
-    pinnedContainer.classList.toggle("has-items", pinnedCount > 0);
+    pinnedContainer.classList.toggle("has-items", orderedPinned.length > 0);
+    reconcileOrder(pinnedContainer, orderedPinned);
+    reconcileOrder(sbContainer, orderedSb, "sidebar-tab-indicator");
+    reconcileOrder(topContainer, orderedTop, "top-tab-indicator");
+
+    if (sameWorkspace) {
+      runFlipAnimations(beforeRects, survivingForFlip);
+    }
+
+    const activeChanged = lastActiveTabId !== state.active_tab_id;
+    lastActiveTabId = state.active_tab_id;
+    lastRenderedWsId = ws.id;
+    lastRenderedTabIds = nextIds;
+
+    if (activeChanged) {
+      const behavior = prefersReducedMotion() ? "auto" : "smooth";
+      if (activeSbEl && activeSbEl.offsetParent !== null) {
+        activeSbEl.scrollIntoView({ block: "nearest", behavior });
+      }
+      if (activeTopEl && activeTopEl.offsetParent !== null) {
+        activeTopEl.scrollIntoView({ inline: "nearest", block: "nearest", behavior });
+      }
+    }
+
+    scheduleIndicatorsUpdate();
   }
 
   /* ================= MODALS & UNIFIED APP MENU ================= */
@@ -7703,7 +8466,17 @@
 
   document.getElementById("btn-back").addEventListener("click", () => send({ cmd: "back" }));
   document.getElementById("btn-forward").addEventListener("click", () => send({ cmd: "forward" }));
-  document.getElementById("btn-reload").addEventListener("click", () => send({ cmd: "reload" }));
+  document.getElementById("btn-reload").addEventListener("click", () => {
+    const btn = document.getElementById("btn-reload");
+    if (btn && !prefersReducedMotion()) {
+      btn.classList.remove("spinning");
+      void btn.offsetWidth;
+      btn.classList.add("spinning");
+      clearTimeout(btn.__spinTimer);
+      btn.__spinTimer = setTimeout(() => btn.classList.remove("spinning"), 440);
+    }
+    send({ cmd: "reload" });
+  });
 
   // Sidebar utility dock
   document.getElementById("sb-btn-bookmarks").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_bookmarks" }); });
@@ -7805,7 +8578,7 @@
     const val = omniboxInput.value.trim();
     if (!val) return;
     omniboxInput.blur();
-    closeOmniboxDropdown(false);
+    closeOmniboxDropdown(false, true);
     send({ cmd: "navigate", input: val });
   });
 
@@ -7887,7 +8660,15 @@
 
   window.addEventListener("resize", () => {
     if (omniboxOpen) positionOmniboxDropdown();
+    scheduleIndicatorsUpdate();
   });
+
+  const shellEl = document.getElementById("shell");
+  if (shellEl) {
+    shellEl.addEventListener("transitionend", (e) => {
+      if (e.target === shellEl) scheduleIndicatorsUpdate();
+    });
+  }
 
   document.getElementById("nt-search-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -7978,6 +8759,7 @@
     if (!payload) return;
     if (acLastQuery !== null && payload.query !== acLastQuery) return;
     acSuggestions = payload.suggestions || [];
+    acSiteFavicons = payload.site_favicons || {};
     renderAutocompleteDropdown();
   };
 

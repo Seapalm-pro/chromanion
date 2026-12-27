@@ -2,6 +2,7 @@
 
 mod downloads;
 mod extensions;
+mod favicons;
 mod ipc;
 mod places;
 mod resources;
@@ -20,6 +21,7 @@ use extensions::{
     },
     ExtensionManager, InstalledExtension,
 };
+use favicons::{attach_webview2_favicon_handler, request_webview2_favicon, FaviconStore};
 use ipc::{FromContent, FromUi, UiSnapshot};
 use places::{OpenTabCandidate, PlacesStore};
 use resources::{is_webview_playing_audio, measure_browser_ram, ResourceSnapshot};
@@ -158,6 +160,11 @@ enum UserEvent {
     TabTitleChanged {
         tab_id: u64,
         title: String,
+    },
+    TabFaviconChanged {
+        tab_id: u64,
+        favicon_uri: String,
+        png_bytes: Vec<u8>,
     },
     TabNavigation {
         tab_id: u64,
@@ -337,6 +344,7 @@ struct BrowserRuntime {
     resources: ResourceSnapshot,
     bridge: ExtensionBridge,
     ext_manager: Arc<RwLock<ExtensionManager>>,
+    favicons: Arc<RwLock<FaviconStore>>,
     ext_status: Option<String>,
     extensions_loaded_in_wv2: bool,
     recently_closed: VecDeque<ClosedTabRecord>,
@@ -395,9 +403,11 @@ impl BrowserRuntime {
         window: &Window,
         win_id: u64,
         is_private: bool,
+        is_dark: bool,
         focused: bool,
         proxy: EventLoopProxy<UserEvent>,
         ext_manager: Arc<RwLock<ExtensionManager>>,
+        favicons: Arc<RwLock<FaviconStore>>,
     ) -> wry::Result<WebView> {
         let shell_rect = {
             let phys = window.inner_size();
@@ -415,8 +425,17 @@ impl BrowserRuntime {
             "chromanion-ui://localhost/index.html"
         };
 
+        let bg_rgba = if is_private {
+            (17, 16, 23, 255)
+        } else if is_dark {
+            (17, 18, 21, 255)
+        } else {
+            (244, 244, 246, 255)
+        };
+
         let shell_builder = WebViewBuilder::new_with_web_context(web_context)
             .with_incognito(is_private)
+            .with_background_color(bg_rgba)
             .with_focused(focused)
             .with_custom_protocol("chromanion-ui".into(), move |_id, req| {
                 let path = req.uri().path();
@@ -425,6 +444,23 @@ impl BrowserRuntime {
                         .header(CONTENT_TYPE, "image/png")
                         .body(Cow::Borrowed(LOGO_PNG))
                         .unwrap()
+                } else if let Some(fav_key) = path.strip_prefix("/favicon/") {
+                    let bytes_opt = favicons
+                        .read()
+                        .ok()
+                        .and_then(|store| store.read_png(fav_key, is_private));
+                    if let Some(bytes) = bytes_opt {
+                        Response::builder()
+                            .header(CONTENT_TYPE, "image/png")
+                            .header("Cache-Control", "public, max-age=86400")
+                            .body(Cow::Owned(bytes))
+                            .unwrap()
+                    } else {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    }
                 } else if let Some(ext_key) = path.strip_prefix("/ext-icon/") {
                     let bytes_opt = ext_manager
                         .read()
@@ -519,9 +555,11 @@ impl BrowserRuntime {
             &window,
             win_id,
             is_private,
+            matches!(initial_theme, TaoTheme::Dark),
             focus_on_create && !start_minimized,
             self.proxy.clone(),
             Arc::clone(&self.ext_manager),
+            Arc::clone(&self.favicons),
         )?;
 
         let tao_id = window.id();
@@ -638,9 +676,12 @@ impl BrowserRuntime {
             self.save_session();
         }
 
-        // Purge ephemeral private download entries from memory once the last private window closes.
+        // Purge ephemeral private download entries & in-memory favicons once the last private window closes.
         if is_private && self.session.private_window_count() == 0 {
             self.downloads.items.retain(|d| !d.is_private);
+            if let Ok(mut favs) = self.favicons.write() {
+                favs.clear_private();
+            }
         }
 
         for tid in removed_tabs {
@@ -727,9 +768,13 @@ impl BrowserRuntime {
         let effective_dl_dir = effective_downloads_dir(&self.session.settings.download_dir)
             .to_string_lossy()
             .to_string();
+        let Ok(fav_guard) = self.favicons.read() else {
+            return;
+        };
         let Some(snapshot) = UiSnapshot::from_window(
             &self.session,
             &self.places,
+            &fav_guard,
             win_id,
             self.system_dark,
             &exts,
@@ -744,6 +789,7 @@ impl BrowserRuntime {
         ) else {
             return;
         };
+        drop(fav_guard);
         if let Ok(json) = serde_json::to_string(&snapshot) {
             let script =
                 format!("window.__chromanionRender && window.__chromanionRender({json});");
@@ -881,9 +927,17 @@ impl BrowserRuntime {
             }
         }
         let suggestions = self.places.autocomplete(query, &open_tabs, 8);
+        let site_favicons = self
+            .favicons
+            .read()
+            .map(|store| {
+                store.build_site_map(suggestions.iter().map(|s| s.url.as_str()), is_priv)
+            })
+            .unwrap_or_default();
         let payload = json!({
             "query": query,
             "suggestions": suggestions,
+            "site_favicons": site_favicons,
         });
         if let Ok(serialized) = serde_json::to_string(&payload) {
             let script = format!(
@@ -898,10 +952,17 @@ impl BrowserRuntime {
             return;
         };
         let items = self.places.search_history(query, limit);
+        let is_priv = self.session.is_window_private(win_id);
+        let site_favicons = self
+            .favicons
+            .read()
+            .map(|store| store.build_site_map(items.iter().map(|h| h.url.as_str()), is_priv))
+            .unwrap_or_default();
         let payload = json!({
             "query": query,
             "items": items,
             "total": self.places.history.len(),
+            "site_favicons": site_favicons,
         });
         if let Ok(serialized) = serde_json::to_string(&payload) {
             let script = format!(
@@ -1241,6 +1302,16 @@ impl BrowserRuntime {
         ) {
             eprintln!("[chromanion] failed to attach download handler for tab {tab_id}: {err}");
         }
+        let fav_proxy = self.proxy.clone();
+        if let Err(err) = attach_webview2_favicon_handler(&wv, move |favicon_uri, png_bytes| {
+            let _ = fav_proxy.send_event(UserEvent::TabFaviconChanged {
+                tab_id,
+                favicon_uri,
+                png_bytes,
+            });
+        }) {
+            eprintln!("[chromanion] failed to attach favicon handler for tab {tab_id}: {err}");
+        }
         Ok(wv)
     }
 
@@ -1338,10 +1409,10 @@ impl BrowserRuntime {
                 );
             }
         }
+        self.push_ui_state(win_id);
         if mutation.dirty {
             self.save_session();
         }
-        self.push_ui_state(win_id);
     }
 
     fn navigate_active_tab(&mut self, win_id: u64, raw_input: &str) {
@@ -1384,10 +1455,10 @@ impl BrowserRuntime {
             }
         }
 
+        self.push_ui_state(win_id);
         if !self.session.is_window_private(win_id) {
             self.save_session();
         }
-        self.push_ui_state(win_id);
         self.broadcast_tab_updated(tab_id, json!({ "url": resolved, "status": "loading" }));
     }
 
@@ -1427,7 +1498,7 @@ impl BrowserRuntime {
             TabLoadState::Loading => "loading",
             TabLoadState::Loaded | TabLoadState::Internal => "complete",
         };
-        json!({
+        let mut obj = json!({
             "id": tab.id,
             "index": index,
             "windowId": win_id,
@@ -1442,7 +1513,11 @@ impl BrowserRuntime {
             "url": tab.url,
             "pendingUrl": if tab.load_state == TabLoadState::Deferred { Value::String(tab.url.clone()) } else { Value::Null },
             "title": tab.display_title(),
-        })
+        });
+        if let Some(ref fav_url) = tab.favicon_url {
+            obj["favIconUrl"] = Value::String(fav_url.clone());
+        }
+        obj
     }
 
     fn broadcast_tab_updated(&self, tab_id: u64, change_info: Value) {
@@ -2449,26 +2524,26 @@ impl BrowserRuntime {
             FromUi::SetLayout { layout } => {
                 self.session.settings.layout = layout;
                 self.resize_all_windows();
-                self.save_session();
                 self.push_ui_state_all();
+                self.save_session();
             }
             FromUi::SetWorkspaceDisplay { display } => {
                 self.session.settings.workspace_display = display;
                 self.resize_all_windows();
-                self.save_session();
                 self.push_ui_state_all();
+                self.save_session();
             }
             FromUi::ToggleSidebarCollapsed => {
                 self.session.settings.sidebar_collapsed = !self.session.settings.sidebar_collapsed;
                 self.resize_all_windows();
-                self.save_session();
                 self.push_ui_state_all();
+                self.save_session();
             }
             FromUi::SetTheme { theme } => {
                 self.session.settings.theme = theme;
                 self.apply_theme_all();
-                self.save_session();
                 self.push_ui_state_all();
+                self.save_session();
             }
             FromUi::SetStartup { startup } => {
                 self.session.settings.startup = startup;
@@ -2542,8 +2617,8 @@ impl BrowserRuntime {
             FromUi::SetShowBookmarksBar { show } => {
                 self.session.settings.show_bookmarks_bar = show;
                 self.resize_all_windows();
-                self.save_session();
                 self.push_ui_state_all();
+                self.save_session();
             }
             FromUi::AddBookmark { url, title, folder } => {
                 if self.places.add_or_update_bookmark(url, title, folder).is_some() {
@@ -3019,6 +3094,7 @@ fn main() -> wry::Result<()> {
     }
     ext_manager_raw.refresh_all_shims(&bridge.base_url(), &bridge.token);
     let ext_manager = Arc::new(RwLock::new(ext_manager_raw));
+    let favicons = Arc::new(RwLock::new(FaviconStore::load(&data_dir)));
 
     // Single unified WebContext shared by ALL windows (normal + InPrivate), tabs & popups:
     // keeps ONLY ONE WebView2 browser/GPU/network process tree!
@@ -3067,6 +3143,7 @@ fn main() -> wry::Result<()> {
         resources: measure_browser_ram(),
         bridge,
         ext_manager,
+        favicons,
         ext_status: None,
         extensions_loaded_in_wv2: false,
         recently_closed: VecDeque::new(),
@@ -3224,6 +3301,65 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 }
+                UserEvent::TabFaviconChanged {
+                    tab_id,
+                    favicon_uri,
+                    png_bytes,
+                } => {
+                    if let Some((win_id, page_url, is_internal)) = runtime
+                        .session
+                        .find_tab(tab_id)
+                        .map(|(wid, _, t)| (wid, t.url.clone(), t.is_internal()))
+                    {
+                        if !is_internal {
+                            let is_private = runtime.session.is_window_private(win_id);
+                            if !png_bytes.is_empty() {
+                                let stored_key = runtime
+                                    .favicons
+                                    .write()
+                                    .ok()
+                                    .and_then(|mut store| {
+                                        store.store(&page_url, &favicon_uri, png_bytes, is_private)
+                                    });
+                                if let Some(key) = stored_key {
+                                    let uri_opt = if favicon_uri.trim().is_empty() {
+                                        None
+                                    } else {
+                                        Some(favicon_uri.clone())
+                                    };
+                                    let updated = runtime.session.update_tab_favicon(
+                                        tab_id,
+                                        Some(key),
+                                        uri_opt,
+                                    );
+                                    if !is_private {
+                                        if matches!(updated, Some((_, true))) {
+                                            runtime.save_session();
+                                        }
+                                        runtime.push_ui_state_all();
+                                    } else {
+                                        runtime.push_ui_state(win_id);
+                                    }
+                                    if !favicon_uri.trim().is_empty() {
+                                        runtime.broadcast_tab_updated(
+                                            tab_id,
+                                            json!({ "favIconUrl": favicon_uri }),
+                                        );
+                                    }
+                                }
+                            } else if favicon_uri.trim().is_empty() {
+                                if let Some((wid, true)) =
+                                    runtime.session.update_tab_favicon(tab_id, None, None)
+                                {
+                                    if !is_private {
+                                        runtime.save_session();
+                                    }
+                                    runtime.push_ui_state(wid);
+                                }
+                            }
+                        }
+                    }
+                }
                 UserEvent::TabNavigation { tab_id, url } => {
                     if !url.starts_with("about:") {
                         let nav_res = runtime.session.update_tab_url(tab_id, url.clone());
@@ -3267,12 +3403,43 @@ fn main() -> wry::Result<()> {
                         target_win = Some(wid);
                         changed |= ch;
                     }
+                    if !started {
+                        if let Some((wid, needs_favicon)) = runtime
+                            .session
+                            .find_tab(tab_id)
+                            .map(|(wid, _, t)| (wid, !t.is_internal() && t.favicon_url.is_none()))
+                        {
+                            if needs_favicon {
+                                if let Some(wv) = runtime
+                                    .windows
+                                    .get(&wid)
+                                    .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                                {
+                                    let fav_proxy = runtime.proxy.clone();
+                                    let _ = request_webview2_favicon(
+                                        wv,
+                                        move |favicon_uri, png_bytes| {
+                                            if !png_bytes.is_empty() {
+                                                let _ = fav_proxy.send_event(
+                                                    UserEvent::TabFaviconChanged {
+                                                        tab_id,
+                                                        favicon_uri,
+                                                        png_bytes,
+                                                    },
+                                                );
+                                            }
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
                     if changed {
                         if let Some(wid) = target_win {
+                            runtime.push_ui_state(wid);
                             if !runtime.session.is_window_private(wid) {
                                 runtime.save_session();
                             }
-                            runtime.push_ui_state(wid);
                         }
                         runtime.broadcast_tab_updated(
                             tab_id,

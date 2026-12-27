@@ -1,5 +1,6 @@
 use crate::downloads::{DownloadItem, DownloadStatus};
 use crate::extensions::{extract_store_id, InstalledExtension};
+use crate::favicons::FaviconStore;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
@@ -7,6 +8,7 @@ use crate::state::{
     WorkspaceDisplayMode,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::time::Instant;
 
 #[derive(Debug, Deserialize)]
@@ -204,6 +206,8 @@ pub struct UiTab {
     pub url: String,
     pub title: String,
     pub pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favicon_key: Option<String>,
     pub load_state: TabLoadState,
     pub is_audible: bool,
     pub auto_unloaded: bool,
@@ -296,6 +300,7 @@ pub struct UiSnapshot {
     pub bookmarks: Vec<Bookmark>,
     pub recent_history: Vec<HistoryEntry>,
     pub history_count: usize,
+    pub site_favicons: HashMap<String, String>,
 }
 
 impl UiSnapshot {
@@ -303,6 +308,7 @@ impl UiSnapshot {
     pub fn from_window(
         session: &SessionState,
         places: &PlacesStore,
+        favicons: &FaviconStore,
         win_id: u64,
         system_dark: bool,
         extensions: &[InstalledExtension],
@@ -363,15 +369,27 @@ impl UiSnapshot {
                 tabs: ws
                     .tabs
                     .iter()
-                    .map(|t| UiTab {
-                        id: t.id,
-                        url: t.url.clone(),
-                        title: t.display_title(),
-                        pinned: t.pinned,
-                        load_state: t.load_state,
-                        is_audible: t.is_audible,
-                        auto_unloaded: t.auto_unloaded,
-                        sleep_in_secs: win.seconds_until_sleep(&session.settings, t, now),
+                    .map(|t| {
+                        let favicon_key = if t.is_internal() {
+                            None
+                        } else {
+                            t.favicon_key
+                                .as_deref()
+                                .filter(|k| favicons.has_key(k, win.is_private))
+                                .map(|k| k.to_string())
+                                .or_else(|| favicons.lookup_key_for_url(&t.url, win.is_private))
+                        };
+                        UiTab {
+                            id: t.id,
+                            url: t.url.clone(),
+                            title: t.display_title(),
+                            pinned: t.pinned,
+                            favicon_key,
+                            load_state: t.load_state,
+                            is_audible: t.is_audible,
+                            auto_unloaded: t.auto_unloaded,
+                            sleep_in_secs: win.seconds_until_sleep(&session.settings, t, now),
+                        }
                     })
                     .collect(),
             })
@@ -448,6 +466,27 @@ impl UiSnapshot {
             })
             .collect();
 
+        let recent_history = if win.is_private {
+            Vec::new()
+        } else {
+            places.recent_history(6)
+        };
+        let default_shortcuts = [
+            "https://www.wikipedia.org",
+            "https://github.com",
+            "https://www.rust-lang.org",
+            "https://developer.mozilla.org",
+        ];
+        let site_favicons = favicons.build_site_map(
+            places
+                .bookmarks
+                .iter()
+                .map(|b| b.url.as_str())
+                .chain(recent_history.iter().map(|h| h.url.as_str()))
+                .chain(default_shortcuts.into_iter()),
+            win.is_private,
+        );
+
         Some(Self {
             window_id: win.id,
             is_private: win.is_private,
@@ -487,12 +526,9 @@ impl UiSnapshot {
             process_count: resources.process_count,
             active_is_bookmarked,
             bookmarks: places.bookmarks.clone(),
-            recent_history: if win.is_private {
-                Vec::new()
-            } else {
-                places.recent_history(6)
-            },
+            recent_history,
             history_count: places.history.len(),
+            site_favicons,
         })
     }
 }
