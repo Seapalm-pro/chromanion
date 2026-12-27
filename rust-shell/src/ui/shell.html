@@ -35,8 +35,8 @@
     --shadow: 0 18px 40px -10px rgba(15, 17, 21, 0.16), 0 4px 12px -2px rgba(15, 17, 21, 0.06), 0 0 0 1px rgba(15, 17, 21, 0.08);
     --overlay-bg: rgba(15, 17, 21, 0.30);
 
-    /* Refined workspace accents (light) */
-    --ws-blue: #2b5ce0;
+    /* Refined workspace accents (light — distinct perceptual steps) */
+    --ws-blue: #2563eb;
     --ws-indigo: #4f46e5;
     --ws-purple: #7c3aed;
     --ws-fuchsia: #c026d3;
@@ -45,13 +45,13 @@
     --ws-red: #dc2626;
     --ws-orange: #ea580c;
     --ws-amber: #d97706;
-    --ws-yellow: #ca8a04;
+    --ws-yellow: #eab308;
     --ws-lime: #65a30d;
     --ws-green: #16a34a;
     --ws-emerald: #059669;
     --ws-teal: #0d9488;
-    --ws-cyan: #0891b2;
-    --ws-slate: #4c566a;
+    --ws-cyan: #0284c7;
+    --ws-slate: #64748b;
 
     --accent: var(--ws-blue);
 
@@ -90,7 +90,7 @@
     --shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --overlay-bg: rgba(5, 6, 8, 0.56);
 
-    --ws-blue: #6e98ff;
+    --ws-blue: #60a5fa;
     --ws-indigo: #818cf8;
     --ws-purple: #a78bfa;
     --ws-fuchsia: #e879f9;
@@ -98,13 +98,13 @@
     --ws-rose: #fb7185;
     --ws-red: #f87171;
     --ws-orange: #fb923c;
-    --ws-amber: #fbbf24;
-    --ws-yellow: #facc15;
+    --ws-amber: #f59e0b;
+    --ws-yellow: #fde047;
     --ws-lime: #a3e635;
     --ws-green: #4ade80;
-    --ws-emerald: #34d399;
-    --ws-teal: #2dd4bf;
-    --ws-cyan: #22d3ee;
+    --ws-emerald: #10b981;
+    --ws-teal: #14b8a6;
+    --ws-cyan: #38bdf8;
     --ws-slate: #94a3b8;
   }
 
@@ -466,17 +466,20 @@
     display: none;
     flex-direction: column;
     align-items: center;
-    padding: 7px 0 8px;
-    gap: 6px;
-    background: var(--bg-subtle);
+    padding: 8px 0 8px;
+    gap: 5px;
+    background: var(--bg-surface);
     border-right: 1px solid var(--border);
     min-width: 0;
     min-height: 0;
     z-index: 4;
   }
+  html[data-layout="top"] #ws-rail {
+    padding-top: 4px;
+  }
   html[data-theme="dark"] #ws-rail,
   html[data-private="true"] #ws-rail {
-    background: color-mix(in srgb, var(--bg) 82%, #000000 18%);
+    background: color-mix(in srgb, var(--bg) 80%, #000000 20%);
   }
   html[data-ws-display="sidebar"] #ws-rail {
     display: flex;
@@ -490,7 +493,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     width: 100%;
     padding: 2px 0;
     overflow-y: auto;
@@ -506,7 +509,7 @@
     left: 0;
     top: 0;
     width: 3px;
-    height: 20px;
+    height: 18px;
     border-radius: 0 99px 99px 0;
     background: var(--accent);
     pointer-events: none;
@@ -527,21 +530,21 @@
     position: relative;
     width: 34px;
     height: 34px;
-    border-radius: var(--radius-md);
-    font-size: 16px;
+    border-radius: var(--radius-sm);
+    font-size: 15.5px;
     line-height: 1;
     color: var(--text-muted);
     background: transparent;
     border: 1px solid transparent;
     flex-shrink: 0;
-    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), color 120ms var(--ease-out);
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out), color 120ms var(--ease-out);
   }
   .ws-rail-btn::before {
     content: "";
     position: absolute;
-    left: -7px;
-    top: 7px;
-    bottom: 7px;
+    left: -8px;
+    top: 8px;
+    bottom: 8px;
     width: 3px;
     border-radius: 0 99px 99px 0;
     background: var(--item-color, var(--accent));
@@ -551,23 +554,22 @@
   }
   html[data-layout="right"] .ws-rail-btn::before {
     left: auto;
-    right: -7px;
+    right: -8px;
     border-radius: 99px 0 0 99px;
   }
   .ws-rail-btn:hover {
-    color: var(--text);
-    background: color-mix(in srgb, var(--item-color, var(--accent)) 14%, var(--bg-hover));
-    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 32%, transparent);
+    color: var(--item-color, var(--text));
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 10%, var(--bg-hover));
+    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 22%, transparent);
   }
   .ws-rail-btn:hover::before {
-    opacity: 0.5;
-    transform: scaleY(0.6);
+    opacity: 0.45;
+    transform: scaleY(0.55);
   }
   .ws-rail-btn.active {
     color: var(--item-color, var(--accent));
-    background: color-mix(in srgb, var(--item-color, var(--accent)) 18%, var(--bg-elevated));
-    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 52%, transparent);
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--item-color, var(--accent)) 22%, transparent);
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 14%, var(--bg-elevated));
+    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 38%, transparent);
   }
   .ws-rail-btn .ws-rail-glyph {
     display: inline-flex;
@@ -576,26 +578,12 @@
     line-height: 1;
   }
   .ws-rail-btn .ws-rail-glyph svg.icon {
-    width: 17px;
-    height: 17px;
+    width: 16.5px;
+    height: 16.5px;
   }
   .ws-rail-btn.active::before {
     opacity: 1;
     transform: scaleY(1);
-  }
-  .ws-rail-dot {
-    position: absolute;
-    right: 3px;
-    bottom: 3px;
-    width: 5px;
-    height: 5px;
-    border-radius: 99px;
-    background: var(--item-color, var(--accent));
-    opacity: 0.85;
-    pointer-events: none;
-  }
-  .ws-rail-btn.active .ws-rail-dot {
-    display: none;
   }
   #ws-rail.drag-active .ws-rail-btn:not(.active) {
     border-style: dashed;
@@ -604,13 +592,11 @@
   .ws-rail-btn.drop-target {
     border-style: solid !important;
     border-color: var(--item-color, var(--accent)) !important;
-    background: color-mix(in srgb, var(--item-color, var(--accent)) 26%, var(--bg-elevated)) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--item-color, var(--accent)) 38%, transparent);
-    transform: scale(1.08);
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 22%, var(--bg-elevated)) !important;
+    transform: scale(1.06);
   }
   .ws-rail-btn.drop-flash {
     border-color: var(--ws-green) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ws-green) 36%, transparent);
   }
   .ws-rail-divider {
     width: 22px;
@@ -3076,43 +3062,93 @@
     color: var(--text-faint);
   }
 
+  .modal-card.ws-modal {
+    max-width: 484px;
+    max-height: min(670px, calc(100vh - 32px));
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+  .ws-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 18px 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .ws-modal-body {
+    padding: 11px 18px 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    flex: 1;
+  }
+  .ws-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-surface);
+    flex-shrink: 0;
+  }
+
   .ws-preview-bar {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: 10px;
+    padding: 8px 10px;
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
     border: 1px solid var(--border);
   }
-  .ws-preview-rail {
+  .ws-preview-rail-slot {
     position: relative;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-md);
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 17px;
     flex-shrink: 0;
-    color: var(--preview-color, var(--accent));
-    background: color-mix(in srgb, var(--preview-color, var(--accent)) 18%, var(--bg-elevated));
-    border: 1px solid color-mix(in srgb, var(--preview-color, var(--accent)) 52%, transparent);
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--preview-color, var(--accent)) 22%, transparent);
+    overflow: hidden;
   }
-  .ws-preview-rail::before {
+  html[data-theme="dark"] .ws-preview-rail-slot,
+  html[data-private="true"] .ws-preview-rail-slot {
+    background: color-mix(in srgb, var(--bg) 80%, #000000 20%);
+  }
+  .ws-preview-rail-slot::before {
     content: "";
     position: absolute;
-    left: -6px;
-    top: 7px;
-    bottom: 7px;
+    left: 0;
+    top: 11px;
+    bottom: 11px;
     width: 3px;
     border-radius: 0 99px 99px 0;
     background: var(--preview-color, var(--accent));
   }
+  .ws-preview-rail {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    color: var(--preview-color, var(--accent));
+    background: color-mix(in srgb, var(--preview-color, var(--accent)) 14%, var(--bg-elevated));
+    border: 1px solid color-mix(in srgb, var(--preview-color, var(--accent)) 38%, transparent);
+  }
   .ws-preview-rail svg.icon {
-    width: 18px;
-    height: 18px;
+    width: 15.5px;
+    height: 15.5px;
   }
   .ws-preview-pill {
     display: inline-flex;
@@ -3136,8 +3172,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .ws-preview-hint {
+  .ws-preview-hex {
     margin-left: auto;
+    font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-faint);
     white-space: nowrap;
@@ -3146,60 +3183,64 @@
   .color-grid {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
-    gap: 7px;
+    gap: 8px;
+    padding: 2px 0;
   }
   .color-swatch {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border-radius: 99px;
-    border: 2px solid transparent;
+    border: 1px solid rgba(0, 0, 0, 0.12);
     justify-self: center;
     transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
   }
+  html[data-theme="dark"] .color-swatch {
+    border-color: rgba(255, 255, 255, 0.10);
+  }
   .color-swatch:hover {
-    transform: scale(1.1);
+    transform: scale(1.12);
   }
   .color-swatch.active {
-    border-color: var(--text);
-    box-shadow: 0 0 0 2px var(--bg-elevated) inset;
+    border-color: transparent;
+    box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--text);
   }
   .color-custom-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-top: 9px;
-    padding: 6px 8px;
+    gap: 9px;
+    margin-top: 8px;
+    padding: 6px 9px;
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
     border: 1px solid var(--border);
   }
   .color-picker-btn {
     position: relative;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     border-radius: 99px;
     flex-shrink: 0;
     overflow: hidden;
     background: conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899, #ef4444);
-    border: 2px solid var(--border-strong);
+    border: 1px solid var(--border-strong);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 120ms var(--ease-out), border-color 120ms var(--ease-out);
+    transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
   }
   .color-picker-btn:hover {
-    transform: scale(1.07);
+    transform: scale(1.08);
   }
   .color-picker-btn.active {
-    border-color: var(--text);
-    box-shadow: 0 0 0 2px var(--bg-elevated) inset;
+    border-color: transparent;
+    box-shadow: 0 0 0 2px var(--bg-subtle), 0 0 0 3.5px var(--text);
   }
   .color-picker-dot {
-    width: 14px;
-    height: 14px;
+    width: 11px;
+    height: 11px;
     border-radius: 99px;
-    border: 2px solid var(--bg-elevated);
+    border: 1.5px solid var(--bg-elevated);
     pointer-events: none;
   }
   .color-picker-native {
@@ -3217,26 +3258,40 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  .color-hex-input {
+  .color-hex-wrap {
     margin-left: auto;
-    width: 96px;
-    height: 28px;
-    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 27px;
+    padding: 0 8px 0 6px;
     border-radius: var(--radius-xs);
     background: var(--input-bg-focus);
     border: 1px solid var(--border-strong);
+  }
+  .color-hex-wrap:focus-within {
+    border-color: var(--preview-color, var(--accent));
+  }
+  .color-hex-wrap.invalid {
+    border-color: var(--ws-red);
+  }
+  .color-hex-chip {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+  }
+  .color-hex-input {
+    width: 66px;
+    border: none;
+    background: transparent;
+    outline: none !important;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
     text-transform: uppercase;
     user-select: text;
     -webkit-user-select: text;
-  }
-  .color-hex-input:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-  .color-hex-input.invalid {
-    border-color: var(--ws-red);
   }
 
   .icon-picker-top {
@@ -3248,15 +3303,18 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 32px;
+    height: 31px;
     padding: 0 9px;
     border-radius: var(--radius-sm);
     background: var(--input-bg);
     border: 1px solid var(--border);
   }
+  .icon-search-wrap svg.icon {
+    color: var(--text-faint);
+  }
   .icon-search-wrap:focus-within {
     background: var(--input-bg-focus);
-    border-color: var(--accent);
+    border-color: var(--preview-color, var(--accent));
   }
   .icon-search-wrap input {
     flex: 1;
@@ -3268,10 +3326,17 @@
     user-select: text;
     -webkit-user-select: text;
   }
+  .icon-search-wrap input::placeholder {
+    color: var(--text-faint);
+  }
   .icon-cat-tabs {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -3279,46 +3344,53 @@
     display: none;
   }
   .icon-cat-tab {
-    height: 26px;
-    padding: 0 9px;
-    border-radius: 99px;
+    flex: 1;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
     font-size: 11.5px;
     font-weight: 500;
     color: var(--text-muted);
-    background: var(--bg-subtle);
+    background: transparent;
     border: 1px solid transparent;
     white-space: nowrap;
     flex-shrink: 0;
   }
   .icon-cat-tab:hover {
     color: var(--text);
+    background: var(--bg-hover);
   }
   .icon-cat-tab.active {
     color: var(--text);
     background: var(--bg-elevated);
-    border-color: var(--border-strong);
+    border-color: var(--border);
     box-shadow: var(--shadow-sm);
   }
   .emoji-grid {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
-    gap: 5px;
-    max-height: 176px;
+    grid-auto-rows: 33px;
+    gap: 4px;
+    height: 120px;
     overflow-y: auto;
-    padding: 2px 1px;
+    padding: 6px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    align-content: start;
   }
   .emoji-btn {
-    height: 34px;
-    border-radius: var(--radius-sm);
-    font-size: 16px;
+    height: 33px;
+    border-radius: var(--radius-xs);
+    font-size: 15.5px;
     color: var(--text-muted);
-    background: var(--bg-subtle);
+    background: transparent;
     border: 1px solid transparent;
-    transition: background 110ms var(--ease-out), border-color 110ms var(--ease-out), color 110ms var(--ease-out), transform 110ms var(--ease-out);
+    transition: background 110ms var(--ease-out), border-color 110ms var(--ease-out), color 110ms var(--ease-out);
   }
   .emoji-btn:hover {
     color: var(--text);
-    background: var(--bg-hover);
+    background: var(--bg-elevated);
     border-color: var(--border);
   }
   .emoji-btn svg.icon {
@@ -3327,12 +3399,12 @@
   }
   .emoji-btn.active {
     color: var(--preview-color, var(--accent));
-    border-color: var(--preview-color, var(--accent));
-    background: color-mix(in srgb, var(--preview-color, var(--accent)) 16%, var(--bg-elevated));
+    border-color: color-mix(in srgb, var(--preview-color, var(--accent)) 55%, transparent);
+    background: color-mix(in srgb, var(--preview-color, var(--accent)) 14%, var(--bg-elevated));
   }
   .icon-empty-msg {
     grid-column: 1 / -1;
-    padding: 16px 8px;
+    padding: 28px 12px;
     text-align: center;
     font-size: 12px;
     color: var(--text-faint);
@@ -3341,11 +3413,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 7px;
   }
   .icon-custom-row .text-input {
-    height: 32px;
-    font-size: 12.5px;
+    height: 30px;
+    font-size: 12px;
   }
 
   /* ================= TAB DRAG & DROP ================= */
@@ -3806,7 +3878,7 @@
 <script>
 (() => {
   const COLORS = [
-    { id: "blue", label: "Bleu", css: "var(--ws-blue)", hexLight: "#2b5ce0", hexDark: "#6e98ff" },
+    { id: "blue", label: "Bleu", css: "var(--ws-blue)", hexLight: "#2563eb", hexDark: "#60a5fa" },
     { id: "indigo", label: "Indigo", css: "var(--ws-indigo)", hexLight: "#4f46e5", hexDark: "#818cf8" },
     { id: "purple", label: "Violet", css: "var(--ws-purple)", hexLight: "#7c3aed", hexDark: "#a78bfa" },
     { id: "fuchsia", label: "Fuchsia", css: "var(--ws-fuchsia)", hexLight: "#c026d3", hexDark: "#e879f9" },
@@ -3814,14 +3886,14 @@
     { id: "rose", label: "Framboise", css: "var(--ws-rose)", hexLight: "#e11d48", hexDark: "#fb7185" },
     { id: "red", label: "Rouge", css: "var(--ws-red)", hexLight: "#dc2626", hexDark: "#f87171" },
     { id: "orange", label: "Orange", css: "var(--ws-orange)", hexLight: "#ea580c", hexDark: "#fb923c" },
-    { id: "amber", label: "Ambre", css: "var(--ws-amber)", hexLight: "#d97706", hexDark: "#fbbf24" },
-    { id: "yellow", label: "Jaune", css: "var(--ws-yellow)", hexLight: "#ca8a04", hexDark: "#facc15" },
+    { id: "amber", label: "Ambre", css: "var(--ws-amber)", hexLight: "#d97706", hexDark: "#f59e0b" },
+    { id: "yellow", label: "Jaune", css: "var(--ws-yellow)", hexLight: "#eab308", hexDark: "#fde047" },
     { id: "lime", label: "Citron vert", css: "var(--ws-lime)", hexLight: "#65a30d", hexDark: "#a3e635" },
     { id: "green", label: "Vert", css: "var(--ws-green)", hexLight: "#16a34a", hexDark: "#4ade80" },
-    { id: "emerald", label: "Émeraude", css: "var(--ws-emerald)", hexLight: "#059669", hexDark: "#34d399" },
-    { id: "teal", label: "Sarcelle", css: "var(--ws-teal)", hexLight: "#0d9488", hexDark: "#2dd4bf" },
-    { id: "cyan", label: "Cyan", css: "var(--ws-cyan)", hexLight: "#0891b2", hexDark: "#22d3ee" },
-    { id: "slate", label: "Ardoise", css: "var(--ws-slate)", hexLight: "#4c566a", hexDark: "#94a3b8" },
+    { id: "emerald", label: "Émeraude", css: "var(--ws-emerald)", hexLight: "#059669", hexDark: "#10b981" },
+    { id: "teal", label: "Sarcelle", css: "var(--ws-teal)", hexLight: "#0d9488", hexDark: "#14b8a6" },
+    { id: "cyan", label: "Cyan", css: "var(--ws-cyan)", hexLight: "#0284c7", hexDark: "#38bdf8" },
+    { id: "slate", label: "Ardoise", css: "var(--ws-slate)", hexLight: "#64748b", hexDark: "#94a3b8" },
   ];
 
   // Crisp vector workspace icons (Opera GX / Arc style), persisted as "svg:<id>"
@@ -4806,16 +4878,20 @@
       topIconEl.style.color = ws.icon.startsWith("svg:") ? wsColor : "";
       document.getElementById("top-ws-name").textContent = ws.name;
 
-      document.getElementById("nt-ws-dot").style.background = wsColor;
+      const ntDotEl = document.getElementById("nt-ws-dot");
+      ntDotEl.style.background = wsColor;
       const ntIconEl = document.getElementById("nt-ws-icon");
       if (state.is_private) {
+        ntDotEl.style.display = "";
         ntIconEl.innerHTML = "";
         ntIconEl.style.display = "none";
         document.getElementById("nt-ws-label").textContent = `Session InPrivate · ${ws.name}`;
       } else {
+        const isSvgIcon = String(ws.icon || "").startsWith("svg:");
+        ntDotEl.style.display = isSvgIcon ? "none" : "";
         ntIconEl.style.display = "";
         renderWorkspaceIcon(ntIconEl, ws.icon, "icon-xs");
-        ntIconEl.style.color = ws.icon.startsWith("svg:") ? wsColor : "";
+        ntIconEl.style.color = isSvgIcon ? wsColor : "";
         document.getElementById("nt-ws-label").textContent = ws.name;
       }
     }
@@ -6497,9 +6573,7 @@
 
         const ic = document.createElement("span");
         ic.className = "ws-rail-glyph";
-        const dot = document.createElement("span");
-        dot.className = "ws-rail-dot";
-        btn.append(ic, dot);
+        btn.append(ic);
 
         btn.addEventListener("click", () => {
           send({ cmd: "switch_workspace", workspace_id: w.id });
@@ -7513,7 +7587,7 @@
     const card = document.getElementById("modal-card");
     if (!activeModal || !state) {
       backdrop.classList.remove("open", "anchored");
-      card.classList.remove("popover");
+      card.classList.remove("popover", "ws-modal");
       return;
     }
 
@@ -7521,6 +7595,7 @@
     backdrop.classList.add("open");
     backdrop.classList.toggle("anchored", isPopover);
     card.classList.toggle("popover", isPopover);
+    card.classList.remove("ws-modal");
     card.style.maxWidth = "";
     card.innerHTML = "";
 
@@ -7862,18 +7937,29 @@
       const target = isEdit ? state.workspaces.find(w => w.id === activeModal.workspace_id) : null;
       let draftName = activeModal.draftName ?? (target ? target.name : "");
       let draftColor = activeModal.draftColor ?? (target ? target.color : COLORS[state.workspaces.length % COLORS.length].id);
-      let draftIcon = activeModal.draftIcon ?? (target ? target.icon : EMOJIS[state.workspaces.length % EMOJIS.length]);
+      let draftIcon = activeModal.draftIcon ?? (target ? target.icon : "svg:globe");
       let iconCategory = activeModal.iconCategory ?? (String(draftIcon).startsWith("svg:") ? "svg" : "general");
       let iconSearch = activeModal.iconSearch ?? "";
 
-      card.style.maxWidth = "500px";
-      card.appendChild(header(isEdit ? "Personnaliser l'espace" : "Nouvel espace"));
+      card.classList.add("ws-modal");
 
-      // Live dual preview (Opera GX icon rail + compact selector pill)
+      const head = header(isEdit ? "Personnaliser l'espace" : "Nouvel espace");
+      head.classList.remove("modal-header");
+      head.classList.add("ws-modal-head");
+      card.appendChild(head);
+
+      const body = document.createElement("div");
+      body.className = "ws-modal-body";
+
+      // Live dual preview (mini Opera GX rail tile + compact selector pill)
       const previewBar = document.createElement("div");
       previewBar.className = "ws-preview-bar";
+      const previewSlot = document.createElement("div");
+      previewSlot.className = "ws-preview-rail-slot";
       const previewRail = document.createElement("div");
       previewRail.className = "ws-preview-rail";
+      previewSlot.appendChild(previewRail);
+
       const previewPill = document.createElement("div");
       previewPill.className = "ws-preview-pill";
       const previewDot = document.createElement("span");
@@ -7883,11 +7969,11 @@
       const previewPillName = document.createElement("span");
       previewPillName.className = "ws-preview-pill-name";
       previewPill.append(previewDot, previewPillIcon, previewPillName);
-      const previewHint = document.createElement("span");
-      previewHint.className = "ws-preview-hint";
-      previewHint.textContent = "Aperçu";
-      previewBar.append(previewRail, previewPill, previewHint);
-      card.appendChild(previewBar);
+
+      const previewHex = document.createElement("span");
+      previewHex.className = "ws-preview-hex";
+      previewBar.append(previewSlot, previewPill, previewHex);
+      body.appendChild(previewBar);
 
       // Name field
       const nameDiv = document.createElement("div");
@@ -7897,7 +7983,7 @@
       nameInput.placeholder = "Travail, Gaming, Recherche, Perso…";
       nameInput.value = draftName;
       nameDiv.appendChild(nameInput);
-      card.appendChild(nameDiv);
+      body.appendChild(nameDiv);
 
       // Color presets + native Color Picker + Hex input
       const colDiv = document.createElement("div");
@@ -7921,7 +8007,7 @@
       customColRow.className = "color-custom-row";
       const pickerWrap = document.createElement("label");
       pickerWrap.className = "color-picker-btn";
-      pickerWrap.title = "Ouvrir le sélecteur de couleur libre";
+      pickerWrap.title = "Ouvrir le sélecteur de couleur personnalisée";
       const pickerDot = document.createElement("span");
       pickerDot.className = "color-picker-dot";
       const colorInput = document.createElement("input");
@@ -7932,19 +8018,24 @@
 
       const customColLbl = document.createElement("span");
       customColLbl.className = "color-custom-label";
-      customColLbl.textContent = "Couleur libre (colorpicker)";
+      customColLbl.textContent = "Couleur personnalisée";
 
+      const hexWrap = document.createElement("div");
+      hexWrap.className = "color-hex-wrap";
+      const hexChip = document.createElement("span");
+      hexChip.className = "color-hex-chip";
       const hexInput = document.createElement("input");
       hexInput.type = "text";
       hexInput.className = "color-hex-input";
       hexInput.maxLength = 7;
-      hexInput.placeholder = "#6E98FF";
+      hexInput.placeholder = "#60A5FA";
       hexInput.spellcheck = false;
       hexInput.setAttribute("aria-label", "Code couleur hexadécimal");
+      hexWrap.append(hexChip, hexInput);
 
-      customColRow.append(pickerWrap, customColLbl, hexInput);
+      customColRow.append(pickerWrap, customColLbl, hexWrap);
       colDiv.append(colGrid, customColRow);
-      card.appendChild(colDiv);
+      body.appendChild(colDiv);
 
       // Categorized icon picker (42 SVG vector icons + 96 emojis + live search + custom input)
       const icDiv = document.createElement("div");
@@ -7958,14 +8049,14 @@
       searchWrap.innerHTML = iconSvg("search", "icon-xs");
       const iconSearchInput = document.createElement("input");
       iconSearchInput.type = "text";
-      iconSearchInput.placeholder = "Rechercher une icône (ex. code, jeu, musique, banque, fusée…)";
+      iconSearchInput.placeholder = "Rechercher (code, jeu, musique, banque, fusée…)";
       iconSearchInput.value = iconSearch;
       searchWrap.appendChild(iconSearchInput);
 
       const catTabs = document.createElement("div");
       catTabs.className = "icon-cat-tabs";
       const categories = [
-        { id: "svg", label: "Icônes SVG" },
+        { id: "svg", label: "Icônes" },
         ...WS_EMOJI_CATEGORIES.map(c => ({ id: c.id, label: c.label })),
       ];
       const catTabButtons = [];
@@ -7986,37 +8077,42 @@
       customRow.className = "icon-custom-row";
       const customEmoji = document.createElement("input");
       customEmoji.className = "text-input";
-      customEmoji.placeholder = "Ou saisir un emoji (Win + .) ou 1–2 initiales";
+      customEmoji.placeholder = "Autre emoji (Win + .) ou 1–2 initiales";
       customEmoji.value = String(draftIcon).startsWith("svg:") ? "" : draftIcon;
       customRow.appendChild(customEmoji);
 
       icTop.append(searchWrap, catTabs, icGrid);
       icDiv.append(icTop, customRow);
-      card.appendChild(icDiv);
+      body.appendChild(icDiv);
+      card.appendChild(body);
 
       const syncPreviewAndColors = (skipHexSync = false) => {
         const cssCol = colorVar(draftColor);
         const hexCol = resolveColorToHex(draftColor);
         const isCustomHex = isValidHexColor(draftColor);
+        const isSvgIcon = String(draftIcon || "").startsWith("svg:");
 
         card.style.setProperty("--preview-color", cssCol);
         previewBar.style.setProperty("--preview-color", cssCol);
         previewDot.style.background = cssCol;
+        previewDot.style.display = isSvgIcon ? "none" : "";
         renderWorkspaceIcon(previewRail, draftIcon);
         renderWorkspaceIcon(previewPillIcon, draftIcon, "icon-sm");
         previewPillName.textContent = (draftName || "").trim() || (isEdit && target ? target.name : "Nouvel espace");
+        previewHex.textContent = hexCol.toUpperCase();
 
         swatchButtons.forEach(sw => {
           sw.classList.toggle("active", sw.dataset.colorId === draftColor);
         });
         pickerWrap.classList.toggle("active", isCustomHex);
         pickerDot.style.background = hexCol;
+        hexChip.style.background = hexCol;
         if (colorInput.value.toLowerCase() !== hexCol.toLowerCase()) {
           colorInput.value = hexCol;
         }
         if (!skipHexSync) {
           hexInput.value = hexCol.toUpperCase();
-          hexInput.classList.remove("invalid");
+          hexWrap.classList.remove("invalid");
         }
       };
 
@@ -8051,7 +8147,7 @@
         if (entries.length === 0) {
           const empty = document.createElement("div");
           empty.className = "icon-empty-msg";
-          empty.textContent = "Aucune icône correspondante — vous pouvez aussi saisir un emoji libre ci-dessous.";
+          empty.textContent = "Aucune icône correspondante — saisissez un emoji libre ci-dessous.";
           icGrid.appendChild(empty);
           return;
         }
@@ -8103,10 +8199,10 @@
         if (normalized) {
           draftColor = normalized;
           activeModal.draftColor = draftColor;
-          hexInput.classList.remove("invalid");
+          hexWrap.classList.remove("invalid");
           syncPreviewAndColors(true);
         } else {
-          hexInput.classList.toggle("invalid", raw.length > 0);
+          hexWrap.classList.toggle("invalid", raw.length > 0);
         }
       });
 
@@ -8143,7 +8239,7 @@
       renderIconGrid();
 
       const foot = document.createElement("div");
-      foot.className = "modal-footer";
+      foot.className = "ws-modal-foot";
       const cancel = document.createElement("button");
       cancel.className = "btn-secondary";
       cancel.textContent = "Annuler";
