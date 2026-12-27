@@ -53,6 +53,114 @@ fn sanitize_workspace_icon(raw: &str) -> Option<String> {
     Some(trimmed.chars().take(32).collect())
 }
 
+/// Validates an accent color preference: `"workspace"` (follow active workspace)
+/// or any valid workspace color / CSS hex (`#rrggbb`).
+pub fn normalize_accent_mode(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("workspace") {
+        return Some("workspace".to_string());
+    }
+    normalize_workspace_color(trimmed)
+}
+
+/// Normalizes a domain pattern for the memory-saver exclusion list.
+/// Accepts bare hosts (`mail.google.com`), wildcard forms (`*.slack.com`),
+/// or full URLs (`https://calendar.google.com/calendar/u/0`).
+pub fn normalize_domain_pattern(raw: &str) -> Option<String> {
+    let mut s = raw.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(rest) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    {
+        s = rest.to_string();
+    }
+    if let Some(idx) = s.find(['/', '?', '#']) {
+        s.truncate(idx);
+    }
+    if let Some(at) = s.rfind('@') {
+        s = s[at + 1..].to_string();
+    }
+    if !s.starts_with('[') {
+        if let Some((host, port)) = s.rsplit_once(':') {
+            if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+                s = host.to_string();
+            }
+        }
+    }
+    while let Some(rest) = s.strip_prefix("*.") {
+        s = rest.to_string();
+    }
+    let cleaned = s.trim_matches('.').to_string();
+    if cleaned.is_empty() || cleaned.len() > 253 {
+        return None;
+    }
+    if cleaned != "localhost" && !cleaned.contains('.') {
+        return None;
+    }
+    if !cleaned
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+    {
+        return None;
+    }
+    if cleaned.contains("..") || cleaned.starts_with('-') || cleaned.ends_with('-') {
+        return None;
+    }
+    Some(cleaned)
+}
+
+/// Returns `true` if `url`'s host matches any excluded domain (exact match or subdomain).
+pub fn is_url_excluded_from_memory_saver(url: &str, excluded_domains: &[String]) -> bool {
+    if excluded_domains.is_empty() {
+        return false;
+    }
+    let Some(host) = normalize_domain_pattern(url) else {
+        return false;
+    };
+    excluded_domains.iter().any(|pat| {
+        let p = pat.as_str();
+        host == p
+            || (host.len() > p.len()
+                && host.ends_with(p)
+                && host.as_bytes()[host.len() - p.len() - 1] == b'.')
+    })
+}
+
+/// Cleans and deduplicates configured startup page URLs (max 20).
+pub fn normalize_startup_urls(raw_urls: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in raw_urls {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let resolved = if trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("chromanion://")
+            || trimmed.starts_with("file://")
+        {
+            trimmed.to_string()
+        } else if !trimmed.chars().any(char::is_whitespace) && trimmed.contains('.') {
+            format!("https://{trimmed}")
+        } else {
+            continue;
+        };
+        if !out
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(&resolved))
+        {
+            out.push(resolved);
+            if out.len() >= 20 {
+                break;
+            }
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LayoutMode {
@@ -85,6 +193,34 @@ pub enum StartupBehavior {
     #[default]
     RestoreSession,
     NewTab,
+    SpecificPages,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UiDensity {
+    Compact,
+    #[default]
+    Default,
+    Comfortable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabPosition {
+    #[default]
+    AtEnd,
+    NextToActive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackingPreventionLevel {
+    None,
+    Basic,
+    #[default]
+    Balanced,
+    Strict,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -224,7 +360,25 @@ pub struct BrowserSettings {
     #[serde(default)]
     pub theme: ThemePreference,
     #[serde(default)]
+    pub ui_density: UiDensity,
+    #[serde(default = "default_accent_mode")]
+    pub accent_mode: String,
+    #[serde(default = "default_zoom_percent")]
+    pub default_zoom_percent: u16,
+    #[serde(default = "default_true")]
+    pub newtab_show_search: bool,
+    #[serde(default = "default_true")]
+    pub newtab_show_shortcuts: bool,
+    #[serde(default = "default_true")]
+    pub newtab_show_recent: bool,
+    #[serde(default = "default_true")]
+    pub newtab_show_status: bool,
+    #[serde(default)]
     pub startup: StartupBehavior,
+    #[serde(default)]
+    pub startup_urls: Vec<String>,
+    #[serde(default)]
+    pub new_tab_position: NewTabPosition,
     #[serde(default = "default_search_template")]
     pub search_engine_url: String,
     #[serde(default = "default_true")]
@@ -238,13 +392,37 @@ pub struct BrowserSettings {
     #[serde(default = "default_true")]
     pub protect_audible_tabs: bool,
     #[serde(default)]
+    pub memory_saver_excluded_domains: Vec<String>,
+    #[serde(default)]
     pub show_bookmarks_bar: bool,
     #[serde(default)]
     pub download_dir: String,
+    #[serde(default)]
+    pub tracking_prevention: TrackingPreventionLevel,
+    #[serde(default = "default_true")]
+    pub record_history: bool,
+    #[serde(default = "default_true")]
+    pub enable_native_autofill: bool,
+    #[serde(default = "default_true")]
+    pub enable_native_password_save: bool,
+    #[serde(default = "default_true")]
+    pub show_link_status_bar: bool,
+    #[serde(default = "default_true")]
+    pub enable_devtools: bool,
+    #[serde(default = "default_true")]
+    pub enable_pinch_zoom: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_accent_mode() -> String {
+    "workspace".to_string()
+}
+
+fn default_zoom_percent() -> u16 {
+    100
 }
 
 fn default_memory_saver_timeout() -> u64 {
@@ -262,16 +440,51 @@ impl Default for BrowserSettings {
             workspace_display: WorkspaceDisplayMode::Selector,
             sidebar_collapsed: false,
             theme: ThemePreference::System,
+            ui_density: UiDensity::Default,
+            accent_mode: default_accent_mode(),
+            default_zoom_percent: default_zoom_percent(),
+            newtab_show_search: true,
+            newtab_show_shortcuts: true,
+            newtab_show_recent: true,
+            newtab_show_status: true,
             startup: StartupBehavior::RestoreSession,
+            startup_urls: Vec::new(),
+            new_tab_position: NewTabPosition::AtEnd,
             search_engine_url: DEFAULT_SEARCH_TEMPLATE.to_string(),
             memory_saver_enabled: true,
             memory_saver_timeout_secs: DEFAULT_MEMORY_SAVER_TIMEOUT_SECS,
             max_loaded_tabs: 0,
             protect_pinned_tabs: true,
             protect_audible_tabs: true,
+            memory_saver_excluded_domains: Vec::new(),
             show_bookmarks_bar: false,
             download_dir: String::new(),
+            tracking_prevention: TrackingPreventionLevel::Balanced,
+            record_history: true,
+            enable_native_autofill: true,
+            enable_native_password_save: true,
+            show_link_status_bar: true,
+            enable_devtools: true,
+            enable_pinch_zoom: true,
         }
+    }
+}
+
+impl BrowserSettings {
+    pub fn normalize(&mut self) {
+        self.default_zoom_percent = self.default_zoom_percent.clamp(50, 200);
+        self.accent_mode = normalize_accent_mode(&self.accent_mode)
+            .unwrap_or_else(default_accent_mode);
+        let mut clean_domains = Vec::new();
+        for raw in std::mem::take(&mut self.memory_saver_excluded_domains) {
+            if let Some(d) = normalize_domain_pattern(&raw) {
+                if !clean_domains.contains(&d) {
+                    clean_domains.push(d);
+                }
+            }
+        }
+        self.memory_saver_excluded_domains = clean_domains;
+        self.startup_urls = normalize_startup_urls(std::mem::take(&mut self.startup_urls));
     }
 }
 
@@ -369,6 +582,7 @@ impl WindowState {
         }
         if (settings.protect_pinned_tabs && tab.pinned)
             || (settings.protect_audible_tabs && tab.is_audible)
+            || is_url_excluded_from_memory_saver(&tab.url, &settings.memory_saver_excluded_domains)
         {
             return None;
         }
@@ -490,12 +704,28 @@ impl SessionState {
 
         state.normalize_after_load();
 
-        // If user chose NewTab on startup, open a fresh internal tab in the active window's
-        // active workspace so restored tabs remain strictly deferred until explicitly visited.
-        if state.settings.startup == StartupBehavior::NewTab {
-            let win_id = state.active_window_id;
-            if let Some(ws_id) = state.window(win_id).map(|w| w.active_workspace_id) {
-                let _ = state.open_tab(win_id, ws_id, NEWTAB_URL.to_string(), false);
+        // Honor startup behavior while keeping ALL restored/opened external tabs strictly Deferred.
+        match state.settings.startup {
+            StartupBehavior::RestoreSession => {}
+            StartupBehavior::NewTab => {
+                let win_id = state.active_window_id;
+                if let Some(ws_id) = state.window(win_id).map(|w| w.active_workspace_id) {
+                    let _ = state.open_tab(win_id, ws_id, NEWTAB_URL.to_string(), false);
+                }
+            }
+            StartupBehavior::SpecificPages => {
+                let urls = state.settings.startup_urls.clone();
+                let win_id = state.active_window_id;
+                if let Some(ws_id) = state.window(win_id).map(|w| w.active_workspace_id) {
+                    if urls.is_empty() {
+                        let _ = state.open_tab(win_id, ws_id, NEWTAB_URL.to_string(), false);
+                    } else {
+                        for (i, u) in urls.into_iter().enumerate() {
+                            // First page becomes active (still Deferred until focused), others stay Deferred in background.
+                            let _ = state.open_tab(win_id, ws_id, u, i > 0);
+                        }
+                    }
+                }
             }
         }
 
@@ -505,6 +735,7 @@ impl SessionState {
     /// Ensures structural invariants across all windows and resets all external tabs to `Deferred`
     /// so zero background requests fire on session restore.
     pub fn normalize_after_load(&mut self) {
+        self.settings.normalize();
         if self.windows.is_empty() {
             *self = Self::new_default();
             return;
@@ -930,13 +1161,37 @@ impl SessionState {
         }
     }
 
-    /// Opens a tab in the specified window & workspace.
+    /// Opens a tab at the end of the specified window & workspace.
     /// When `background` is true, the tab stays `Deferred` with ZERO network requests
     /// until the user activates it for the first time.
     pub fn open_tab(
         &mut self,
         win_id: u64,
         workspace_id: u64,
+        url: String,
+        background: bool,
+    ) -> (u64, StateMutation) {
+        self.open_tab_internal(win_id, workspace_id, None, url, background)
+    }
+
+    /// Opens a tab directly after `after_tab_id` (e.g. Ctrl+click or `target="_blank"`
+    /// from an existing page), clamped past any pinned tabs.
+    pub fn open_tab_after(
+        &mut self,
+        win_id: u64,
+        workspace_id: u64,
+        after_tab_id: u64,
+        url: String,
+        background: bool,
+    ) -> (u64, StateMutation) {
+        self.open_tab_internal(win_id, workspace_id, Some(after_tab_id), url, background)
+    }
+
+    fn open_tab_internal(
+        &mut self,
+        win_id: u64,
+        workspace_id: u64,
+        after_tab_id: Option<u64>,
         url: String,
         background: bool,
     ) -> (u64, StateMutation) {
@@ -948,19 +1203,29 @@ impl SessionState {
         }
         let tab_id = self.alloc_id();
         let tab = Tab::from_url(tab_id, url, background);
+        let new_tab_position = self.settings.new_tab_position;
 
         if let Some(win) = self.window_mut(win_id) {
             if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == workspace_id) {
-                let insert_pos = if let Some(active_id) = ws.active_tab_id {
-                    ws.tabs
+                let effective_anchor = after_tab_id.or_else(|| {
+                    if new_tab_position == NewTabPosition::NextToActive {
+                        ws.active_tab_id
+                    } else {
+                        None
+                    }
+                });
+                if let Some(anchor_id) = effective_anchor {
+                    let pinned_count = ws.tabs.iter().take_while(|t| t.pinned).count();
+                    let insert_pos = ws
+                        .tabs
                         .iter()
-                        .position(|t| t.id == active_id)
-                        .map(|p| p + 1)
-                        .unwrap_or(ws.tabs.len())
+                        .position(|t| t.id == anchor_id)
+                        .map(|p| (p + 1).max(pinned_count))
+                        .unwrap_or(ws.tabs.len());
+                    ws.tabs.insert(insert_pos, tab);
                 } else {
-                    ws.tabs.len()
-                };
-                ws.tabs.insert(insert_pos, tab);
+                    ws.tabs.push(tab);
+                }
                 if !background {
                     ws.active_tab_id = Some(tab_id);
                 }
@@ -1097,6 +1362,7 @@ impl SessionState {
     pub fn unload_other_tabs(&mut self, win_id: u64) -> StateMutation {
         let protect_pinned = self.settings.protect_pinned_tabs;
         let protect_audible = self.settings.protect_audible_tabs;
+        let excluded_domains = self.settings.memory_saver_excluded_domains.clone();
         let Some(win) = self.window_mut(win_id) else {
             return StateMutation::default();
         };
@@ -1107,7 +1373,10 @@ impl SessionState {
                 if Some(tab.id) == active_id || tab.is_internal() {
                     continue;
                 }
-                if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                if (protect_pinned && tab.pinned)
+                    || (protect_audible && tab.is_audible)
+                    || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
+                {
                     continue;
                 }
                 if tab.load_state != TabLoadState::Deferred {
@@ -1150,6 +1419,7 @@ impl SessionState {
         let timeout = Duration::from_secs(self.settings.memory_saver_timeout_secs);
         let protect_pinned = self.settings.protect_pinned_tabs;
         let protect_audible = self.settings.protect_audible_tabs;
+        let excluded_domains = self.settings.memory_saver_excluded_domains.clone();
         let max_loaded = self.settings.max_loaded_tabs;
 
         let mut unloaded = Vec::new();
@@ -1166,7 +1436,10 @@ impl SessionState {
                         if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
                             continue;
                         }
-                        if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                        if (protect_pinned && tab.pinned)
+                            || (protect_audible && tab.is_audible)
+                            || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
+                        {
                             continue;
                         }
                         let last = tab.last_active_at.get_or_insert(now);
@@ -1197,7 +1470,10 @@ impl SessionState {
                         if Some(tab.id) == active_id || tab.is_internal() {
                             continue;
                         }
-                        if (protect_pinned && tab.pinned) || (protect_audible && tab.is_audible) {
+                        if (protect_pinned && tab.pinned)
+                            || (protect_audible && tab.is_audible)
+                            || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
+                        {
                             continue;
                         }
                         candidates.push((win.id, tab.id, tab.last_active_at.unwrap_or(now)));
@@ -2084,7 +2360,7 @@ mod tests {
                 .map(|t| t.id)
                 .collect()
         };
-        assert_eq!(ids(&state), vec![t2, t0, t3, t1]);
+        assert_eq!(ids(&state), vec![t2, t0, t1, t3]);
 
         // Reordering unpinned t1 to index 0 clamps to index 1 (after pinned t2)
         let (wid, m) = state.reorder_tab(t1, 0);
@@ -2106,6 +2382,42 @@ mod tests {
         let (_, m3) = state.reorder_tab(t2, 3);
         assert!(!m3.dirty);
         assert_eq!(ids(&state), vec![t2, t0, t3, t1]);
+    }
+
+    #[test]
+    fn open_tab_appends_to_end_and_open_tab_after_respects_pinned_boundary() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let t0 = state.window(w1).unwrap().active_tab_id().unwrap();
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/1".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/2".into(), false);
+
+        // Activate first tab, then open a new tab: must append at the very end, not after t0
+        state.activate_tab(t0);
+        let (t_new, _) = state.open_tab(w1, ws, NEWTAB_URL.into(), false);
+        let ids = |s: &SessionState| -> Vec<u64> {
+            s.window(w1)
+                .unwrap()
+                .active_workspace()
+                .unwrap()
+                .tabs
+                .iter()
+                .map(|t| t.id)
+                .collect()
+        };
+        assert_eq!(ids(&state), vec![t0, t1, t2, t_new]);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t_new));
+
+        // Pin t0 and t1; opening a link after pinned t0 must clamp past all pinned tabs
+        state.toggle_pin_tab(t0);
+        state.toggle_pin_tab(t1);
+        let (t_child, _) = state.open_tab_after(w1, ws, t0, "https://example.com/child".into(), true);
+        assert_eq!(ids(&state), vec![t0, t1, t_child, t2, t_new]);
+        assert_eq!(
+            state.find_tab(t_child).unwrap().2.load_state,
+            TabLoadState::Deferred
+        );
     }
 
     #[test]
@@ -2196,5 +2508,133 @@ mod tests {
         let rws = restored.window(w1).unwrap().active_workspace().unwrap();
         assert_eq!(rws.icon, "svg:rocket");
         assert_eq!(rws.color, "#e11d48");
+    }
+
+    #[test]
+    fn memory_saver_excluded_domains_protect_exact_and_subdomains() {
+        assert_eq!(
+            normalize_domain_pattern("https://Mail.Google.com/mail/u/0#inbox"),
+            Some("mail.google.com".to_string())
+        );
+        assert_eq!(
+            normalize_domain_pattern("*.Slack.com:443"),
+            Some("slack.com".to_string())
+        );
+        assert_eq!(normalize_domain_pattern("not a host"), None);
+
+        let excluded = vec!["slack.com".to_string(), "mail.google.com".to_string()];
+        assert!(is_url_excluded_from_memory_saver(
+            "https://app.slack.com/client/T1",
+            &excluded
+        ));
+        assert!(is_url_excluded_from_memory_saver(
+            "https://mail.google.com/mail",
+            &excluded
+        ));
+        assert!(!is_url_excluded_from_memory_saver(
+            "https://notslack.com/home",
+            &excluded
+        ));
+        assert!(!is_url_excluded_from_memory_saver(
+            "https://google.com/search?q=hi",
+            &excluded
+        ));
+
+        let mut state = SessionState::new_default();
+        state.settings.memory_saver_enabled = true;
+        state.settings.memory_saver_timeout_secs = 60;
+        state.settings.memory_saver_excluded_domains = excluded;
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+
+        let (t_excl, _) = state.open_tab(w1, ws, "https://app.slack.com/client".into(), false);
+        let (t_norm, _) = state.open_tab(w1, ws, "https://example.com/idle".into(), false);
+        let (t_active, _) = state.open_tab(w1, ws, "https://example.com/active".into(), false);
+
+        let now = Instant::now();
+        let old = now - Duration::from_secs(180);
+        for tid in [t_excl, t_norm, t_active] {
+            let (_, _, tab) = state.find_tab_mut(tid).unwrap();
+            tab.load_state = TabLoadState::Loaded;
+            tab.last_active_at = Some(old);
+        }
+
+        let unloaded = state.collect_tabs_to_auto_unload(now);
+        assert_eq!(unloaded, vec![(w1, t_norm)]);
+        assert_eq!(
+            state.find_tab(t_excl).unwrap().2.load_state,
+            TabLoadState::Loaded
+        );
+        assert_eq!(
+            state.find_tab(t_norm).unwrap().2.load_state,
+            TabLoadState::Deferred
+        );
+    }
+
+    #[test]
+    fn new_tab_position_and_specific_startup_pages_keep_deferred_invariant() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let t0 = state.window(w1).unwrap().active_tab_id().unwrap();
+        let (t1, _) = state.open_tab(w1, ws, "https://one.example".into(), true);
+        // Default AtEnd puts t1 at idx 1; switching to NextToActive places t2 directly after active t0.
+        state.settings.new_tab_position = NewTabPosition::NextToActive;
+        let (t2, _) = state.open_tab(w1, ws, "https://two.example".into(), true);
+        let tab_ids: Vec<u64> = state
+            .window(w1)
+            .unwrap()
+            .active_workspace()
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(tab_ids, vec![t0, t2, t1]);
+
+        // Configure SpecificPages startup + enriched settings and verify persistence & Deferred invariant
+        state.settings.startup = StartupBehavior::SpecificPages;
+        state.settings.startup_urls = normalize_startup_urls(vec![
+            "wikipedia.org".into(),
+            "https://github.com".into(),
+            "https://github.com".into(),
+        ]);
+        state.settings.ui_density = UiDensity::Compact;
+        state.settings.accent_mode = "emerald".into();
+        state.settings.default_zoom_percent = 125;
+        state.settings.tracking_prevention = TrackingPreventionLevel::Strict;
+        state.settings.enable_native_password_save = false;
+
+        let dir = unique_test_dir("enriched_settings");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(restored.settings.ui_density, UiDensity::Compact);
+        assert_eq!(restored.settings.accent_mode, "emerald");
+        assert_eq!(restored.settings.default_zoom_percent, 125);
+        assert_eq!(
+            restored.settings.tracking_prevention,
+            TrackingPreventionLevel::Strict
+        );
+        assert!(!restored.settings.enable_native_password_save);
+        assert_eq!(
+            restored.settings.startup_urls,
+            vec!["https://wikipedia.org", "https://github.com"]
+        );
+
+        let rwin = restored.window(restored.active_window_id).unwrap();
+        let active = rwin.active_tab().unwrap();
+        assert_eq!(active.url, "https://wikipedia.org");
+        // Strictly deferred until window receives focus!
+        assert_eq!(active.load_state, TabLoadState::Deferred);
+        for ws in &rwin.workspaces {
+            for tab in &ws.tabs {
+                if !tab.is_internal() {
+                    assert_eq!(tab.load_state, TabLoadState::Deferred);
+                }
+            }
+        }
     }
 }

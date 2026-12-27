@@ -2950,7 +2950,8 @@ impl BrowserRuntime {
         };
         match msg {
             FromContent::OpenBackgroundLink { url } => {
-                let (new_id, mutation) = self.session.open_tab(win_id, ws_id, url, true);
+                let (new_id, mutation) =
+                    self.session.open_tab_after(win_id, ws_id, tab_id, url, true);
                 self.apply_mutation(win_id, mutation);
                 if let Some((wid, w, t)) = self.session.find_tab(new_id) {
                     let tj = self.tab_to_chrome_json(wid, w, t);
@@ -3554,8 +3555,13 @@ fn main() -> wry::Result<()> {
                 UserEvent::TabNewWindow { source_tab_id, url } => {
                     if !url.is_empty() && !url.starts_with("about:") {
                         if let Some((win_id, ws_id, _)) = runtime.session.find_tab(source_tab_id) {
-                            let (new_id, mutation) =
-                                runtime.session.open_tab(win_id, ws_id, url, false);
+                            let (new_id, mutation) = runtime.session.open_tab_after(
+                                win_id,
+                                ws_id,
+                                source_tab_id,
+                                url,
+                                false,
+                            );
                             runtime.apply_mutation(win_id, mutation);
                             if let Some((wid, w, t)) = runtime.session.find_tab(new_id) {
                                 let tj = runtime.tab_to_chrome_json(wid, w, t);
