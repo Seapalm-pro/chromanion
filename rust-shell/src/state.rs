@@ -13,8 +13,45 @@ pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q={}";
 pub const DEFAULT_MEMORY_SAVER_TIMEOUT_SECS: u64 = 1800; // 30 minutes (Chromanion spec)
 
 pub const WORKSPACE_COLORS: &[&str] = &[
-    "blue", "cyan", "green", "amber", "orange", "red", "pink", "purple", "slate",
+    "blue", "indigo", "purple", "fuchsia", "pink", "rose", "red", "orange", "amber", "yellow",
+    "lime", "green", "emerald", "teal", "cyan", "slate",
 ];
+
+/// Validates a workspace color: either a known named preset in `WORKSPACE_COLORS`
+/// or a CSS hex color (`#rrggbb` or `#rgb`, normalized to lowercase `#rrggbb`).
+pub fn normalize_workspace_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if WORKSPACE_COLORS.contains(&lower.as_str()) {
+        return Some(lower);
+    }
+    if let Some(hex) = lower.strip_prefix('#') {
+        if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(format!("#{hex}"));
+        }
+        if hex.len() == 3 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let mut expanded = String::with_capacity(7);
+            expanded.push('#');
+            for ch in hex.chars() {
+                expanded.push(ch);
+                expanded.push(ch);
+            }
+            return Some(expanded);
+        }
+    }
+    None
+}
+
+fn sanitize_workspace_icon(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(32).collect())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -67,6 +104,10 @@ pub struct Tab {
     pub title: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon_key: Option<String>,
+    #[serde(skip)]
+    pub favicon_url: Option<String>,
     #[serde(skip)]
     pub load_state: TabLoadState,
     #[serde(skip)]
@@ -84,6 +125,8 @@ impl Tab {
             url: NEWTAB_URL.to_string(),
             title: "Nouvel onglet".to_string(),
             pinned: false,
+            favicon_key: None,
+            favicon_url: None,
             load_state: TabLoadState::Internal,
             last_active_at: Some(Instant::now()),
             is_audible: false,
@@ -113,6 +156,8 @@ impl Tab {
             url: normalized_url,
             title: initial_title,
             pinned: false,
+            favicon_key: None,
+            favicon_url: None,
             load_state: if internal {
                 TabLoadState::Internal
             } else {
@@ -477,12 +522,10 @@ impl SessionState {
             max_id = max_id.max(win.id + 1);
             for ws in &mut win.workspaces {
                 max_id = max_id.max(ws.id + 1);
-                if !WORKSPACE_COLORS.contains(&ws.color.as_str()) {
-                    ws.color = default_workspace_color();
-                }
-                if ws.icon.trim().is_empty() {
-                    ws.icon = default_workspace_icon();
-                }
+                ws.color = normalize_workspace_color(&ws.color)
+                    .unwrap_or_else(default_workspace_color);
+                ws.icon = sanitize_workspace_icon(&ws.icon)
+                    .unwrap_or_else(default_workspace_icon);
                 if ws.name.trim().is_empty() {
                     ws.name = "Espace".to_string();
                 }
@@ -749,16 +792,10 @@ impl SessionState {
         } else {
             name.trim().to_string()
         };
-        let clean_icon = if icon.trim().is_empty() {
-            default_workspace_icon()
-        } else {
-            icon.trim().to_string()
-        };
-        let clean_color = if WORKSPACE_COLORS.contains(&color.as_str()) {
-            color
-        } else {
-            WORKSPACE_COLORS[ws_count % WORKSPACE_COLORS.len()].to_string()
-        };
+        let clean_icon = sanitize_workspace_icon(&icon)
+            .unwrap_or_else(default_workspace_icon);
+        let clean_color = normalize_workspace_color(&color)
+            .unwrap_or_else(|| WORKSPACE_COLORS[ws_count % WORKSPACE_COLORS.len()].to_string());
 
         if let Some(win) = self.window_mut(win_id) {
             win.stamp_active_tab_now();
@@ -798,11 +835,11 @@ impl SessionState {
         if !name.trim().is_empty() {
             ws.name = name.trim().to_string();
         }
-        if !icon.trim().is_empty() {
-            ws.icon = icon.trim().to_string();
+        if let Some(clean_icon) = sanitize_workspace_icon(&icon) {
+            ws.icon = clean_icon;
         }
-        if WORKSPACE_COLORS.contains(&color.as_str()) {
-            ws.color = color;
+        if let Some(clean_color) = normalize_workspace_color(&color) {
+            ws.color = clean_color;
         }
         StateMutation {
             dirty: !is_private,
@@ -1604,14 +1641,39 @@ impl SessionState {
     pub fn update_tab_url(&mut self, tab_id: u64, new_url: String) -> Option<(u64, bool)> {
         let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
         if tab.url != new_url {
+            let origin_changed = crate::favicons::extract_origin(&tab.url)
+                != crate::favicons::extract_origin(&new_url);
             tab.url = new_url;
             if tab.is_internal() {
                 tab.load_state = TabLoadState::Internal;
                 tab.title = internal_page_title(&tab.url).to_string();
+                tab.favicon_key = None;
+                tab.favicon_url = None;
+            } else if origin_changed {
+                tab.favicon_key = None;
+                tab.favicon_url = None;
             }
             return Some((win_id, true));
         }
         Some((win_id, false))
+    }
+
+    pub fn update_tab_favicon(
+        &mut self,
+        tab_id: u64,
+        favicon_key: Option<String>,
+        favicon_url: Option<String>,
+    ) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.is_internal() {
+            return Some((win_id, false));
+        }
+        let changed = tab.favicon_key != favicon_key || tab.favicon_url != favicon_url;
+        if changed {
+            tab.favicon_key = favicon_key;
+            tab.favicon_url = favicon_url;
+        }
+        Some((win_id, changed))
     }
 
     pub fn update_tab_title(&mut self, tab_id: u64, new_title: String) -> Option<(u64, bool)> {
@@ -2079,5 +2141,60 @@ mod tests {
             restored.settings.workspace_display,
             WorkspaceDisplayMode::Sidebar
         );
+    }
+
+    #[test]
+    fn workspace_colors_accept_presets_and_hex_colorpicker_values() {
+        assert_eq!(
+            normalize_workspace_color("indigo"),
+            Some("indigo".to_string())
+        );
+        assert_eq!(
+            normalize_workspace_color("#FF3366"),
+            Some("#ff3366".to_string())
+        );
+        assert_eq!(
+            normalize_workspace_color("#0fA"),
+            Some("#00ffaa".to_string())
+        );
+        assert_eq!(normalize_workspace_color("javascript:alert(1)"), None);
+        assert_eq!(normalize_workspace_color("#12345"), None);
+        assert_eq!(normalize_workspace_color("#zzzzzz"), None);
+
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        state.create_workspace(
+            w1,
+            "Gaming".into(),
+            "svg:gamepad".into(),
+            "#E11D48".into(),
+        );
+        let ws_id = state.window(w1).unwrap().active_workspace_id;
+        let ws = state.window(w1).unwrap().active_workspace().unwrap();
+        assert_eq!(ws.icon, "svg:gamepad");
+        assert_eq!(ws.color, "#e11d48");
+
+        // Invalid color on update must keep previous valid color
+        state.update_workspace(
+            w1,
+            ws_id,
+            "Gaming Pro".into(),
+            "svg:rocket".into(),
+            "not-a-color".into(),
+        );
+        let ws_after = state.window(w1).unwrap().active_workspace().unwrap();
+        assert_eq!(ws_after.name, "Gaming Pro");
+        assert_eq!(ws_after.icon, "svg:rocket");
+        assert_eq!(ws_after.color, "#e11d48");
+
+        let dir = unique_test_dir("ws_hex_icon");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        let rws = restored.window(w1).unwrap().active_workspace().unwrap();
+        assert_eq!(rws.icon, "svg:rocket");
+        assert_eq!(rws.color, "#e11d48");
     }
 }

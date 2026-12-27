@@ -37,13 +37,20 @@
 
     /* Refined workspace accents (light) */
     --ws-blue: #2b5ce0;
-    --ws-cyan: #0a7d94;
-    --ws-green: #158049;
-    --ws-amber: #b5680d;
-    --ws-orange: #c95216;
-    --ws-red: #c93636;
-    --ws-pink: #bd2d73;
-    --ws-purple: #6b46d6;
+    --ws-indigo: #4f46e5;
+    --ws-purple: #7c3aed;
+    --ws-fuchsia: #c026d3;
+    --ws-pink: #db2777;
+    --ws-rose: #e11d48;
+    --ws-red: #dc2626;
+    --ws-orange: #ea580c;
+    --ws-amber: #d97706;
+    --ws-yellow: #ca8a04;
+    --ws-lime: #65a30d;
+    --ws-green: #16a34a;
+    --ws-emerald: #059669;
+    --ws-teal: #0d9488;
+    --ws-cyan: #0891b2;
     --ws-slate: #4c566a;
 
     --accent: var(--ws-blue);
@@ -56,6 +63,11 @@
     --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
     --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-fast: 110ms;
+    --dur-mid: 190ms;
+    --dur-slow: 250ms;
   }
 
   html[data-theme="dark"] {
@@ -79,14 +91,21 @@
     --overlay-bg: rgba(5, 6, 8, 0.56);
 
     --ws-blue: #6e98ff;
-    --ws-cyan: #40c4dc;
-    --ws-green: #4cc38a;
-    --ws-amber: #e5ab3e;
-    --ws-orange: #eb864e;
-    --ws-red: #e66565;
-    --ws-pink: #e270a6;
-    --ws-purple: #9d86f5;
-    --ws-slate: #8d97aa;
+    --ws-indigo: #818cf8;
+    --ws-purple: #a78bfa;
+    --ws-fuchsia: #e879f9;
+    --ws-pink: #f472b6;
+    --ws-rose: #fb7185;
+    --ws-red: #f87171;
+    --ws-orange: #fb923c;
+    --ws-amber: #fbbf24;
+    --ws-yellow: #facc15;
+    --ws-lime: #a3e635;
+    --ws-green: #4ade80;
+    --ws-emerald: #34d399;
+    --ws-teal: #2dd4bf;
+    --ws-cyan: #22d3ee;
+    --ws-slate: #94a3b8;
   }
 
   html[data-private="true"] {
@@ -180,7 +199,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 120ms var(--ease-out), color 120ms var(--ease-out), border-color 120ms var(--ease-out), opacity 120ms var(--ease-out);
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow 140ms var(--ease-out);
   }
 
   button:hover:not(:disabled) {
@@ -189,6 +208,92 @@
 
   button:active:not(:disabled) {
     background: var(--bg-active);
+    transform: scale(0.975);
+  }
+
+  .icon-btn:active:not(:disabled),
+  .dock-btn:active:not(:disabled),
+  .tab-mini-btn:active:not(:disabled),
+  .ext-action-btn:active:not(:disabled),
+  .ws-rail-action:active:not(:disabled),
+  .omnibox-star-btn:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  #btn-back svg,
+  #btn-forward svg {
+    transition: transform 130ms var(--ease-out);
+  }
+  #btn-back:active:not(:disabled) svg {
+    transform: translateX(-2px);
+  }
+  #btn-forward:active:not(:disabled) svg {
+    transform: translateX(2px);
+  }
+  #btn-reload svg {
+    transition: transform 320ms var(--ease-out);
+  }
+  #btn-reload.spinning svg {
+    animation: reloadSpin 420ms var(--ease-out);
+  }
+  #btn-reload.loading-spin svg {
+    animation: reloadLoop 1.05s linear infinite;
+  }
+
+  @keyframes reloadSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes reloadLoop {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes starPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+  @keyframes tabEnter {
+    from { opacity: 0; transform: translateY(-5px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes topTabEnter {
+    from { opacity: 0; transform: translateX(-6px) scale(0.97); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  @keyframes viewEnter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes sectionEnter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes dropBarIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes badgePop {
+    0% { transform: scale(0.7); opacity: 0.4; }
+    65% { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* Smooth theme / workspace accent cross-fade when toggled interactively */
+  html.theme-transitioning,
+  html.theme-transitioning #sidebar,
+  html.theme-transitioning #toolbar,
+  html.theme-transitioning #topstrip,
+  html.theme-transitioning #ws-rail,
+  html.theme-transitioning #bookmarks-bar,
+  html.theme-transitioning #content-slot,
+  html.theme-transitioning .internal-page,
+  html.theme-transitioning .page-nav,
+  html.theme-transitioning .pref-group,
+  html.theme-transitioning .omnibox-form,
+  html.theme-transitioning .ws-dot,
+  html.theme-transitioning .nt-ws-dot {
+    transition: background-color 220ms var(--ease-out), color 200ms var(--ease-out), border-color 220ms var(--ease-out);
   }
 
   button:disabled {
@@ -249,6 +354,11 @@
     display: grid;
     width: 100vw;
     height: 100vh;
+  }
+  /* Animate sidebar / rail / bookmarks bar geometry smoothly on internal views
+     (when no native child WebView2 needs lockstep HWND bounds). */
+  html[data-active-internal="true"] #shell {
+    transition: grid-template-columns 220ms var(--ease-out), grid-template-rows 190ms var(--ease-out);
   }
 
   html[data-layout="left"] #shell {
@@ -376,6 +486,7 @@
     border-left: 1px solid var(--border);
   }
   .ws-rail-list {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -385,9 +496,32 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: none;
+    scroll-behavior: smooth;
   }
   .ws-rail-list::-webkit-scrollbar {
     display: none;
+  }
+  .ws-rail-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3px;
+    height: 20px;
+    border-radius: 0 99px 99px 0;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 3;
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+    transition: transform 230ms var(--ease-out), height 220ms var(--ease-out), opacity 160ms var(--ease-out), background-color 220ms var(--ease-out);
+  }
+  html[data-layout="right"] .ws-rail-indicator {
+    left: auto;
+    right: 0;
+    border-radius: 99px 0 0 99px;
+  }
+  .ws-rail-list.has-sliding-indicator .ws-rail-btn.active::before {
+    opacity: 0;
   }
   .ws-rail-btn {
     position: relative;
@@ -430,10 +564,20 @@
     transform: scaleY(0.6);
   }
   .ws-rail-btn.active {
-    color: var(--text);
+    color: var(--item-color, var(--accent));
     background: color-mix(in srgb, var(--item-color, var(--accent)) 18%, var(--bg-elevated));
     border-color: color-mix(in srgb, var(--item-color, var(--accent)) 52%, transparent);
     box-shadow: 0 2px 10px color-mix(in srgb, var(--item-color, var(--accent)) 22%, transparent);
+  }
+  .ws-rail-btn .ws-rail-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+  .ws-rail-btn .ws-rail-glyph svg.icon {
+    width: 17px;
+    height: 17px;
   }
   .ws-rail-btn.active::before {
     opacity: 1;
@@ -494,6 +638,7 @@
   /* Keep a single workspace switcher: hide selector controls when icon rail is active */
   html[data-ws-display="sidebar"] #top-ws-btn,
   html[data-ws-display="sidebar"] #sidebar-ws-btn,
+  html[data-ws-display="sidebar"] #ws-inline-wrap,
   html[data-ws-display="sidebar"] #ws-inline-panel {
     display: none !important;
   }
@@ -595,9 +740,16 @@
     flex-shrink: 0;
   }
   .ws-icon {
-    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13.5px;
     line-height: 1;
     flex-shrink: 0;
+  }
+  .ws-icon svg.icon {
+    width: 14px;
+    height: 14px;
   }
   .ws-name {
     flex: 1;
@@ -637,23 +789,42 @@
     display: none;
   }
 
-  /* Inline workspace drawer (expanded sidebar: zero WebView overlap) */
+  /* Inline workspace drawer (expanded sidebar: smooth grid-row collapse/expand, zero WebView overlap) */
+  .ws-inline-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: -6px;
+    pointer-events: none;
+    flex-shrink: 0;
+    transition: grid-template-rows 220ms var(--ease-out), opacity 160ms var(--ease-out), margin-top 220ms var(--ease-out);
+  }
+  .ws-inline-wrap.open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0;
+    pointer-events: auto;
+  }
+  html[data-collapsed="true"] .ws-inline-wrap {
+    display: none !important;
+  }
   .ws-inline-panel {
-    display: none;
+    display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 4px;
+    padding: 0 4px;
+    min-height: 0;
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     max-height: 248px;
+    overflow: hidden;
+    transition: padding 220ms var(--ease-out), border-color 180ms var(--ease-out);
+  }
+  .ws-inline-wrap.open .ws-inline-panel {
+    padding: 4px;
+    border-color: var(--border);
     overflow-y: auto;
-  }
-  .ws-inline-panel.open {
-    display: flex;
-  }
-  html[data-collapsed="true"] .ws-inline-panel {
-    display: none !important;
   }
 
   .ws-item {
@@ -733,7 +904,13 @@
     justify-content: center;
     cursor: pointer;
     color: var(--text-muted);
-    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), opacity 120ms var(--ease-out);
+    transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), opacity 180ms var(--ease-out), box-shadow 160ms var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  .pinned-tile:active {
+    transform: scale(0.95);
+  }
+  .pinned-tile.tab-entering {
+    animation: tabEnter 190ms var(--ease-out) both;
   }
   html[data-collapsed="true"] .pinned-tile {
     width: 36px;
@@ -768,12 +945,36 @@
 
   /* ================= REGULAR TABS LIST ================= */
   .tabs-list {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 1px;
+    scroll-behavior: smooth;
+  }
+
+  .sliding-rail-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2.5px;
+    height: 18px;
+    border-radius: 0 99px 99px 0;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 3;
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+    transition: transform 220ms var(--ease-out), height 200ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
+  }
+  html[data-collapsed="true"] .sliding-rail-indicator {
+    left: 1px;
+    width: 3px;
+  }
+  .tabs-list.has-sliding-indicator .tab-row.active::before {
+    opacity: 0;
   }
 
   .tab-row {
@@ -786,12 +987,18 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
     color: var(--text-muted);
-    transition: background 110ms var(--ease-out), color 110ms var(--ease-out), opacity 110ms var(--ease-out);
+    transition: background 140ms var(--ease-out), color 140ms var(--ease-out), opacity 180ms var(--ease-out), box-shadow 160ms var(--ease-out), transform var(--dur-fast) var(--ease-out);
     flex-shrink: 0;
   }
   .tab-row:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+  .tab-row:active {
+    transform: scale(0.985);
+  }
+  .tab-row.tab-entering {
+    animation: tabEnter 200ms var(--ease-out) both;
   }
   .tab-row.active {
     background: var(--bg-elevated);
@@ -1113,6 +1320,7 @@
   }
 
   .top-tabs-scroll {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -1120,9 +1328,24 @@
     gap: 3px;
     overflow-x: auto;
     scrollbar-width: none;
+    scroll-behavior: smooth;
   }
   .top-tabs-scroll::-webkit-scrollbar {
     display: none;
+  }
+  .sliding-top-indicator {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 0;
+    height: 2px;
+    border-radius: 99px;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 3;
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+    transition: transform 220ms var(--ease-out), width 220ms var(--ease-out), opacity 140ms var(--ease-out), background-color 200ms var(--ease-out);
   }
 
   .top-tab {
@@ -1138,11 +1361,17 @@
     color: var(--text-muted);
     cursor: pointer;
     flex-shrink: 0;
-    transition: background 110ms var(--ease-out), color 110ms var(--ease-out), opacity 110ms var(--ease-out);
+    transition: background 140ms var(--ease-out), color 140ms var(--ease-out), opacity 180ms var(--ease-out), box-shadow 160ms var(--ease-out), transform var(--dur-fast) var(--ease-out);
   }
   .top-tab:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+  .top-tab:active {
+    transform: scale(0.98);
+  }
+  .top-tab.tab-entering {
+    animation: topTabEnter 200ms var(--ease-out) both;
   }
   .top-tab.active {
     background: var(--bg-elevated);
@@ -1176,6 +1405,7 @@
 
   /* ================= ULTRA-CLEAN TOOLBAR ================= */
   #toolbar {
+    position: relative;
     grid-area: toolbar;
     display: flex;
     align-items: center;
@@ -1184,6 +1414,33 @@
     background: var(--bg);
     border-bottom: 1px solid var(--border);
     min-width: 0;
+  }
+  .toolbar-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 6;
+  }
+  .toolbar-progress-bar {
+    width: 100%;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left center;
+    transform: scaleX(0);
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: transform 280ms var(--ease-out), opacity 220ms var(--ease-out);
+  }
+  .toolbar-progress.active .toolbar-progress-bar {
+    opacity: 1;
+  }
+  .toolbar-progress.finishing .toolbar-progress-bar {
+    opacity: 0;
+    transition: transform 160ms var(--ease-out), opacity 260ms var(--ease-out) 110ms;
   }
   html[data-bookmarks-bar="true"] #toolbar {
     border-bottom: none;
@@ -1267,6 +1524,9 @@
   }
   .omnibox-star-btn.bookmarked svg {
     fill: currentColor;
+  }
+  .omnibox-star-btn.star-pop svg {
+    animation: starPop 280ms var(--ease-out);
   }
 
   .store-install-btn {
@@ -1518,7 +1778,7 @@
   #omnibox-dropdown {
     position: fixed;
     z-index: 80;
-    display: none;
+    display: flex;
     flex-direction: column;
     background: var(--bg-elevated);
     border-radius: var(--radius-md);
@@ -1527,9 +1787,19 @@
     max-height: 400px;
     overflow-y: auto;
     gap: 1px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-6px) scale(0.985);
+    transform-origin: top center;
+    transition: opacity 120ms var(--ease-in), transform 130ms var(--ease-in), visibility 0s linear 130ms;
   }
   #omnibox-dropdown.open {
-    display: flex;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s;
   }
 
   .ac-item {
@@ -1542,6 +1812,10 @@
     min-width: 0;
     text-align: left;
     color: var(--text);
+    transition: background 95ms var(--ease-out), transform 95ms var(--ease-out);
+  }
+  .ac-item:active {
+    transform: scale(0.99);
   }
   .ac-item:hover,
   .ac-item.selected {
@@ -1625,7 +1899,7 @@
   #omnibox-scrim {
     position: absolute;
     inset: 0;
-    display: none;
+    display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -1634,9 +1908,16 @@
     background: var(--bg-surface);
     color: var(--text-muted);
     text-align: center;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 140ms var(--ease-out), visibility 0s linear 140ms;
   }
   #omnibox-scrim.visible {
-    display: flex;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 160ms var(--ease-out), visibility 0s;
   }
   .scrim-title {
     font-size: 14px;
@@ -1671,6 +1952,9 @@
   }
   #newtab-view.visible {
     display: flex;
+  }
+  #newtab-view.view-entering .nt-center {
+    animation: viewEnter 220ms var(--ease-out) both;
   }
 
   .nt-center {
@@ -1847,11 +2131,16 @@
     font-size: 12.5px;
     font-weight: 500;
     min-width: 0;
-    transition: border-color 120ms var(--ease-out), background 120ms var(--ease-out);
+    transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 130ms var(--ease-out), box-shadow 160ms var(--ease-out);
   }
   .nt-link:hover {
     border-color: var(--border-strong);
     background: var(--bg-elevated);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+  }
+  .nt-link:active {
+    transform: translateY(0) scale(0.98);
   }
   .nt-link-mono {
     width: 22px;
@@ -1954,6 +2243,12 @@
   }
   .internal-page.visible {
     display: grid;
+  }
+  .internal-page.view-entering .page-main {
+    animation: viewEnter 210ms var(--ease-out) both;
+  }
+  .page-container.section-entering {
+    animation: sectionEnter 170ms var(--ease-out) both;
   }
 
   .page-nav {
@@ -2161,7 +2456,7 @@
     border-radius: 99px;
     background: var(--border-strong);
     position: relative;
-    transition: background 150ms var(--ease-out);
+    transition: background 180ms var(--ease-out);
   }
   .toggle-track::after {
     content: "";
@@ -2173,13 +2468,19 @@
     border-radius: 99px;
     background: #ffffff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-    transition: transform 150ms var(--ease-out);
+    transition: transform 200ms var(--ease-spring), width 130ms var(--ease-out);
+  }
+  .toggle:active .toggle-track::after {
+    width: 19px;
   }
   .toggle input:checked + .toggle-track {
     background: var(--accent);
   }
   .toggle input:checked + .toggle-track::after {
     transform: translateX(14px);
+  }
+  .toggle:active input:checked + .toggle-track::after {
+    transform: translateX(11px);
   }
   .toggle input:focus-visible + .toggle-track {
     outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
@@ -2590,14 +2891,21 @@
     position: fixed;
     inset: 0;
     background: var(--overlay-bg);
-    display: none;
+    display: flex;
     align-items: center;
     justify-content: center;
     z-index: 100;
     padding: 20px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 130ms var(--ease-in), visibility 0s linear 130ms;
   }
   #modal-backdrop.open {
-    display: flex;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 180ms var(--ease-out), visibility 0s;
   }
   #modal-backdrop.anchored {
     background: transparent;
@@ -2633,12 +2941,25 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    transition: opacity 120ms var(--ease-in), transform 130ms var(--ease-in);
+  }
+  #modal-backdrop.open .modal-card {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out);
   }
   .modal-card.popover {
     max-width: 276px;
     padding: 6px;
     gap: 2px;
     border-radius: var(--radius-md);
+    transform-origin: top right;
+    transform: translateY(-6px) scale(0.96);
+  }
+  #modal-backdrop.open .modal-card.popover {
+    transform: translateY(0) scale(1);
   }
 
   .modal-header {
@@ -2720,41 +3041,276 @@
     color: var(--text-faint);
   }
 
-  .color-grid {
+  .ws-preview-bar {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .ws-preview-rail {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+    color: var(--preview-color, var(--accent));
+    background: color-mix(in srgb, var(--preview-color, var(--accent)) 18%, var(--bg-elevated));
+    border: 1px solid color-mix(in srgb, var(--preview-color, var(--accent)) 52%, transparent);
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--preview-color, var(--accent)) 22%, transparent);
+  }
+  .ws-preview-rail::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 99px 99px 0;
+    background: var(--preview-color, var(--accent));
+  }
+  .ws-preview-rail svg.icon {
+    width: 18px;
+    height: 18px;
+  }
+  .ws-preview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    font-weight: 600;
+    font-size: 12.5px;
+    min-width: 0;
+    max-width: 240px;
+  }
+  .ws-preview-pill .ws-icon {
+    color: var(--preview-color, var(--accent));
+  }
+  .ws-preview-pill-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ws-preview-hint {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+
+  .color-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 7px;
   }
   .color-swatch {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border-radius: 99px;
     border: 2px solid transparent;
-    transition: transform 120ms var(--ease-out);
+    justify-self: center;
+    transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
   }
   .color-swatch:hover {
-    transform: scale(1.08);
+    transform: scale(1.1);
   }
   .color-swatch.active {
     border-color: var(--text);
     box-shadow: 0 0 0 2px var(--bg-elevated) inset;
   }
+  .color-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 9px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .color-picker-btn {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: 99px;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899, #ef4444);
+    border: 2px solid var(--border-strong);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 120ms var(--ease-out), border-color 120ms var(--ease-out);
+  }
+  .color-picker-btn:hover {
+    transform: scale(1.07);
+  }
+  .color-picker-btn.active {
+    border-color: var(--text);
+    box-shadow: 0 0 0 2px var(--bg-elevated) inset;
+  }
+  .color-picker-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 99px;
+    border: 2px solid var(--bg-elevated);
+    pointer-events: none;
+  }
+  .color-picker-native {
+    position: absolute;
+    inset: -4px;
+    width: calc(100% + 8px);
+    height: calc(100% + 8px);
+    opacity: 0;
+    cursor: pointer;
+    border: none;
+    padding: 0;
+  }
+  .color-custom-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .color-hex-input {
+    margin-left: auto;
+    width: 96px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--radius-xs);
+    background: var(--input-bg-focus);
+    border: 1px solid var(--border-strong);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .color-hex-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .color-hex-input.invalid {
+    border-color: var(--ws-red);
+  }
 
+  .icon-picker-top {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .icon-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+  }
+  .icon-search-wrap:focus-within {
+    background: var(--input-bg-focus);
+    border-color: var(--accent);
+  }
+  .icon-search-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none !important;
+    font-size: 12.5px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .icon-cat-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .icon-cat-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .icon-cat-tab {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: var(--bg-subtle);
+    border: 1px solid transparent;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .icon-cat-tab:hover {
+    color: var(--text);
+  }
+  .icon-cat-tab.active {
+    color: var(--text);
+    background: var(--bg-elevated);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
   .emoji-grid {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
-    gap: 4px;
+    gap: 5px;
+    max-height: 176px;
+    overflow-y: auto;
+    padding: 2px 1px;
   }
   .emoji-btn {
-    height: 32px;
-    border-radius: var(--radius-xs);
-    font-size: 15px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    font-size: 16px;
+    color: var(--text-muted);
     background: var(--bg-subtle);
     border: 1px solid transparent;
+    transition: background 110ms var(--ease-out), border-color 110ms var(--ease-out), color 110ms var(--ease-out), transform 110ms var(--ease-out);
+  }
+  .emoji-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .emoji-btn svg.icon {
+    width: 16px;
+    height: 16px;
   }
   .emoji-btn.active {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--preview-color, var(--accent));
+    border-color: var(--preview-color, var(--accent));
+    background: color-mix(in srgb, var(--preview-color, var(--accent)) 16%, var(--bg-elevated));
+  }
+  .icon-empty-msg {
+    grid-column: 1 / -1;
+    padding: 16px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+  .icon-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .icon-custom-row .text-input {
+    height: 32px;
+    font-size: 12.5px;
   }
 
   /* ================= TAB DRAG & DROP ================= */
@@ -2821,6 +3377,7 @@
   }
   .ws-drop-bar.visible {
     display: flex;
+    animation: dropBarIn 160ms var(--ease-out) both;
   }
   .ws-drop-bar-label {
     font-size: 11px;
@@ -2867,6 +3424,7 @@
   }
   .top-ws-drop-bar.visible {
     display: inline-flex;
+    animation: dropBarIn 160ms var(--ease-out) both;
   }
 
   .ws-drop-chip {
@@ -2881,11 +3439,13 @@
     font-size: 11.5px;
     font-weight: 500;
     color: var(--text);
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 130ms var(--ease-out);
   }
   .ws-drop-chip.drop-target,
   .ws-item.drop-target {
     border-color: var(--accent) !important;
     background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated)) !important;
+    transform: scale(1.04);
   }
   .ws-selector.drop-hover,
   .top-ws-btn.drop-hover {
@@ -2895,13 +3455,58 @@
   .top-ws-btn.drop-flash {
     border-color: var(--ws-green);
   }
+
+  /* ================= REDUCED MOTION ACCESSIBILITY ================= */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+    html[data-active-internal="true"] #shell {
+      transition: none !important;
+    }
+    button:active:not(:disabled),
+    .tab-row:active,
+    .top-tab:active,
+    .pinned-tile:active,
+    .nt-link:hover,
+    .nt-link:active,
+    .ac-item:active {
+      transform: none !important;
+    }
+    #modal-card,
+    #modal-card.popover,
+    #omnibox-dropdown {
+      transform: none !important;
+      transition: opacity 80ms linear, visibility 0s linear 80ms !important;
+    }
+    #modal-backdrop.open #modal-card,
+    #modal-backdrop.open #modal-card.popover,
+    #omnibox-dropdown.open {
+      transition: opacity 80ms linear, visibility 0s !important;
+    }
+    .sliding-rail-indicator,
+    .sliding-top-indicator,
+    .ws-rail-indicator {
+      transition: opacity 80ms linear, background-color 80ms linear !important;
+    }
+    .ws-inline-wrap {
+      transition: opacity 80ms linear !important;
+    }
+    .toggle-track::after {
+      transition: transform 80ms linear !important;
+    }
+  }
 </style>
 </head>
 <body>
 <div id="shell">
   <!-- WORKSPACE ICON RAIL (Opera GX style, when workspace_display === "sidebar") -->
   <nav id="ws-rail" aria-label="Barre latérale des espaces">
-    <div id="ws-rail-list" class="ws-rail-list"></div>
+    <div id="ws-rail-list" class="ws-rail-list">
+      <div id="ws-rail-indicator" class="ws-rail-indicator" aria-hidden="true"></div>
+    </div>
     <div class="ws-rail-divider"></div>
     <button id="ws-rail-add-btn" class="ws-rail-action" title="Nouvel espace" aria-label="Nouvel espace">
       <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -2924,7 +3529,9 @@
       <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <div id="top-ws-drop-bar" class="top-ws-drop-bar"></div>
-    <div id="top-tabs-scroll" class="top-tabs-scroll"></div>
+    <div id="top-tabs-scroll" class="top-tabs-scroll">
+      <div id="top-tab-indicator" class="sliding-top-indicator" aria-hidden="true"></div>
+    </div>
     <button id="top-new-tab-btn" class="icon-btn" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
       <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -2950,10 +3557,14 @@
       </button>
     </div>
 
-    <div id="ws-inline-panel" class="ws-inline-panel"></div>
+    <div id="ws-inline-wrap" class="ws-inline-wrap">
+      <div id="ws-inline-panel" class="ws-inline-panel"></div>
+    </div>
     <div id="sidebar-ws-drop-bar" class="ws-drop-bar"></div>
     <div id="sidebar-pinned" class="pinned-grid" aria-label="Onglets épinglés"></div>
-    <div id="sidebar-tabs" class="tabs-list" role="tablist"></div>
+    <div id="sidebar-tabs" class="tabs-list" role="tablist">
+      <div id="sidebar-tab-indicator" class="sliding-rail-indicator" aria-hidden="true"></div>
+    </div>
 
     <button id="sidebar-new-tab-btn" class="new-tab-btn" title="Nouvel onglet (Ctrl+T)">
       <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -3040,6 +3651,9 @@
         <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
       </button>
     </div>
+    <div id="toolbar-progress" class="toolbar-progress" aria-hidden="true">
+      <div id="toolbar-progress-bar" class="toolbar-progress-bar"></div>
+    </div>
   </header>
 
   <!-- OPTIONAL BOOKMARKS BAR (Ctrl+Shift+B) -->
@@ -3056,6 +3670,7 @@
             <h1 class="nt-title" id="nt-title">Chromanion</h1>
             <div class="nt-ws-meta">
               <span class="nt-ws-dot" id="nt-ws-dot"></span>
+              <span class="ws-icon" id="nt-ws-icon"></span>
               <span id="nt-ws-label">Espace principal</span>
             </div>
           </div>
@@ -3156,18 +3771,196 @@
 <script>
 (() => {
   const COLORS = [
-    { id: "blue", label: "Bleu", css: "var(--ws-blue)" },
-    { id: "cyan", label: "Cyan", css: "var(--ws-cyan)" },
-    { id: "green", label: "Vert", css: "var(--ws-green)" },
-    { id: "amber", label: "Ambre", css: "var(--ws-amber)" },
-    { id: "orange", label: "Orange", css: "var(--ws-orange)" },
-    { id: "red", label: "Rouge", css: "var(--ws-red)" },
-    { id: "pink", label: "Rose", css: "var(--ws-pink)" },
-    { id: "purple", label: "Violet", css: "var(--ws-purple)" },
-    { id: "slate", label: "Ardoise", css: "var(--ws-slate)" },
+    { id: "blue", label: "Bleu", css: "var(--ws-blue)", hexLight: "#2b5ce0", hexDark: "#6e98ff" },
+    { id: "indigo", label: "Indigo", css: "var(--ws-indigo)", hexLight: "#4f46e5", hexDark: "#818cf8" },
+    { id: "purple", label: "Violet", css: "var(--ws-purple)", hexLight: "#7c3aed", hexDark: "#a78bfa" },
+    { id: "fuchsia", label: "Fuchsia", css: "var(--ws-fuchsia)", hexLight: "#c026d3", hexDark: "#e879f9" },
+    { id: "pink", label: "Rose", css: "var(--ws-pink)", hexLight: "#db2777", hexDark: "#f472b6" },
+    { id: "rose", label: "Framboise", css: "var(--ws-rose)", hexLight: "#e11d48", hexDark: "#fb7185" },
+    { id: "red", label: "Rouge", css: "var(--ws-red)", hexLight: "#dc2626", hexDark: "#f87171" },
+    { id: "orange", label: "Orange", css: "var(--ws-orange)", hexLight: "#ea580c", hexDark: "#fb923c" },
+    { id: "amber", label: "Ambre", css: "var(--ws-amber)", hexLight: "#d97706", hexDark: "#fbbf24" },
+    { id: "yellow", label: "Jaune", css: "var(--ws-yellow)", hexLight: "#ca8a04", hexDark: "#facc15" },
+    { id: "lime", label: "Citron vert", css: "var(--ws-lime)", hexLight: "#65a30d", hexDark: "#a3e635" },
+    { id: "green", label: "Vert", css: "var(--ws-green)", hexLight: "#16a34a", hexDark: "#4ade80" },
+    { id: "emerald", label: "Émeraude", css: "var(--ws-emerald)", hexLight: "#059669", hexDark: "#34d399" },
+    { id: "teal", label: "Sarcelle", css: "var(--ws-teal)", hexLight: "#0d9488", hexDark: "#2dd4bf" },
+    { id: "cyan", label: "Cyan", css: "var(--ws-cyan)", hexLight: "#0891b2", hexDark: "#22d3ee" },
+    { id: "slate", label: "Ardoise", css: "var(--ws-slate)", hexLight: "#4c566a", hexDark: "#94a3b8" },
   ];
 
-  const EMOJIS = ["🌐", "🏠", "💼", "🧪", "📚", "🎨", "🎵", "🎮", "🛒", "✈️", "⚡", "🔒", "🧠", "🛠️", "📰", "🌱"];
+  // Crisp vector workspace icons (Opera GX / Arc style), persisted as "svg:<id>"
+  const WS_SVG_ICONS = [
+    { id: "globe", label: "Web / Général", tags: "web internet globe monde principal", path: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/>' },
+    { id: "home", label: "Maison / Perso", tags: "maison home perso personnel accueil", path: '<path d="m3 10 9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9"/><path d="M9 20v-6h6v6"/>' },
+    { id: "briefcase", label: "Travail / Pro", tags: "travail work bureau pro entreprise", path: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/>' },
+    { id: "code", label: "Code / Dev", tags: "code dev programmation developpement html", path: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/>' },
+    { id: "terminal", label: "Terminal / CLI", tags: "terminal shell console cli bash", path: '<rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 10 10 13 7 16"/><line x1="12" y1="16" x2="17" y2="16"/>' },
+    { id: "cpu", label: "Tech / IA", tags: "cpu processeur tech ia hardware systeme", path: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>' },
+    { id: "database", label: "Données / Serveur", tags: "base donnees database sql serveur data", path: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>' },
+    { id: "cloud", label: "Cloud", tags: "cloud nuage synchro drive stockage", path: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>' },
+    { id: "gamepad", label: "Gaming / Jeux", tags: "jeu jeux gaming manette opera gx play", path: '<rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4"/><circle cx="15.5" cy="11" r=".8" fill="currentColor"/><circle cx="17.5" cy="13" r=".8" fill="currentColor"/>' },
+    { id: "headphones", label: "Audio / Podcast", tags: "audio casque ecouteurs podcast son", path: '<path d="M3 14v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3Z"/><path d="M21 14v3a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M3 14a9 9 0 0 1 18 0"/>' },
+    { id: "music", label: "Musique", tags: "musique music spotify chanson note", path: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' },
+    { id: "film", label: "Vidéo / Cinéma", tags: "video film cinema streaming youtube netflix", path: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/>' },
+    { id: "tv", label: "TV / Stream", tags: "tv twitch stream ecran live", path: '<rect x="2" y="7" width="20" height="13" rx="2"/><polyline points="17 2 12 7 7 2"/>' },
+    { id: "camera", label: "Photo / Médias", tags: "photo camera image media", path: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/>' },
+    { id: "palette", label: "Design / Art", tags: "design art couleur creation ui ux", path: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2Z"/>' },
+    { id: "pen", label: "Notes / Écriture", tags: "notes ecriture stylo blog redacteur", path: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>' },
+    { id: "book", label: "Lecture / Docs", tags: "livre lecture docs documentation wiki", path: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>' },
+    { id: "graduation", label: "Études / Cours", tags: "etudes ecole universite cours apprendre formation", path: '<path d="m22 10-10-5-10 5 10 5 10-5Z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>' },
+    { id: "flask", label: "Labo / Recherche", tags: "labo recherche science test experience", path: '<path d="M10 2v7.31l-5.3 8.83A2 2 0 0 0 6.4 21h11.2a2 2 0 0 0 1.7-2.86L14 9.31V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>' },
+    { id: "brain", label: "Idées / IA", tags: "cerveau brain idees ia reflexion", path: '<path d="M9.5 2a3.5 3.5 0 0 0-3.2 4.9A3.5 3.5 0 0 0 4 10.2a3.5 3.5 0 0 0 1.8 6.3A3.5 3.5 0 0 0 12 19V4.5A2.5 2.5 0 0 0 9.5 2Z"/><path d="M14.5 2a3.5 3.5 0 0 1 3.2 4.9 3.5 3.5 0 0 1 2.3 3.3 3.5 3.5 0 0 1-1.8 6.3A3.5 3.5 0 0 1 12 19V4.5A2.5 2.5 0 0 1 14.5 2Z"/>' },
+    { id: "rocket", label: "Projet / Lancement", tags: "fusee rocket projet startup lancement", path: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09Z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>' },
+    { id: "bolt", label: "Rapide / Énergie", tags: "eclair rapide energie productivite focus", path: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
+    { id: "flame", label: "Tendance / Hot", tags: "flamme feu tendance urgent focus", path: '<path d="M12 22c4.5 0 7-3.2 7-7.2 0-3.3-2.2-6-4-7.8 0 2-1.2 3.2-2.5 3.2.5-3.2-.5-6.2-3-8.2 0 3.2-2.5 5.2-3.5 7.5-.7 1.6-1 3.3-1 5.3C5 18.8 7.5 22 12 22Z"/>' },
+    { id: "sparkle", label: "IA / Magie", tags: "etoiles magie ia assistant favori", path: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
+    { id: "heart", label: "Favoris / Santé", tags: "coeur amour favori sante bien-etre", path: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>' },
+    { id: "star", label: "Étoile / Important", tags: "etoile star important favori top", path: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>' },
+    { id: "trophy", label: "Sport / Objectifs", tags: "trophee sport victoire objectifs", path: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>' },
+    { id: "cart", label: "Shopping / Achats", tags: "shopping achats panier boutique magasin", path: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>' },
+    { id: "wallet", label: "Banque / Finances", tags: "banque argent finances portefeuille budget crypto", path: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>' },
+    { id: "chart", label: "Stats / Bourse", tags: "graphique stats analytics bourse finance", path: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>' },
+    { id: "mail", label: "Messagerie / Mail", tags: "mail email courrier boite reception", path: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>' },
+    { id: "chat", label: "Social / Chat", tags: "chat social messages discord reseaux", path: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>' },
+    { id: "calendar", label: "Agenda / Planning", tags: "calendrier agenda planning date taches", path: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>' },
+    { id: "folder", label: "Dossiers / Fichiers", tags: "dossier fichiers archives documents", path: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>' },
+    { id: "lock", label: "Sécurité / Coffre", tags: "securite cadenas mot de passe prive coffre", path: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' },
+    { id: "shield", label: "Admin / Protection", tags: "bouclier admin protection vpn", path: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>' },
+    { id: "plane", label: "Voyage", tags: "voyage avion vacances vol", path: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z"/>' },
+    { id: "compass", label: "Explorer / Découverte", tags: "boussole explorer decouverte veille", path: '<circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>' },
+    { id: "coffee", label: "Pause / Détente", tags: "cafe pause detente lecture matin", path: '<path d="M10 2v2M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>' },
+    { id: "leaf", label: "Nature / Écolo", tags: "feuille nature plante vert jardin", path: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>' },
+    { id: "wrench", label: "Outils / Config", tags: "outils cle config bricolage maintenance", path: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>' },
+    { id: "dumbbell", label: "Sport / Fitness", tags: "sport fitness musculation sante gym", path: '<path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/>' },
+  ];
+
+  const WS_SVG_MAP = Object.fromEntries(WS_SVG_ICONS.map(i => [i.id, i.path]));
+
+  const WS_EMOJI_CATEGORIES = [
+    {
+      id: "general",
+      label: "Général",
+      items: [
+        { v: "🌐", tags: "web globe monde internet" },
+        { v: "🏠", tags: "maison home perso" },
+        { v: "💼", tags: "travail bureau pro" },
+        { v: "⚡", tags: "eclair rapide energie" },
+        { v: "🔥", tags: "feu flamme tendance" },
+        { v: "✨", tags: "etoiles magie ia" },
+        { v: "⭐", tags: "etoile favori" },
+        { v: "❤️", tags: "coeur amour favori" },
+        { v: "🎯", tags: "cible objectif focus" },
+        { v: "📌", tags: "epingle pin note" },
+        { v: "🗂️", tags: "dossier classement" },
+        { v: "📁", tags: "dossier fichier" },
+        { v: "🔍", tags: "recherche loupe" },
+        { v: "🧭", tags: "boussole explorer" },
+        { v: "🛡️", tags: "bouclier securite" },
+        { v: "🔒", tags: "cadenas prive securite" },
+        { v: "🔑", tags: "cle mot de passe" },
+        { v: "💡", tags: "ampoule idee" },
+        { v: "🔔", tags: "cloche alerte notif" },
+        { v: "🏷️", tags: "etiquette tag" },
+        { v: "🧩", tags: "puzzle extension" },
+        { v: "⚙️", tags: "engrenage parametres" },
+        { v: "🛠️", tags: "outils maintenance" },
+        { v: "💎", tags: "diamant premium" },
+      ],
+    },
+    {
+      id: "work",
+      label: "Travail & Tech",
+      items: [
+        { v: "💻", tags: "ordinateur code dev laptop" },
+        { v: "🖥️", tags: "ecran pc bureau" },
+        { v: "⌨️", tags: "clavier dev ecrire" },
+        { v: "📱", tags: "telephone mobile app" },
+        { v: "🧪", tags: "labo test science" },
+        { v: "🔬", tags: "microscope recherche" },
+        { v: "🧠", tags: "cerveau ia reflexion" },
+        { v: "📊", tags: "graphique stats data" },
+        { v: "📈", tags: "bourse finance hausse" },
+        { v: "💰", tags: "argent finance budget" },
+        { v: "💳", tags: "carte banque paiement" },
+        { v: "🏦", tags: "banque administration" },
+        { v: "📝", tags: "notes bloc-notes ecrire" },
+        { v: "📋", tags: "taches liste todo" },
+        { v: "📅", tags: "calendrier agenda" },
+        { v: "📧", tags: "mail email courrier" },
+        { v: "💬", tags: "chat message social" },
+        { v: "📞", tags: "appel contact" },
+        { v: "🚀", tags: "fusee projet startup" },
+        { v: "🛰️", tags: "satellite reseau" },
+        { v: "🤖", tags: "robot ia bot" },
+        { v: "🗄️", tags: "archive serveur" },
+        { v: "📡", tags: "antenne veille flux" },
+        { v: "🎓", tags: "etudes diplome cours" },
+      ],
+    },
+    {
+      id: "fun",
+      label: "Loisirs & Créa",
+      items: [
+        { v: "🎮", tags: "jeu gaming manette" },
+        { v: "🕹️", tags: "arcade retro jeu" },
+        { v: "🎲", tags: "de jeu societe" },
+        { v: "🎵", tags: "musique note" },
+        { v: "🎧", tags: "casque audio podcast" },
+        { v: "🎸", tags: "guitare rock musique" },
+        { v: "🎬", tags: "cinema film video" },
+        { v: "📺", tags: "tv serie streaming" },
+        { v: "📷", tags: "photo camera" },
+        { v: "🎨", tags: "design art peinture" },
+        { v: "✏️", tags: "crayon dessin" },
+        { v: "🖌️", tags: "pinceau illustration" },
+        { v: "📚", tags: "livres lecture docs" },
+        { v: "📖", tags: "livre ouvert lire" },
+        { v: "📰", tags: "journal actualites news" },
+        { v: "🎭", tags: "theatre culture" },
+        { v: "⚽", tags: "football sport" },
+        { v: "🏀", tags: "basket sport" },
+        { v: "🏋️", tags: "musculation fitness sport" },
+        { v: "🚴", tags: "velo cyclisme sport" },
+        { v: "🏆", tags: "trophee competition" },
+        { v: "🥇", tags: "medaille victoire" },
+        { v: "🎉", tags: "fete evenement" },
+        { v: "🍿", tags: "popcorn cinema soiree" },
+      ],
+    },
+    {
+      id: "life",
+      label: "Vie & Monde",
+      items: [
+        { v: "🛒", tags: "shopping panier courses" },
+        { v: "🛍️", tags: "achats boutique mode" },
+        { v: "✈️", tags: "avion voyage vacances" },
+        { v: "🌍", tags: "terre monde voyage" },
+        { v: "🗺️", tags: "carte itineraire" },
+        { v: "🏖️", tags: "plage vacances ete" },
+        { v: "🏔️", tags: "montagne randonnee" },
+        { v: "🚗", tags: "voiture auto trajet" },
+        { v: "🚆", tags: "train transport" },
+        { v: "☕", tags: "cafe pause matin" },
+        { v: "🍕", tags: "pizza repas cuisine" },
+        { v: "🍔", tags: "burger resto" },
+        { v: "🌿", tags: "nature plante vert" },
+        { v: "🌱", tags: "pousse jardin croissance" },
+        { v: "🌸", tags: "fleur printemps" },
+        { v: "☀️", tags: "soleil jour" },
+        { v: "🌙", tags: "lune nuit veille" },
+        { v: "🌈", tags: "arc-en-ciel couleur" },
+        { v: "🐶", tags: "chien animal" },
+        { v: "🐱", tags: "chat animal" },
+        { v: "🦊", tags: "renard animal" },
+        { v: "🦉", tags: "hibou nuit sagesse" },
+        { v: "🍀", tags: "trefle chance" },
+        { v: "🏡", tags: "maison jardin immobilier" },
+      ],
+    },
+  ];
+
+  const EMOJIS = WS_EMOJI_CATEGORIES[0].items.map(i => i.v);
 
   // Uniform SVG icon system (1.65px stroke, 24x24 viewBox) — zero emojis in UI chrome
   const SVG_PATHS = {
@@ -3295,8 +4088,44 @@
     return /^https?:\/\/|^file:\/\//i.test(String(url || "").trim());
   }
 
+  function isValidHexColor(val) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(val || "").trim());
+  }
+
+  function normalizeHexInput(val) {
+    const t = String(val || "").trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(t)) return t.toLowerCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(t)) {
+      return "#" + t[1] + t[1] + t[2] + t[2] + t[3] + t[3];
+    }
+    return null;
+  }
+
   function colorVar(colorId) {
-    return `var(--ws-${COLORS.some(c => c.id === colorId) ? colorId : "blue"})`;
+    const raw = String(colorId || "").trim();
+    const hex = normalizeHexInput(raw);
+    if (hex) return hex;
+    return `var(--ws-${COLORS.some(c => c.id === raw) ? raw : "blue"})`;
+  }
+
+  function resolveColorToHex(colorId) {
+    const hex = normalizeHexInput(colorId);
+    if (hex) return hex;
+    const isDark = document.documentElement.dataset.theme === "dark" || document.documentElement.dataset.private === "true";
+    const found = COLORS.find(c => c.id === colorId) || COLORS[0];
+    return isDark ? found.hexDark : found.hexLight;
+  }
+
+  function renderWorkspaceIcon(el, iconVal, sizeClass = "") {
+    if (!el) return;
+    const raw = String(iconVal || "🌐").trim();
+    if (raw.startsWith("svg:")) {
+      const id = raw.slice(4);
+      const path = WS_SVG_MAP[id] || WS_SVG_MAP.globe;
+      el.innerHTML = `<svg class="icon${sizeClass ? " " + sizeClass : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+    } else {
+      el.textContent = raw || "🌐";
+    }
   }
 
   function activeWorkspace() {
@@ -3615,7 +4444,9 @@
     if (ws) {
       const wsColor = state.is_private ? "#9d86f5" : colorVar(ws.color);
       document.getElementById("sb-ws-dot").style.background = wsColor;
-      document.getElementById("sb-ws-icon").textContent = ws.icon;
+      const sbIconEl = document.getElementById("sb-ws-icon");
+      renderWorkspaceIcon(sbIconEl, ws.icon, "icon-sm");
+      sbIconEl.style.color = ws.icon.startsWith("svg:") ? wsColor : "";
       document.getElementById("sb-ws-name").textContent = ws.name;
       document.getElementById("sb-ws-count").textContent = String(ws.tabs.length);
 
@@ -3624,13 +4455,23 @@
       document.getElementById("sb-ws-heading-count").textContent = String(ws.tabs.length);
 
       document.getElementById("top-ws-dot").style.background = wsColor;
-      document.getElementById("top-ws-icon").textContent = ws.icon;
+      const topIconEl = document.getElementById("top-ws-icon");
+      renderWorkspaceIcon(topIconEl, ws.icon, "icon-sm");
+      topIconEl.style.color = ws.icon.startsWith("svg:") ? wsColor : "";
       document.getElementById("top-ws-name").textContent = ws.name;
 
       document.getElementById("nt-ws-dot").style.background = wsColor;
-      document.getElementById("nt-ws-label").textContent = state.is_private
-        ? `Session InPrivate · ${ws.name}`
-        : `${ws.icon} ${ws.name}`;
+      const ntIconEl = document.getElementById("nt-ws-icon");
+      if (state.is_private) {
+        ntIconEl.innerHTML = "";
+        ntIconEl.style.display = "none";
+        document.getElementById("nt-ws-label").textContent = `Session InPrivate · ${ws.name}`;
+      } else {
+        ntIconEl.style.display = "";
+        renderWorkspaceIcon(ntIconEl, ws.icon, "icon-xs");
+        ntIconEl.style.color = ws.icon.startsWith("svg:") ? wsColor : "";
+        document.getElementById("nt-ws-label").textContent = ws.name;
+      }
     }
 
     // Omnibox value
@@ -3715,10 +4556,11 @@
     renderTabs(ws);
     if (omniboxOpen) positionOmniboxDropdown();
     if (activeModal) {
+      const isFormModal = activeModal.type === "ws_create" || activeModal.type === "ws_edit";
       const modalCard = document.getElementById("modal-card");
       const activeEl = document.activeElement;
       const typingInModal = activeEl && modalCard.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA");
-      if (!typingInModal) renderModal();
+      if (!isFormModal && !typingInModal) renderModal();
     }
   }
 
@@ -5143,7 +5985,8 @@
       btn.setAttribute("aria-current", isActive ? "true" : "false");
 
       const ic = document.createElement("span");
-      ic.textContent = w.icon;
+      ic.className = "ws-rail-glyph";
+      renderWorkspaceIcon(ic, w.icon);
       const dot = document.createElement("span");
       dot.className = "ws-rail-dot";
       btn.append(ic, dot);
@@ -5187,7 +6030,8 @@
 
       const icon = document.createElement("span");
       icon.className = "ws-icon";
-      icon.textContent = w.icon;
+      renderWorkspaceIcon(icon, w.icon, "icon-sm");
+      if (w.icon.startsWith("svg:")) icon.style.color = colorVar(w.color);
 
       const name = document.createElement("span");
       name.className = "ws-name";
@@ -5603,7 +6447,9 @@
         dot.className = "ws-dot";
         dot.style.background = colorVar(w.color);
         const ic = document.createElement("span");
-        ic.textContent = w.icon;
+        ic.className = "ws-icon";
+        renderWorkspaceIcon(ic, w.icon, "icon-xs");
+        if (w.icon.startsWith("svg:")) ic.style.color = colorVar(w.color);
         const nm = document.createElement("span");
         nm.className = "ws-drop-chip-name";
         nm.textContent = w.name;
@@ -5624,7 +6470,9 @@
         dot.className = "ws-dot";
         dot.style.background = colorVar(w.color);
         const ic = document.createElement("span");
-        ic.textContent = w.icon;
+        ic.className = "ws-icon";
+        renderWorkspaceIcon(ic, w.icon, "icon-xs");
+        if (w.icon.startsWith("svg:")) ic.style.color = colorVar(w.color);
         const nm = document.createElement("span");
         nm.className = "ws-drop-chip-name";
         nm.textContent = w.name;
@@ -6103,7 +6951,8 @@
         dot.style.background = colorVar(w.color);
         const ic = document.createElement("span");
         ic.className = "ws-icon";
-        ic.textContent = w.icon;
+        renderWorkspaceIcon(ic, w.icon, "icon-sm");
+        if (w.icon.startsWith("svg:")) ic.style.color = colorVar(w.color);
         const nm = document.createElement("span");
         nm.className = "ws-name";
         nm.textContent = w.name;
@@ -6173,7 +7022,28 @@
     if (activeModal.type === "ws_item_menu") {
       const target = state.workspaces.find(w => w.id === activeModal.workspace_id);
       if (!target) { closeModal(); return; }
-      card.appendChild(header(`${target.icon} ${target.name}`));
+      const h = document.createElement("div");
+      h.className = "modal-header";
+      const tWrap = document.createElement("div");
+      tWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
+      const hDot = document.createElement("span");
+      hDot.className = "ws-dot";
+      hDot.style.background = colorVar(target.color);
+      const hIc = document.createElement("span");
+      hIc.className = "ws-icon";
+      renderWorkspaceIcon(hIc, target.icon, "icon-sm");
+      if (target.icon.startsWith("svg:")) hIc.style.color = colorVar(target.color);
+      const hTitle = document.createElement("h2");
+      hTitle.className = "modal-title";
+      hTitle.textContent = target.name;
+      tWrap.append(hDot, hIc, hTitle);
+      const xBtn = document.createElement("button");
+      xBtn.className = "icon-btn";
+      xBtn.setAttribute("aria-label", "Fermer");
+      xBtn.innerHTML = iconSvg("x", "icon-sm");
+      xBtn.addEventListener("click", closeModal);
+      h.append(tWrap, xBtn);
+      card.appendChild(h);
 
       const list = document.createElement("div");
       list.className = "menu-list";
@@ -6230,68 +7100,284 @@
       let draftName = activeModal.draftName ?? (target ? target.name : "");
       let draftColor = activeModal.draftColor ?? (target ? target.color : COLORS[state.workspaces.length % COLORS.length].id);
       let draftIcon = activeModal.draftIcon ?? (target ? target.icon : EMOJIS[state.workspaces.length % EMOJIS.length]);
+      let iconCategory = activeModal.iconCategory ?? (String(draftIcon).startsWith("svg:") ? "svg" : "general");
+      let iconSearch = activeModal.iconSearch ?? "";
 
+      card.style.maxWidth = "500px";
       card.appendChild(header(isEdit ? "Personnaliser l'espace" : "Nouvel espace"));
 
+      // Live dual preview (Opera GX icon rail + compact selector pill)
+      const previewBar = document.createElement("div");
+      previewBar.className = "ws-preview-bar";
+      const previewRail = document.createElement("div");
+      previewRail.className = "ws-preview-rail";
+      const previewPill = document.createElement("div");
+      previewPill.className = "ws-preview-pill";
+      const previewDot = document.createElement("span");
+      previewDot.className = "ws-dot";
+      const previewPillIcon = document.createElement("span");
+      previewPillIcon.className = "ws-icon";
+      const previewPillName = document.createElement("span");
+      previewPillName.className = "ws-preview-pill-name";
+      previewPill.append(previewDot, previewPillIcon, previewPillName);
+      const previewHint = document.createElement("span");
+      previewHint.className = "ws-preview-hint";
+      previewHint.textContent = "Aperçu";
+      previewBar.append(previewRail, previewPill, previewHint);
+      card.appendChild(previewBar);
+
+      // Name field
       const nameDiv = document.createElement("div");
       nameDiv.innerHTML = `<span class="field-label">Nom</span>`;
       const nameInput = document.createElement("input");
       nameInput.className = "text-input";
-      nameInput.placeholder = "Travail, Recherche, Perso…";
+      nameInput.placeholder = "Travail, Gaming, Recherche, Perso…";
       nameInput.value = draftName;
-      nameInput.addEventListener("input", () => {
-        draftName = nameInput.value;
-        activeModal.draftName = draftName;
-      });
       nameDiv.appendChild(nameInput);
       card.appendChild(nameDiv);
 
+      // Color presets + native Color Picker + Hex input
       const colDiv = document.createElement("div");
       colDiv.innerHTML = `<span class="field-label">Couleur d'accent</span>`;
       const colGrid = document.createElement("div");
       colGrid.className = "color-grid";
+      const swatchButtons = [];
       COLORS.forEach(c => {
         const sw = document.createElement("button");
         sw.type = "button";
-        sw.className = "color-swatch" + (draftColor === c.id ? " active" : "");
+        sw.className = "color-swatch";
+        sw.dataset.colorId = c.id;
         sw.style.background = c.css;
         sw.title = c.label;
         sw.setAttribute("aria-label", c.label);
-        sw.addEventListener("click", () => {
-          activeModal.draftColor = c.id;
-          renderModal();
-        });
         colGrid.appendChild(sw);
+        swatchButtons.push(sw);
       });
-      colDiv.appendChild(colGrid);
+
+      const customColRow = document.createElement("div");
+      customColRow.className = "color-custom-row";
+      const pickerWrap = document.createElement("label");
+      pickerWrap.className = "color-picker-btn";
+      pickerWrap.title = "Ouvrir le sélecteur de couleur libre";
+      const pickerDot = document.createElement("span");
+      pickerDot.className = "color-picker-dot";
+      const colorInput = document.createElement("input");
+      colorInput.type = "color";
+      colorInput.className = "color-picker-native";
+      colorInput.setAttribute("aria-label", "Choisir une couleur personnalisée");
+      pickerWrap.append(pickerDot, colorInput);
+
+      const customColLbl = document.createElement("span");
+      customColLbl.className = "color-custom-label";
+      customColLbl.textContent = "Couleur libre (colorpicker)";
+
+      const hexInput = document.createElement("input");
+      hexInput.type = "text";
+      hexInput.className = "color-hex-input";
+      hexInput.maxLength = 7;
+      hexInput.placeholder = "#6E98FF";
+      hexInput.spellcheck = false;
+      hexInput.setAttribute("aria-label", "Code couleur hexadécimal");
+
+      customColRow.append(pickerWrap, customColLbl, hexInput);
+      colDiv.append(colGrid, customColRow);
       card.appendChild(colDiv);
 
+      // Categorized icon picker (42 SVG vector icons + 96 emojis + live search + custom input)
       const icDiv = document.createElement("div");
       icDiv.innerHTML = `<span class="field-label">Icône de l'espace</span>`;
+
+      const icTop = document.createElement("div");
+      icTop.className = "icon-picker-top";
+
+      const searchWrap = document.createElement("div");
+      searchWrap.className = "icon-search-wrap";
+      searchWrap.innerHTML = iconSvg("search", "icon-xs");
+      const iconSearchInput = document.createElement("input");
+      iconSearchInput.type = "text";
+      iconSearchInput.placeholder = "Rechercher une icône (ex. code, jeu, musique, banque, fusée…)";
+      iconSearchInput.value = iconSearch;
+      searchWrap.appendChild(iconSearchInput);
+
+      const catTabs = document.createElement("div");
+      catTabs.className = "icon-cat-tabs";
+      const categories = [
+        { id: "svg", label: "Icônes SVG" },
+        ...WS_EMOJI_CATEGORIES.map(c => ({ id: c.id, label: c.label })),
+      ];
+      const catTabButtons = [];
+      categories.forEach(cat => {
+        const tb = document.createElement("button");
+        tb.type = "button";
+        tb.className = "icon-cat-tab";
+        tb.dataset.catId = cat.id;
+        tb.textContent = cat.label;
+        catTabs.appendChild(tb);
+        catTabButtons.push(tb);
+      });
+
       const icGrid = document.createElement("div");
       icGrid.className = "emoji-grid";
-      EMOJIS.forEach(em => {
-        const eb = document.createElement("button");
-        eb.type = "button";
-        eb.className = "emoji-btn" + (draftIcon === em ? " active" : "");
-        eb.textContent = em;
-        eb.addEventListener("click", () => {
-          activeModal.draftIcon = em;
-          renderModal();
-        });
-        icGrid.appendChild(eb);
-      });
+
+      const customRow = document.createElement("div");
+      customRow.className = "icon-custom-row";
       const customEmoji = document.createElement("input");
       customEmoji.className = "text-input";
-      customEmoji.style.marginTop = "8px";
-      customEmoji.placeholder = "Autre symbole ou emoji (Win + .)";
-      customEmoji.value = draftIcon;
-      customEmoji.addEventListener("input", () => {
-        draftIcon = customEmoji.value.trim() || "🌐";
-        activeModal.draftIcon = draftIcon;
-      });
-      icDiv.append(icGrid, customEmoji);
+      customEmoji.placeholder = "Ou saisir un emoji (Win + .) ou 1–2 initiales";
+      customEmoji.value = String(draftIcon).startsWith("svg:") ? "" : draftIcon;
+      customRow.appendChild(customEmoji);
+
+      icTop.append(searchWrap, catTabs, icGrid);
+      icDiv.append(icTop, customRow);
       card.appendChild(icDiv);
+
+      const syncPreviewAndColors = (skipHexSync = false) => {
+        const cssCol = colorVar(draftColor);
+        const hexCol = resolveColorToHex(draftColor);
+        const isCustomHex = isValidHexColor(draftColor);
+
+        card.style.setProperty("--preview-color", cssCol);
+        previewBar.style.setProperty("--preview-color", cssCol);
+        previewDot.style.background = cssCol;
+        renderWorkspaceIcon(previewRail, draftIcon);
+        renderWorkspaceIcon(previewPillIcon, draftIcon, "icon-sm");
+        previewPillName.textContent = (draftName || "").trim() || (isEdit && target ? target.name : "Nouvel espace");
+
+        swatchButtons.forEach(sw => {
+          sw.classList.toggle("active", sw.dataset.colorId === draftColor);
+        });
+        pickerWrap.classList.toggle("active", isCustomHex);
+        pickerDot.style.background = hexCol;
+        if (colorInput.value.toLowerCase() !== hexCol.toLowerCase()) {
+          colorInput.value = hexCol;
+        }
+        if (!skipHexSync) {
+          hexInput.value = hexCol.toUpperCase();
+          hexInput.classList.remove("invalid");
+        }
+      };
+
+      const renderIconGrid = () => {
+        catTabButtons.forEach(tb => {
+          tb.classList.toggle("active", !iconSearch.trim() && tb.dataset.catId === iconCategory);
+        });
+        icGrid.innerHTML = "";
+        const q = iconSearch.trim().toLowerCase();
+
+        let entries = [];
+        if (q) {
+          WS_SVG_ICONS.forEach(i => {
+            if (`${i.id} ${i.label} ${i.tags}`.toLowerCase().includes(q)) {
+              entries.push({ value: `svg:${i.id}`, title: i.label });
+            }
+          });
+          WS_EMOJI_CATEGORIES.forEach(cat => {
+            cat.items.forEach(it => {
+              if (`${it.v} ${it.tags} ${cat.label}`.toLowerCase().includes(q)) {
+                entries.push({ value: it.v, title: it.tags.split(" ")[0] });
+              }
+            });
+          });
+        } else if (iconCategory === "svg") {
+          entries = WS_SVG_ICONS.map(i => ({ value: `svg:${i.id}`, title: i.label }));
+        } else {
+          const cat = WS_EMOJI_CATEGORIES.find(c => c.id === iconCategory) || WS_EMOJI_CATEGORIES[0];
+          entries = cat.items.map(it => ({ value: it.v, title: it.tags.split(" ")[0] }));
+        }
+
+        if (entries.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "icon-empty-msg";
+          empty.textContent = "Aucune icône correspondante — vous pouvez aussi saisir un emoji libre ci-dessous.";
+          icGrid.appendChild(empty);
+          return;
+        }
+
+        entries.forEach(entry => {
+          const eb = document.createElement("button");
+          eb.type = "button";
+          eb.className = "emoji-btn" + (draftIcon === entry.value ? " active" : "");
+          eb.title = entry.title;
+          renderWorkspaceIcon(eb, entry.value);
+          eb.addEventListener("click", () => {
+            draftIcon = entry.value;
+            activeModal.draftIcon = draftIcon;
+            customEmoji.value = draftIcon.startsWith("svg:") ? "" : draftIcon;
+            icGrid.querySelectorAll(".emoji-btn.active").forEach(b => b.classList.remove("active"));
+            eb.classList.add("active");
+            syncPreviewAndColors();
+          });
+          icGrid.appendChild(eb);
+        });
+      };
+
+      // Live bindings (no full modal re-render so colorpicker & focus never drop)
+      nameInput.addEventListener("input", () => {
+        draftName = nameInput.value;
+        activeModal.draftName = draftName;
+        previewPillName.textContent = draftName.trim() || (isEdit && target ? target.name : "Nouvel espace");
+      });
+
+      swatchButtons.forEach(sw => {
+        sw.addEventListener("click", () => {
+          draftColor = sw.dataset.colorId;
+          activeModal.draftColor = draftColor;
+          syncPreviewAndColors();
+        });
+      });
+
+      colorInput.addEventListener("input", () => {
+        const hex = normalizeHexInput(colorInput.value);
+        if (!hex) return;
+        draftColor = hex;
+        activeModal.draftColor = draftColor;
+        syncPreviewAndColors();
+      });
+
+      hexInput.addEventListener("input", () => {
+        const raw = hexInput.value.trim();
+        const normalized = normalizeHexInput(raw.startsWith("#") ? raw : `#${raw}`);
+        if (normalized) {
+          draftColor = normalized;
+          activeModal.draftColor = draftColor;
+          hexInput.classList.remove("invalid");
+          syncPreviewAndColors(true);
+        } else {
+          hexInput.classList.toggle("invalid", raw.length > 0);
+        }
+      });
+
+      catTabButtons.forEach(tb => {
+        tb.addEventListener("click", () => {
+          iconCategory = tb.dataset.catId;
+          activeModal.iconCategory = iconCategory;
+          if (iconSearch) {
+            iconSearch = "";
+            activeModal.iconSearch = "";
+            iconSearchInput.value = "";
+          }
+          renderIconGrid();
+        });
+      });
+
+      iconSearchInput.addEventListener("input", () => {
+        iconSearch = iconSearchInput.value;
+        activeModal.iconSearch = iconSearch;
+        renderIconGrid();
+      });
+
+      customEmoji.addEventListener("input", () => {
+        const val = customEmoji.value.trim();
+        if (val) {
+          draftIcon = val;
+          activeModal.draftIcon = draftIcon;
+          icGrid.querySelectorAll(".emoji-btn.active").forEach(b => b.classList.remove("active"));
+          syncPreviewAndColors();
+        }
+      });
+
+      syncPreviewAndColors();
+      renderIconGrid();
 
       const foot = document.createElement("div");
       foot.className = "modal-footer";
@@ -6313,6 +7399,7 @@
       };
       submit.addEventListener("click", doSave);
       nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") doSave(); });
+      hexInput.addEventListener("keydown", (e) => { if (e.key === "Enter") doSave(); });
       foot.append(cancel, submit);
       card.appendChild(foot);
       setTimeout(() => nameInput.focus(), 0);
@@ -6364,7 +7451,8 @@
           dot.style.background = colorVar(w.color);
           const ic = document.createElement("span");
           ic.className = "ws-icon";
-          ic.textContent = w.icon;
+          renderWorkspaceIcon(ic, w.icon, "icon-sm");
+          if (w.icon.startsWith("svg:")) ic.style.color = colorVar(w.color);
           const nm = document.createElement("span");
           nm.textContent = w.name;
           mv.append(dot, ic, nm);
