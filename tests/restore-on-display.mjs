@@ -16,7 +16,7 @@ assert.ok(binary, 'Pass the browser executable as the first argument');
 const scenario = process.argv[3] ?? '--restore';
 assert.ok(['--restore', '--default-startup', '--background-link', '--ctrl-click', '--pending-restart',
   '--extension', '--workspace-restore', '--two-windows', '--minimized-restore', '--crash-move', '--crash-last-member',
-  '--appearance', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
+  '--appearance', '--lightweight', '--resources', '--measure', '--upgrade'].includes(scenario), 'Unknown scenario: ' + scenario);
 const upgrade = scenario === '--upgrade' ? { binary: process.argv[4], seed: process.argv[5], id: process.argv[6] } : null;
 if (upgrade) assert.ok(upgrade.binary && ((!upgrade.seed && !upgrade.id) || (upgrade.seed && /^[a-p]{32}$/.test(upgrade.id ?? ''))),
   'Pass the newer executable and, optionally, a closed test profile and its Store extension ID');
@@ -587,7 +587,10 @@ async function checkAppearance() {
   const url = 'chrome://settings/appearance';
   const target = await command('Target.createTarget', { url });
   let settings = await appearancePage(target.targetId);
-  assert.equal(await settings.pref('vertical_tabs.enabled'), false);
+  // Chromanion opens with the tabs on the left. Visit the top bar, then return.
+  assert.equal(await settings.pref('vertical_tabs.enabled'), true);
+  assert.equal(await settings.pref('vertical_tabs.on_right'), false);
+  await settings.vertical(false);
   await settings.vertical(true);
   await settings.flipSide(true);
   await stop();
@@ -613,6 +616,90 @@ async function checkAppearance() {
   console.log('PASS: all three positions are reachable in Settings, survive restart and preserve pending pages');
 }
 
+async function checkResources() {
+  const { targetId } = await command('Target.createTarget', { url: 'chrome://settings/ressources' });
+  await command('Target.activateTarget', { targetId });
+  const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+  const evaluate = async expression => {
+    const { result, exceptionDetails } = await command('Runtime.evaluate',
+      { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+    return result.value;
+  };
+  await until(() => evaluate('document.readyState === "complete" && !!document.querySelector("settings-ui")'), 'settings');
+  // Text of the whole settings app, shadow roots included.
+  await evaluate(`globalThis.deepText = function deepText(root = document) {
+    let text = '';
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot) text += ' ' + deepText(node.shadowRoot);
+      if (node.childNodes) for (const child of node.childNodes) if (child.nodeType === 3) text += child.textContent;
+    }
+    return text;
+  }; globalThis.deepFind = function deepFind(selector, root = document) {
+    const match = root.querySelector(selector);
+    if (match) return match;
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot) { const nested = deepFind(selector, node.shadowRoot); if (nested) return nested; }
+    }
+    return null;
+  }; true`);
+  await until(() => evaluate('!!deepFind("settings-ressources-page")?.shadowRoot'), 'resources page');
+  // Live readouts arrive from the browser every two seconds.
+  await until(async () => /\d/.test(await evaluate('deepFind("settings-ressources-page").shadowRoot.textContent')), 'resource readouts');
+  await delay(3000);
+  const text = await evaluate('deepText()');
+  assert.ok(!/Chromium/.test(text), 'Settings must not mention Chromium');
+  if (process.env.CHROMANION_QA_IMAGE_DIR) {
+    const { writeFile } = await import('node:fs/promises');
+    const { data } = await command('Page.captureScreenshot', { format: 'png' }, sessionId);
+    await writeFile(join(process.env.CHROMANION_QA_IMAGE_DIR, 'ressources.png'), Buffer.from(data, 'base64'));
+  }
+  console.log('PASS: the Ressources page shows live usage and Settings never says Chromium');
+}
+
+async function checkLightweight() {
+  async function open(url) {
+    const { targetId } = await command('Target.createTarget', { url });
+    await command('Target.activateTarget', { targetId });
+    const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+    const evaluate = async expression => {
+      const { result, exceptionDetails } = await command('Runtime.evaluate',
+        { expression, returnByValue: true, awaitPromise: true }, sessionId);
+      assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    await until(() => evaluate(`location.href.startsWith(${JSON.stringify(url)}) && document.readyState === 'complete'`), url);
+    return evaluate;
+  }
+  const settings = await open('chrome://settings/people');
+  await settings(`globalThis.testControl = function findControl(selector, root = document) {
+    const match = root.querySelector(selector);
+    if (match) return match;
+    for (const element of root.querySelectorAll('*')) {
+      if (element.shadowRoot) {
+        const nested = findControl(selector, element.shadowRoot);
+        if (nested) return nested;
+      }
+    }
+    return null;
+  }; true`);
+  const visible = selector => settings(`(() => {
+    const element = testControl(${JSON.stringify(selector)});
+    return !!element && element.getBoundingClientRect().height > 0;
+  })()`);
+  await until(() => visible('#importDataDialogTrigger'), 'import row in the people section');
+  for (const selector of ['#profile-row', 'settings-sync-account-control', '#sync-setup', '#manage-google-account', '#edit-profile']) {
+    assert.equal(await visible(selector), false, selector + ' must stay hidden');
+  }
+  const version = await open('chrome://version');
+  const disabled = await version(`document.getElementById('command_line').textContent.split(/[ "]+/)
+    .filter(argument => argument.startsWith('--disable-features=')).map(argument => argument.slice(19)).join(',')`);
+  for (const feature of ['Glic', 'Compose', 'LensOverlay', 'AimEnabled', 'HistoryEmbeddings', 'ShoppingList', 'PriceInsights']) {
+    assert.ok(disabled.split(',').includes(feature), feature + ' must be disabled');
+  }
+  console.log('PASS: no account or profile settings, and Google AI and shopping features are disabled');
+}
+
 try {
   if (upgrade?.seed) await cp(upgrade.seed, profile, { recursive: true });
   await start(false);
@@ -622,6 +709,8 @@ try {
   else if (scenario === '--minimized-restore') await checkMinimizedRestore();
   else if (scenario === '--crash-move' || scenario === '--crash-last-member') await checkCrashMove();
   else if (scenario === '--appearance') await checkAppearance();
+  else if (scenario === '--lightweight') await checkLightweight();
+  else if (scenario === '--resources') await checkResources();
   else if (scenario === '--measure') await measure();
   else await checkRestore();
 } catch (error) {

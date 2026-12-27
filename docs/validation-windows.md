@@ -18,6 +18,10 @@ Un lancement avec un dossier local Windows temporaire a créé `Chromanion\User 
 
 Le contrôle visuel couvre les six combinaisons clair/sombre et haut/gauche/droite. Le contraste élevé de Windows, le parcours complet au lecteur d’écran et la continuité d’une lecture audio pendant une bascule d’espace restent à vérifier sur poste.
 
+## Allègement et icônes d’espace
+
+Le scénario `--lightweight` a vérifié que la section **Vous et Google** ne propose plus de profil, de connexion ni de synchronisation, et que les fonctions d’IA et d’achat de Google sont désactivées au démarrage. Les captures natives montrent la barre d’outils sans bouton de profil. Le test `ChromanionVisualTest.WorkspaceSelectorIcons` capture le sélecteur avec un emoji en haut et dans la barre latérale repliée, ainsi que son menu : espaces en tête, espace affiché coché, nombre d’onglets par espace. Les douze scénarios de chargement à la demande, d’espaces et d’apparence passent toujours après ces changements.
+
 ## Mise à jour
 
 Le test a ouvert le même profil successivement avec les exécutables Chromanion **158.0.8127.88** puis **158.0.8127.89**. Il a été joué avec un profil créé sur la première version, puis avec une copie du profil contenant Dark Reader. Dans ce second cas, l’installation initiale de l’extension avait été faite en `.89`, avant copie puis passage par la `.88`. Le contrôle porte sur les espaces, l’ordre des onglets, le cookie, la barre à droite, les requêtes et l’état de l’extension. La [procédure de reconstruction et de mise à jour](../README.md#intégrer-une-version-corrective-de-chromium) donne les commandes.
