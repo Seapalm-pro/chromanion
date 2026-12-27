@@ -4,8 +4,8 @@ use crate::favicons::FaviconStore;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
-    BrowserSettings, LayoutMode, SessionState, StartupBehavior, TabLoadState, ThemePreference,
-    WorkspaceDisplayMode,
+    BrowserSettings, LayoutMode, NewTabPosition, SessionState, StartupBehavior, TabLoadState,
+    ThemePreference, TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -105,6 +105,54 @@ pub enum FromUi {
     SetSearchEngine {
         template: String,
     },
+    SetUiDensity {
+        density: UiDensity,
+    },
+    SetAccentMode {
+        mode: String,
+    },
+    SetDefaultZoom {
+        percent: u16,
+    },
+    SetNewTabPrefs {
+        show_search: bool,
+        show_shortcuts: bool,
+        show_recent: bool,
+        show_status: bool,
+    },
+    SetStartupUrls {
+        urls: Vec<String>,
+    },
+    SetNewTabPosition {
+        position: NewTabPosition,
+    },
+    AddMemoryExcludedDomain {
+        domain: String,
+    },
+    RemoveMemoryExcludedDomain {
+        domain: String,
+    },
+    SetPrivacySettings {
+        tracking_prevention: TrackingPreventionLevel,
+        record_history: bool,
+        enable_native_autofill: bool,
+        enable_native_password_save: bool,
+        show_link_status_bar: bool,
+        enable_devtools: bool,
+        enable_pinch_zoom: bool,
+    },
+    ClearBrowsingData {
+        range: ClearHistoryRange,
+        clear_history: bool,
+        clear_downloads: bool,
+        clear_favicons: bool,
+        clear_cookies: bool,
+        clear_cache: bool,
+        clear_site_storage: bool,
+        clear_autofill: bool,
+    },
+    OpenDataDir,
+    ResetSettings,
     OpenSettings {
         section: Option<String>,
     },
@@ -300,6 +348,11 @@ pub struct UiSnapshot {
     pub bookmarks: Vec<Bookmark>,
     pub recent_history: Vec<HistoryEntry>,
     pub history_count: usize,
+    pub favicon_cache_count: usize,
+    pub data_dir: String,
+    pub app_version: String,
+    pub webview2_version: String,
+    pub settings_status: Option<String>,
     pub site_favicons: HashMap<String, String>,
 }
 
@@ -317,6 +370,9 @@ impl UiSnapshot {
         downloads: &[DownloadItem],
         effective_download_dir: &str,
         download_status: Option<&str>,
+        data_dir: &str,
+        webview2_version: &str,
+        settings_status: Option<&str>,
         awaiting_focus: bool,
         auto_unloaded_count: usize,
         resources: ResourceSnapshot,
@@ -528,6 +584,11 @@ impl UiSnapshot {
             bookmarks: places.bookmarks.clone(),
             recent_history,
             history_count: places.history.len(),
+            favicon_cache_count: favicons.cached_origin_count(),
+            data_dir: data_dir.to_string(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            webview2_version: webview2_version.to_string(),
+            settings_status: settings_status.map(|s| s.to_string()),
             site_favicons,
         })
     }

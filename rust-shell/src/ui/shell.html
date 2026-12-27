@@ -2932,6 +2932,361 @@
     animation: pulse 1.2s infinite ease-in-out;
   }
 
+  /* UI Density variants (inner chrome & list spacing; outer shell geometry stays locked with main.rs) */
+  html[data-density="compact"] .tab-row {
+    height: 27px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  html[data-density="compact"] .pref-row {
+    padding: 10px 14px;
+    gap: 14px;
+  }
+  html[data-density="compact"] .pref-group-head {
+    padding: 10px 14px;
+  }
+  html[data-density="compact"] .item-row {
+    padding: 8px 12px;
+  }
+  html[data-density="compact"] .page-nav-item {
+    height: 28px;
+    font-size: 12px;
+  }
+  html[data-density="comfortable"] .tab-row {
+    height: 37px;
+    font-size: 13.5px;
+    gap: 9px;
+  }
+  html[data-density="comfortable"] .pref-row {
+    padding: 16px 18px;
+    gap: 20px;
+  }
+  html[data-density="comfortable"] .pref-group-head {
+    padding: 15px 18px;
+  }
+  html[data-density="comfortable"] .item-row {
+    padding: 13px 16px;
+  }
+  html[data-density="comfortable"] .page-nav-item {
+    height: 36px;
+    font-size: 13px;
+  }
+
+  /* Settings navigation search & enriched controls */
+  .settings-nav-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 2px 10px;
+  }
+  .settings-nav-search > svg.icon {
+    position: absolute;
+    left: 9px;
+    color: var(--text-faint);
+    pointer-events: none;
+  }
+  .settings-nav-search input {
+    width: 100%;
+    height: 30px;
+    padding: 0 26px 0 28px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    user-select: text;
+    -webkit-user-select: text;
+    transition: border-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+  }
+  .settings-nav-search input::placeholder {
+    color: var(--text-faint);
+  }
+  .settings-nav-search input:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--accent) 65%, var(--border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .settings-nav-search-clear {
+    position: absolute;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-xs);
+    color: var(--text-faint);
+    display: none;
+  }
+  .settings-nav-search-clear.visible {
+    display: inline-flex;
+  }
+  .settings-nav-search-clear:hover {
+    color: var(--text);
+  }
+
+  @keyframes settingFlash {
+    0% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+    100% { background: transparent; }
+  }
+  .pref-row.setting-flash,
+  .pref-group.setting-flash {
+    animation: settingFlash 1.2s var(--ease-out);
+  }
+
+  .accent-picker-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .accent-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 99px;
+    background: var(--swatch, var(--accent));
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    padding: 0;
+    position: relative;
+    transition: transform 120ms var(--ease-out), box-shadow 140ms var(--ease-out);
+  }
+  .accent-swatch:hover {
+    transform: scale(1.1);
+    background: var(--swatch, var(--accent));
+  }
+  .accent-swatch.active {
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--swatch, var(--accent));
+  }
+  .accent-color-custom {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 99px;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .accent-color-custom::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+  .accent-color-custom::-webkit-color-swatch {
+    border: none;
+    border-radius: 99px;
+  }
+
+  .domain-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .domain-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 6px 0 10px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: var(--text);
+  }
+  .domain-chip-rm {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    color: var(--text-faint);
+  }
+  .domain-chip-rm:hover {
+    color: var(--ws-red);
+    background: color-mix(in srgb, var(--ws-red) 12%, transparent);
+  }
+
+  .startup-url-list {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    overflow: hidden;
+  }
+  .startup-url-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .startup-url-row:last-child {
+    border-bottom: none;
+  }
+  .startup-url-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    color: var(--text);
+  }
+
+  .clear-data-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .clear-check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    cursor: pointer;
+    transition: border-color 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+  .clear-check-item:hover {
+    border-color: var(--border-strong);
+  }
+  .clear-check-item.checked {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--accent) 6%, var(--bg-elevated));
+  }
+  .clear-check-item input[type="checkbox"] {
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .clear-check-copy {
+    min-width: 0;
+  }
+  .clear-check-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .clear-check-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+
+  .inline-confirm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--ws-red) 8%, var(--bg-elevated));
+    border: 1px solid color-mix(in srgb, var(--ws-red) 30%, var(--border));
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .inline-confirm-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .kv-row:last-child {
+    border-bottom: none;
+  }
+  .kv-key {
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .kv-val {
+    color: var(--text);
+    font-weight: 500;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .kv-val.mono {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+
+  .perm-details {
+    margin-top: 5px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .perm-details summary {
+    cursor: pointer;
+    color: var(--text-faint);
+    list-style: none;
+  }
+  .perm-details summary:hover {
+    color: var(--text);
+  }
+  .perm-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+  }
+  .perm-tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .search-hit-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 110ms var(--ease-out);
+  }
+  .search-hit-row:last-child {
+    border-bottom: none;
+  }
+  .search-hit-row:hover {
+    background: var(--bg-hover);
+  }
+  .search-hit-section {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .shortcut-cat-head {
+    padding: 10px 16px;
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
   /* Shortcuts table */
   .shortcut-grid {
     display: grid;
@@ -2958,14 +3313,16 @@
     .internal-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
     .page-nav { flex-direction: row; border-right: none; border-bottom: 1px solid var(--border); padding: 8px 10px; align-items: center; }
     .page-nav-head, .page-nav-footer, .page-nav-section-lbl { display: none; }
+    .settings-nav-search { margin: 0 6px 0 0; min-width: 150px; flex-shrink: 0; }
     .page-nav-item { width: auto; flex-shrink: 0; }
     .page-main { padding: 20px 18px 40px; }
     .telemetry-strip { grid-template-columns: repeat(2, 1fr); }
     .telemetry-cell:nth-child(2) { border-right: none; }
     .telemetry-cell:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+    .clear-data-grid { grid-template-columns: 1fr; }
     .shortcut-grid { grid-template-columns: 1fr; }
     .shortcut-row:nth-child(odd) { border-right: none; }
-    .shortcut-row:nth-last-child(2) { border-bottom: 1px solid var(--border); }
+    .shortcut-row:nth-last-child(2) { border-bottom: none; }
   }
 
   /* ================= MODALS & POPOVER MENU ================= */
@@ -3865,7 +4222,7 @@
           </ul>
         </div>
 
-        <div class="nt-section">
+        <div class="nt-section" id="nt-shortcuts-section">
           <div class="nt-section-head">
             <span class="nt-section-lbl" id="nt-shortcuts-lbl">Accès rapides</span>
             <div class="nt-section-links">
@@ -4163,6 +4520,11 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>',
     layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+    hardDrive: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
+    rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    externalLink: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
   };
 
   function iconSvg(name, cls = "") {
@@ -4400,7 +4762,31 @@
 
   let settingsSection = "resources";
   let lastSettingsUrl = "";
-  const settingsDrafts = { customMinutes: "", searchTemplate: "", storeInput: "", localInput: "", downloadDir: null };
+  let settingsSearchQuery = "";
+  let shortcutSearchQuery = "";
+  let extSearchQuery = "";
+  let pendingHighlightSettingId = null;
+  let confirmClearData = false;
+  let confirmResetSettings = false;
+  const clearDataDraft = {
+    range: "last_24_hours",
+    clear_history: true,
+    clear_downloads: false,
+    clear_favicons: false,
+    clear_cookies: false,
+    clear_cache: true,
+    clear_site_storage: false,
+    clear_autofill: false,
+  };
+  const settingsDrafts = {
+    customMinutes: "",
+    searchTemplate: "",
+    storeInput: "",
+    localInput: "",
+    downloadDir: null,
+    excludedDomain: "",
+    startupUrlInput: "",
+  };
 
   // Tab drag & drop state
   let dragTabId = null;
@@ -4946,11 +5332,16 @@
     html.dataset.theme = nextTheme;
     html.dataset.layout = state.settings.layout || "left";
     html.dataset.wsDisplay = state.settings.workspace_display || "selector";
+    html.dataset.density = state.settings.ui_density || "default";
     html.dataset.collapsed = state.settings.sidebar_collapsed ? "true" : "false";
     html.dataset.bookmarksBar = state.settings.show_bookmarks_bar ? "true" : "false";
     html.dataset.private = state.is_private ? "true" : "false";
     html.dataset.activeInternal = state.active_is_internal ? "true" : "false";
-    html.style.setProperty("--accent", state.is_private ? "#9d86f5" : colorVar(ws ? ws.color : "blue"));
+    const accentPref = state.settings.accent_mode || "workspace";
+    const resolvedAccent = state.is_private
+      ? "#9d86f5"
+      : (accentPref === "workspace" ? colorVar(ws ? ws.color : "blue") : colorVar(accentPref));
+    html.style.setProperty("--accent", resolvedAccent);
 
     const activeTabObj = ws ? ws.tabs.find(t => t.id === state.active_tab_id) : null;
     syncToolbarProgress(activeTabObj);
@@ -5203,11 +5594,25 @@
   /* ================= NEW TAB PLACES ================= */
   function renderNewTabPlaces() {
     if (!state) return;
+    const s = state.settings || {};
+    const showSearch = s.newtab_show_search !== false;
+    const showShortcuts = s.newtab_show_shortcuts !== false;
+    const showRecent = s.newtab_show_recent !== false;
+    const showStatus = s.newtab_show_status !== false;
+
+    const searchFormEl = document.getElementById("nt-search-form");
+    if (searchFormEl) searchFormEl.style.display = showSearch ? "" : "none";
+    const shortcutsSecEl = document.getElementById("nt-shortcuts-section");
+    if (shortcutsSecEl) shortcutsSecEl.style.display = showShortcuts ? "" : "none";
+    const footerStatusEl = document.querySelector(".nt-footer-status");
+    if (footerStatusEl) footerStatusEl.style.display = showStatus ? "" : "none";
+
     const shortcutsEl = document.getElementById("nt-shortcuts");
     const shortcutsLbl = document.getElementById("nt-shortcuts-lbl");
     const bookmarks = state.bookmarks || [];
     const recent = state.recent_history || [];
     const ntSig =
+      `${showSearch}|${showShortcuts}|${showRecent}|${showStatus}::` +
       bookmarks.slice(0, 8).map(b => `${b.id}|${b.title}|${b.url}|${lookupSiteFavicon(b.url) || ""}`).join("\n") +
       "::" +
       recent.map(h => `${h.url}|${h.title}|${lookupSiteFavicon(h.url) || ""}`).join("\n");
@@ -5246,7 +5651,7 @@
     // Recent history chips
     const recentWrap = document.getElementById("nt-recent-wrap");
     const recentList = document.getElementById("nt-recent-list");
-    recentWrap.classList.toggle("visible", recent.length > 0);
+    recentWrap.classList.toggle("visible", showRecent && recent.length > 0);
     recentList.innerHTML = "";
     recent.forEach(h => {
       const a = document.createElement("a");
@@ -5740,6 +6145,138 @@
   }
 
   /* ================= SETTINGS PAGE ================= */
+  const SETTINGS_SECTIONS = [
+    { id: "resources", label: "Ressources & Mémoire", icon: "cpu" },
+    { id: "appearance", label: "Apparence & Nouvel onglet", icon: "palette" },
+    { id: "startup", label: "Navigation & Démarrage", icon: "compass" },
+    { id: "privacy", label: "Confidentialité & Moteur", icon: "shield" },
+    { id: "extensions", label: "Extensions Chrome", icon: "puzzle" },
+    { id: "shortcuts", label: "Raccourcis clavier", icon: "keyboard" },
+    { id: "system", label: "Profil & Système", icon: "hardDrive" },
+  ];
+
+  const SETTINGS_CATALOG = [
+    // Ressources & Mémoire
+    { id: "memory_saver_enabled", section: "resources", title: "Économiseur de mémoire automatique", hint: "Met en veille les onglets d'arrière-plan inactifs pour libérer la RAM.", keywords: "ram memoire veille economiseur decharger inactif" },
+    { id: "memory_timeout", section: "resources", title: "Délai d'inactivité avant mise en veille", hint: "Durée en minutes avant de décharger un onglet masqué.", keywords: "delai minute timeout veille auto" },
+    { id: "memory_lru", section: "resources", title: "Plafond d'onglets actifs en mémoire (LRU)", hint: "Limite le nombre maximal de WebViews gardées actives simultanément.", keywords: "plafond limite lru onglets actifs memoire" },
+    { id: "protect_pinned", section: "resources", title: "Protéger les onglets épinglés", hint: "Empêche la mise en veille automatique des onglets épinglés.", keywords: "epingles pin proteger veille" },
+    { id: "protect_audible", section: "resources", title: "Protéger les onglets audio", hint: "Détection native Windows de la lecture audio ou vidéo.", keywords: "audio son musique video youtube spotify proteger" },
+    { id: "excluded_domains", section: "resources", title: "Sites exclus de la mise en veille", hint: "Liste de domaines toujours conservés en mémoire (ex. mail, messagerie).", keywords: "domaines exclus whitelist sites exceptions mail slack veille" },
+    { id: "sleep_now", section: "resources", title: "Libérer la mémoire maintenant", hint: "Met immédiatement en veille tous les onglets externes d'arrière-plan.", keywords: "liberer ram nettoyer maintenant veille" },
+    // Apparence & Nouvel onglet
+    { id: "layout", section: "appearance", title: "Position des onglets", hint: "Barre latérale gauche, droite ou bande supérieure.", keywords: "disposition layout gauche droite haut onglets barre" },
+    { id: "workspace_display", section: "appearance", title: "Affichage des espaces", hint: "Sélecteur compact ou barre latérale d'icônes façon Opera GX.", keywords: "espaces workspaces rail icones opera selecteur" },
+    { id: "sidebar_collapsed", section: "appearance", title: "Barre latérale compacte", hint: "Réduit la barre latérale à une colonne d'icônes (Ctrl+B).", keywords: "compact replier reduire sidebar barre" },
+    { id: "ui_density", section: "appearance", title: "Densité de l'interface", hint: "Compact, standard ou confortable pour les onglets et les listes.", keywords: "densite taille espacement compact confortable" },
+    { id: "theme", section: "appearance", title: "Thème de l'interface", hint: "Synchronisé avec Windows ou forcé en Clair / Sombre.", keywords: "theme sombre clair dark light systeme windows" },
+    { id: "accent_mode", section: "appearance", title: "Couleur d'accentuation", hint: "Suit la couleur de l'espace actif ou applique une teinte fixe.", keywords: "couleur accent teinte personnalisation espace" },
+    { id: "show_bookmarks_bar", section: "appearance", title: "Barre de favoris", hint: "Afficher la barre de favoris sous la barre d'adresse (Ctrl+Shift+B).", keywords: "favoris barre bookmarks" },
+    { id: "default_zoom", section: "appearance", title: "Zoom par défaut des pages web", hint: "Facteur de zoom appliqué aux pages chargées (75 % à 150 %).", keywords: "zoom grossissement texte taille page lisibilite" },
+    { id: "newtab_prefs", section: "appearance", title: "Personnalisation du Nouvel onglet", hint: "Afficher ou masquer la recherche, les favoris, l'historique récent et le statut mémoire.", keywords: "nouvel onglet newtab accueil recherche raccourcis recent" },
+    // Navigation & Démarrage
+    { id: "startup", section: "startup", title: "Au démarrage", hint: "Reprendre la session, ouvrir un Nouvel onglet ou des pages spécifiques.", keywords: "demarrage startup session reprendre pages specifiques accueil" },
+    { id: "new_tab_position", section: "startup", title: "Position des nouveaux onglets", hint: "Ouvrir à la fin de l'espace ou juste à côté de l'onglet actif.", keywords: "nouvel onglet position ouvrir cote fin" },
+    { id: "search_engine", section: "startup", title: "Moteur de recherche", hint: "Google, DuckDuckGo, Qwant, Startpage, Brave, Ecosia, Kagi, Perplexity ou URL personnalisée.", keywords: "moteur recherche google duckduckgo qwant brave ecosia kagi perplexity" },
+    { id: "download_dir", section: "startup", title: "Dossier de téléchargement", hint: "Destination par défaut des fichiers téléchargés.", keywords: "telechargements dossier downloads enregistrer" },
+    // Confidentialité & Moteur
+    { id: "tracking_prevention", section: "privacy", title: "Protection contre le pistage", hint: "Niveau natif WebView2 : Désactivée, Basique, Équilibrée ou Stricte.", keywords: "pistage trackers cookies confidentialite securite anti-pistage" },
+    { id: "record_history", section: "privacy", title: "Enregistrement de l'historique local", hint: "Mémorise les pages visitées pour l'autocomplétion et l'historique.", keywords: "historique navigation enregistrer traces confidentialite" },
+    { id: "native_autofill", section: "privacy", title: "Saisie automatique des formulaires", hint: "Active ou coupe le remplissage automatique intégré à WebView2.", keywords: "saisie automatique autofill formulaires" },
+    { id: "native_password_save", section: "privacy", title: "Enregistrement natif des mots de passe", hint: "À désactiver si vous utilisez Bitwarden ou un gestionnaire externe.", keywords: "mots de passe password bitwarden gestionnaire autofill" },
+    { id: "link_status_bar", section: "privacy", title: "Barre d'état des liens au survol", hint: "Affiche l'URL cible en bas de la page au survol d'un lien.", keywords: "liens survol barre etat url" },
+    { id: "devtools", section: "privacy", title: "Outils de développement (DevTools)", hint: "Autorise l'inspecteur F12 et le menu Inspecter.", keywords: "devtools f12 inspecteur developpeur debug" },
+    { id: "pinch_zoom", section: "privacy", title: "Zoom par pincement (pavé tactile)", hint: "Autorise le zoom fluide à deux doigts sur les pages web.", keywords: "pincement pinch zoom touchpad pave tactile" },
+    { id: "clear_browsing_data", section: "privacy", title: "Effacer les données de navigation", hint: "Supprimer historique, cookies, cache, stockage local, favicons et téléchargements.", keywords: "effacer supprimer nettoyer cookies cache historique donnees confidentialite" },
+    // Extensions Chrome
+    { id: "ext_store", section: "extensions", title: "Installer depuis le Chrome Web Store", hint: "Installer une extension MV3 (Bitwarden, uBlock Lite, Dark Reader…).", keywords: "extensions chrome web store installer bitwarden ublock" },
+    { id: "ext_local", section: "extensions", title: "Charger une extension locale", hint: "Charge un dossier décompressé contenant manifest.json.", keywords: "extension locale manifest developpeur dossier" },
+    // Raccourcis clavier
+    { id: "shortcuts_list", section: "shortcuts", title: "Raccourcis clavier", hint: "Navigation, gestion d'onglets, fenêtres, favoris et extensions.", keywords: "raccourcis clavier touches ctrl alt shortcuts" },
+    // Profil & Système
+    { id: "profile_dir", section: "system", title: "Dossier du profil local", hint: "Emplacement de session.json, favoris, historique et cache WebView2.", keywords: "profil dossier explorateur donnees appdata" },
+    { id: "reset_settings", section: "system", title: "Réinitialiser les paramètres", hint: "Restaure tous les réglages par défaut sans supprimer vos onglets ni favoris.", keywords: "reinitialiser reset defaut restaurer" },
+    { id: "about_chromanion", section: "system", title: "À propos de Chromanion", hint: "Version de l'application, WebView2 Runtime et architecture.", keywords: "version webview2 apropos systeme architecture" },
+  ];
+
+  const SEARCH_ENGINE_PRESETS = [
+    { label: "Google", tpl: "https://www.google.com/search?q={}" },
+    { label: "DuckDuckGo", tpl: "https://duckduckgo.com/?q={}" },
+    { label: "Qwant", tpl: "https://www.qwant.com/?q={}" },
+    { label: "Startpage", tpl: "https://www.startpage.com/do/dsearch?query={}" },
+    { label: "Brave", tpl: "https://search.brave.com/search?q={}" },
+    { label: "Ecosia", tpl: "https://www.ecosia.org/search?q={}" },
+    { label: "Kagi", tpl: "https://kagi.com/search?q={}" },
+    { label: "Perplexity", tpl: "https://www.perplexity.ai/search?q={}" },
+  ];
+
+  const SHORTCUT_GROUPS = [
+    {
+      title: "Onglets",
+      items: [
+        ["Nouvel onglet", "Ctrl+T"],
+        ["Fermer l'onglet actif", "Ctrl+W"],
+        ["Onglet suivant", "Ctrl+Tab"],
+        ["Onglet précédent", "Ctrl+Shift+Tab"],
+        ["Aller à l'onglet N", "Ctrl+1..9"],
+        ["Ouvrir un lien en veille", "Ctrl+clic"],
+      ],
+    },
+    {
+      title: "Fenêtres",
+      items: [
+        ["Nouvelle fenêtre", "Ctrl+N"],
+        ["Fenêtre privée (InPrivate)", "Ctrl+Shift+N"],
+        ["Fermer la fenêtre", "Ctrl+Shift+W"],
+      ],
+    },
+    {
+      title: "Navigation",
+      items: [
+        ["Focus barre d'adresse", "Ctrl+L"],
+        ["Actualiser la page", "Ctrl+R"],
+        ["Page précédente / suivante", "Alt+← / →"],
+        ["Replier / déplier la barre", "Ctrl+B"],
+      ],
+    },
+    {
+      title: "Favoris, Historique & Outils",
+      items: [
+        ["Ajouter / modifier un favori", "Ctrl+D"],
+        ["Ouvrir les favoris", "Ctrl+Shift+O"],
+        ["Afficher / masquer barre de favoris", "Ctrl+Shift+B"],
+        ["Ouvrir l'historique", "Ctrl+H"],
+        ["Ouvrir les téléchargements", "Ctrl+J"],
+        ["Ouvrir les paramètres", "Ctrl+,"],
+      ],
+    },
+    {
+      title: "Extensions",
+      items: [
+        ["Ouvrir la popup extension", "Ctrl+Shift+Y"],
+        ["Remplissage auto (Bitwarden)", "Ctrl+Shift+L"],
+      ],
+    },
+  ];
+
+  function isUrlDomainExcluded(url, excluded) {
+    if (!url || !Array.isArray(excluded) || excluded.length === 0) return false;
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      return excluded.some(d => host === d || host.endsWith("." + d));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function extractHostFromUrl(url) {
+    try {
+      const u = new URL(url);
+      if (u.protocol === "http:" || u.protocol === "https:") return u.hostname.toLowerCase();
+    } catch (_) {}
+    return "";
+  }
+
   function syncSettingsSectionFromUrl(urlLower) {
     if (urlLower === lastSettingsUrl) return;
     lastSettingsUrl = urlLower;
@@ -5748,9 +6285,21 @@
       return;
     }
     const hash = urlLower.split("#")[1] || "";
-    if (["resources", "appearance", "startup", "extensions", "shortcuts"].includes(hash)) {
+    if (SETTINGS_SECTIONS.some(s => s.id === hash)) {
       settingsSection = hash;
     }
+  }
+
+  function jumpToSetting(sectionId, settingId) {
+    settingsSearchQuery = "";
+    const input = document.getElementById("settings-search-input");
+    const clearBtn = document.getElementById("settings-search-clear");
+    if (input) input.value = "";
+    if (clearBtn) clearBtn.classList.remove("visible");
+    settingsSection = sectionId;
+    pendingHighlightSettingId = settingId || null;
+    lastSettingsStructSig = "";
+    renderSettingsPage(true);
   }
 
   function renderSettingsNav() {
@@ -5758,7 +6307,8 @@
     if (!nav) return;
     if (nav.dataset.initialized === "1") {
       nav.querySelectorAll(".page-nav-item").forEach(b => {
-        b.classList.toggle("active", b.dataset.section === settingsSection);
+        const isSearching = settingsSearchQuery.trim().length > 0;
+        b.classList.toggle("active", !isSearching && b.dataset.section === settingsSection);
       });
       return;
     }
@@ -5769,20 +6319,65 @@
         <span>Paramètres</span>
       </div>
     `;
-    [
-      { id: "resources", label: "Ressources & Mémoire", icon: "cpu" },
-      { id: "appearance", label: "Apparence", icon: "palette" },
-      { id: "startup", label: "Démarrage & Recherche", icon: "compass" },
-      { id: "extensions", label: "Extensions Chrome", icon: "puzzle" },
-      { id: "shortcuts", label: "Raccourcis", icon: "keyboard" },
-    ].forEach(item => {
+
+    const searchWrap = document.createElement("div");
+    searchWrap.className = "settings-nav-search";
+    searchWrap.innerHTML = iconSvg("search", "icon-xs");
+    const searchInput = document.createElement("input");
+    searchInput.id = "settings-search-input";
+    searchInput.type = "text";
+    searchInput.placeholder = "Rechercher… (/)";
+    searchInput.setAttribute("aria-label", "Rechercher un paramètre");
+    searchInput.value = settingsSearchQuery;
+
+    const clearBtn = document.createElement("button");
+    clearBtn.id = "settings-search-clear";
+    clearBtn.type = "button";
+    clearBtn.className = "settings-nav-search-clear" + (settingsSearchQuery ? " visible" : "");
+    clearBtn.title = "Effacer la recherche";
+    clearBtn.setAttribute("aria-label", "Effacer la recherche");
+    clearBtn.innerHTML = iconSvg("x", "icon-xs");
+
+    const onQueryChange = (val) => {
+      settingsSearchQuery = val;
+      clearBtn.classList.toggle("visible", val.trim().length > 0);
+      lastSettingsStructSig = "";
+      renderSettingsNav();
+      renderSettingsPage(false);
+    };
+    searchInput.addEventListener("input", () => onQueryChange(searchInput.value));
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && searchInput.value) {
+        e.stopPropagation();
+        searchInput.value = "";
+        onQueryChange("");
+      }
+    });
+    clearBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      onQueryChange("");
+      searchInput.focus();
+    });
+
+    searchWrap.append(searchInput, clearBtn);
+    nav.appendChild(searchWrap);
+
+    SETTINGS_SECTIONS.forEach(item => {
       const b = document.createElement("button");
       b.className = "page-nav-item" + (settingsSection === item.id ? " active" : "");
       b.dataset.section = item.id;
       b.innerHTML = `${iconSvg(item.icon, "icon-sm")}<span>${item.label}</span>`;
       b.addEventListener("click", () => {
-        if (settingsSection !== item.id) {
+        if (settingsSearchQuery.trim()) {
+          settingsSearchQuery = "";
+          searchInput.value = "";
+          clearBtn.classList.remove("visible");
+        }
+        confirmClearData = false;
+        confirmResetSettings = false;
+        if (settingsSection !== item.id || lastSettingsSection === "__search__") {
           settingsSection = item.id;
+          lastSettingsStructSig = "";
           renderSettingsPage(true);
         }
       });
@@ -5792,6 +6387,9 @@
 
   function settingsStructuralSignature() {
     if (!state) return "";
+    if (settingsSearchQuery.trim()) {
+      return `search|${settingsSearchQuery.trim().toLowerCase()}`;
+    }
     const s = state.settings;
     if (settingsSection === "resources") {
       const loadedSig = state.workspaces
@@ -5799,21 +6397,32 @@
           .filter(t => t.load_state === "loaded" || t.load_state === "loading")
           .map(t => `${w.id}:${t.id}:${t.title}:${t.load_state}:${t.is_audible}:${t.pinned}:${t.sleep_in_secs ?? ""}`))
         .join("|");
-      return `res|en:${s.memory_saver_enabled}|to:${s.memory_saver_timeout_secs}|def:${state.deferred_tabs}|active:${state.active_tab_id}|tabs:${loadedSig}`;
+      const exclSig = (s.memory_saver_excluded_domains || []).join(",");
+      return `res|en:${s.memory_saver_enabled}|to:${s.memory_saver_timeout_secs}|def:${state.deferred_tabs}|active:${state.active_tab_id}|excl:${exclSig}|st:${state.settings_status || ""}|tabs:${loadedSig}`;
     }
     if (settingsSection === "appearance") {
-      return `app|isTop:${s.layout === "top"}`;
+      return `app|isTop:${s.layout === "top"}|acc:${s.accent_mode || "workspace"}|zoom:${s.default_zoom_percent || 100}|den:${s.ui_density || "default"}`;
     }
     if (settingsSection === "startup") {
-      return `start|se:${s.search_engine_url}|dd:${s.download_dir || ""}|edd:${state.effective_download_dir || ""}`;
+      const urlsSig = (s.startup_urls || []).join(",");
+      return `start|st:${s.startup}|urls:${urlsSig}|ntp:${s.new_tab_position || "at_end"}|se:${s.search_engine_url}|dd:${s.download_dir || ""}|edd:${state.effective_download_dir || ""}|msg:${state.settings_status || ""}`;
+    }
+    if (settingsSection === "privacy") {
+      return `priv|tp:${s.tracking_prevention || "balanced"}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|dc:${(state.downloads || []).length}|cc:${confirmClearData}|msg:${state.settings_status || ""}|cd:${JSON.stringify(clearDataDraft)}`;
     }
     if (settingsSection === "extensions") {
       const exSig = (state.extensions || [])
-        .map(e => `${e.key}:${e.version}:${e.wv2_id || ""}:${e.has_popup}:${e.has_options}:${e.has_icon}:${e.name}`)
+        .map(e => `${e.key}:${e.version}:${e.wv2_id || ""}:${e.has_popup}:${e.has_options}:${e.has_icon}:${e.name}:${(e.permissions || []).length}`)
         .join("|");
-      return `ext|st:${state.ext_status || ""}|${exSig}`;
+      return `ext|q:${extSearchQuery}|st:${state.ext_status || ""}|${exSig}`;
     }
-    return "shortcuts";
+    if (settingsSection === "shortcuts") {
+      return `shortcuts|q:${shortcutSearchQuery}`;
+    }
+    if (settingsSection === "system") {
+      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
+    }
+    return settingsSection;
   }
 
   function syncSettingsLiveInPlace(container) {
@@ -5837,6 +6446,16 @@
       protect_audible_tabs: !!s.protect_audible_tabs,
       sidebar_collapsed: !!s.sidebar_collapsed,
       show_bookmarks_bar: !!s.show_bookmarks_bar,
+      newtab_show_search: s.newtab_show_search !== false,
+      newtab_show_shortcuts: s.newtab_show_shortcuts !== false,
+      newtab_show_recent: s.newtab_show_recent !== false,
+      newtab_show_status: s.newtab_show_status !== false,
+      record_history: s.record_history !== false,
+      enable_native_autofill: s.enable_native_autofill !== false,
+      enable_native_password_save: s.enable_native_password_save !== false,
+      show_link_status_bar: s.show_link_status_bar !== false,
+      enable_devtools: s.enable_devtools !== false,
+      enable_pinch_zoom: s.enable_pinch_zoom !== false,
     };
     (state.extensions || []).forEach(ext => {
       toggleValues[`ext:${ext.key}`] = !!ext.enabled;
@@ -5854,8 +6473,12 @@
       max_loaded_tabs: String(s.max_loaded_tabs),
       layout: String(s.layout),
       workspace_display: String(s.workspace_display || "selector"),
+      ui_density: String(s.ui_density || "default"),
       theme: String(s.theme),
+      default_zoom_percent: String(s.default_zoom_percent || 100),
       startup: String(s.startup),
+      new_tab_position: String(s.new_tab_position || "at_end"),
+      tracking_prevention: String(s.tracking_prevention || "balanced"),
     };
     container.querySelectorAll("[data-seg-group]").forEach(groupEl => {
       const g = groupEl.dataset.segGroup;
@@ -5867,29 +6490,107 @@
     });
   }
 
+  function applyPendingSettingHighlight(container) {
+    if (!pendingHighlightSettingId) return;
+    const targetId = pendingHighlightSettingId;
+    pendingHighlightSettingId = null;
+    requestAnimationFrame(() => {
+      const target = container.querySelector(`[data-setting-id="${targetId}"]`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+      target.classList.remove("setting-flash");
+      void target.offsetWidth;
+      target.classList.add("setting-flash");
+      setTimeout(() => target.classList.remove("setting-flash"), 1300);
+    });
+  }
+
   function renderSettingsPage(animateSection = false) {
     renderSettingsNav();
 
     const container = document.getElementById("settings-container");
     const activeEl = document.activeElement;
-    if (activeEl && container.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) {
+    if (
+      activeEl &&
+      container.contains(activeEl) &&
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA") &&
+      activeEl.id !== "settings-search-input"
+    ) {
       syncSettingsLiveInPlace(container);
       return;
     }
 
     const structSig = settingsStructuralSignature();
-    if (settingsSection === lastSettingsSection && structSig === lastSettingsStructSig && container.childElementCount > 0) {
+    const isSearching = settingsSearchQuery.trim().length > 0;
+    const effectiveSection = isSearching ? "__search__" : settingsSection;
+    if (effectiveSection === lastSettingsSection && structSig === lastSettingsStructSig && container.childElementCount > 0) {
       syncSettingsLiveInPlace(container);
       return;
     }
 
-    const sectionChanged = lastSettingsSection !== null && lastSettingsSection !== settingsSection;
-    lastSettingsSection = settingsSection;
+    const sectionChanged = lastSettingsSection !== null && lastSettingsSection !== effectiveSection;
+    lastSettingsSection = effectiveSection;
     lastSettingsStructSig = structSig;
 
     container.innerHTML = "";
     if (animateSection || sectionChanged) {
       pulseSectionEnter(container);
+    }
+
+    // Global settings search results view
+    if (isSearching) {
+      const q = settingsSearchQuery.trim();
+      const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const secTitleMap = Object.fromEntries(SETTINGS_SECTIONS.map(s => [s.id, s.label]));
+      const matches = SETTINGS_CATALOG.filter(entry => {
+        const hay = `${entry.title} ${entry.hint} ${entry.keywords} ${secTitleMap[entry.section] || ""}`.toLowerCase();
+        return tokens.every(tok => hay.includes(tok));
+      });
+
+      const head = document.createElement("div");
+      head.className = "page-header";
+      head.innerHTML = `
+        <h1 class="page-title">Résultats pour « ${escapeHtml(q)} »</h1>
+        <p class="page-sub num">${matches.length} paramètre${matches.length > 1 ? "s" : ""} trouvé${matches.length > 1 ? "s" : ""} dans l'ensemble des sections.</p>
+      `;
+      container.appendChild(head);
+
+      const group = document.createElement("div");
+      group.className = "pref-group";
+
+      if (matches.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.innerHTML = `
+          ${iconSvg("search")}
+          <div>Aucun paramètre correspondant</div>
+          <div class="empty-state-sub">Essayez un autre mot-clé comme « veille », « zoom », « pistage », « favoris » ou « moteur ».</div>
+        `;
+        group.appendChild(empty);
+      } else {
+        matches.forEach(entry => {
+          const row = document.createElement("div");
+          row.className = "search-hit-row";
+          row.tabIndex = 0;
+          row.innerHTML = `
+            <div class="pref-row-copy">
+              <div class="pref-row-label">${highlightMatch(entry.title, q)}</div>
+              <div class="pref-row-hint">${highlightMatch(entry.hint, q)}</div>
+            </div>
+            <span class="search-hit-section">${escapeHtml(secTitleMap[entry.section] || entry.section)}</span>
+          `;
+          row.addEventListener("click", () => jumpToSetting(entry.section, entry.id));
+          row.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              jumpToSetting(entry.section, entry.id);
+            }
+          });
+          group.appendChild(row);
+        });
+      }
+      container.appendChild(group);
+      return;
     }
 
     const pushMemSettings = (patch) => {
@@ -5903,16 +6604,50 @@
       });
     };
 
+    const pushNewTabPrefs = (patch) => {
+      const s = state.settings;
+      send({
+        cmd: "set_new_tab_prefs",
+        show_search: patch.show_search ?? (s.newtab_show_search !== false),
+        show_shortcuts: patch.show_shortcuts ?? (s.newtab_show_shortcuts !== false),
+        show_recent: patch.show_recent ?? (s.newtab_show_recent !== false),
+        show_status: patch.show_status ?? (s.newtab_show_status !== false),
+      });
+    };
+
+    const pushPrivacySettings = (patch) => {
+      const s = state.settings;
+      send({
+        cmd: "set_privacy_settings",
+        tracking_prevention: patch.tracking_prevention ?? (s.tracking_prevention || "balanced"),
+        record_history: patch.record_history ?? (s.record_history !== false),
+        enable_native_autofill: patch.enable_native_autofill ?? (s.enable_native_autofill !== false),
+        enable_native_password_save: patch.enable_native_password_save ?? (s.enable_native_password_save !== false),
+        show_link_status_bar: patch.show_link_status_bar ?? (s.show_link_status_bar !== false),
+        enable_devtools: patch.enable_devtools ?? (s.enable_devtools !== false),
+        enable_pinch_zoom: patch.enable_pinch_zoom ?? (s.enable_pinch_zoom !== false),
+      });
+    };
+
+    const appendSettingsStatus = () => {
+      if (!state.settings_status) return;
+      const b = document.createElement("div");
+      b.className = "status-banner";
+      b.innerHTML = `${iconSvg("info", "icon-sm")}<div>${escapeHtml(state.settings_status)}</div>`;
+      container.appendChild(b);
+    };
+
+    /* -------- SECTION 1: RESSOURCES & MÉMOIRE -------- */
     if (settingsSection === "resources") {
       const head = document.createElement("div");
       head.className = "page-header";
       head.innerHTML = `
         <h1 class="page-title">Ressources &amp; Mémoire</h1>
-        <p class="page-sub">Mise en veille automatique des onglets inactifs et chargement strictement à la demande.</p>
+        <p class="page-sub">Mise en veille automatique des onglets inactifs, exclusions par domaine et chargement à la demande.</p>
       `;
       container.appendChild(head);
+      appendSettingsStatus();
 
-      // Single unified hairline telemetry strip
       const strip = document.createElement("div");
       strip.className = "telemetry-strip";
       strip.innerHTML = `
@@ -5935,13 +6670,13 @@
       `;
       container.appendChild(strip);
 
-      // Memory saver preferences group
       const group = document.createElement("div");
       group.className = "pref-group";
 
       // Row 1: Master switch
       const rEnable = document.createElement("div");
       rEnable.className = "pref-row";
+      rEnable.dataset.settingId = "memory_saver_enabled";
       rEnable.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Économiseur de mémoire automatique</div>
@@ -5956,6 +6691,7 @@
         const curMins = Math.max(1, Math.round(state.settings.memory_saver_timeout_secs / 60));
         const rTimeout = document.createElement("div");
         rTimeout.className = "pref-row stack";
+        rTimeout.dataset.settingId = "memory_timeout";
         rTimeout.innerHTML = `
           <div class="pref-row-copy">
             <div class="pref-row-label">Délai d'inactivité avant mise en veille</div>
@@ -6010,6 +6746,7 @@
         // Row 3: LRU cap
         const rCap = document.createElement("div");
         rCap.className = "pref-row stack";
+        rCap.dataset.settingId = "memory_lru";
         rCap.innerHTML = `
           <div class="pref-row-copy">
             <div class="pref-row-label">Plafond d'onglets actifs en mémoire (LRU)</div>
@@ -6039,6 +6776,7 @@
         // Row 4: Protect pinned
         const rPin = document.createElement("div");
         rPin.className = "pref-row";
+        rPin.dataset.settingId = "protect_pinned";
         rPin.innerHTML = `
           <div class="pref-row-copy">
             <div class="pref-row-label">Protéger les onglets épinglés</div>
@@ -6051,6 +6789,7 @@
         // Row 5: Protect audible
         const rAud = document.createElement("div");
         rAud.className = "pref-row";
+        rAud.dataset.settingId = "protect_audible";
         rAud.innerHTML = `
           <div class="pref-row-copy">
             <div class="pref-row-label">Protéger les onglets audio</div>
@@ -6059,15 +6798,69 @@
         `;
         rAud.appendChild(createToggleSwitch(state.settings.protect_audible_tabs, (val) => pushMemSettings({ protect_audible: val }), "protect_audible_tabs"));
         group.appendChild(rAud);
+
+        // Row 6: Excluded domains (never sleep)
+        const excluded = state.settings.memory_saver_excluded_domains || [];
+        const rExcl = document.createElement("div");
+        rExcl.className = "pref-row stack";
+        rExcl.dataset.settingId = "excluded_domains";
+        rExcl.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">Sites exclus de la mise en veille</div>
+            <div class="pref-row-hint">Ces domaines (et leurs sous-domaines) ne sont jamais déchargés automatiquement.</div>
+          </div>
+        `;
+        const exclForm = document.createElement("div");
+        exclForm.className = "inline-form";
+        const exclInput = document.createElement("input");
+        exclInput.className = "text-input";
+        exclInput.placeholder = "Ex. mail.google.com, slack.com, notion.so";
+        exclInput.value = settingsDrafts.excludedDomain || "";
+        exclInput.addEventListener("input", () => { settingsDrafts.excludedDomain = exclInput.value; });
+        const addExcl = () => {
+          const val = (exclInput.value || "").trim();
+          if (!val) return;
+          settingsDrafts.excludedDomain = "";
+          send({ cmd: "add_memory_excluded_domain", domain: val });
+        };
+        const exclBtn = document.createElement("button");
+        exclBtn.className = "btn-secondary";
+        exclBtn.textContent = "Ajouter";
+        exclBtn.addEventListener("click", addExcl);
+        exclInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addExcl(); });
+        exclForm.append(exclInput, exclBtn);
+        rExcl.appendChild(exclForm);
+
+        if (excluded.length > 0) {
+          const chipList = document.createElement("div");
+          chipList.className = "domain-chip-list";
+          excluded.forEach(dom => {
+            const chip = document.createElement("span");
+            chip.className = "domain-chip";
+            const txt = document.createElement("span");
+            txt.textContent = dom;
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "domain-chip-rm";
+            rm.title = `Retirer ${dom}`;
+            rm.innerHTML = iconSvg("x", "icon-xs");
+            rm.addEventListener("click", () => send({ cmd: "remove_memory_excluded_domain", domain: dom }));
+            chip.append(txt, rm);
+            chipList.appendChild(chip);
+          });
+          rExcl.appendChild(chipList);
+        }
+        group.appendChild(rExcl);
       }
 
       // Manual sleep action row
       const rNow = document.createElement("div");
       rNow.className = "pref-row";
+      rNow.dataset.settingId = "sleep_now";
       rNow.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Libérer la mémoire maintenant</div>
-          <div class="pref-row-hint">Met immédiatement en veille tous les onglets externes d'arrière-plan.</div>
+          <div class="pref-row-hint">Met immédiatement en veille tous les onglets externes d'arrière-plan non protégés.</div>
         </div>
       `;
       const sleepAllBtn = document.createElement("button");
@@ -6110,9 +6903,13 @@
         `;
         monGroup.appendChild(empty);
       } else {
+        const excludedDomains = state.settings.memory_saver_excluded_domains || [];
         loadedList.forEach(({ ws: w, tab }) => {
           const row = document.createElement("div");
           row.className = "item-row";
+
+          const isDomProtected = isUrlDomainExcluded(tab.url, excludedDomains);
+          const tabHost = extractHostFromUrl(tab.url);
 
           const info = document.createElement("div");
           info.className = "item-main";
@@ -6127,14 +6924,24 @@
               ? "Audio (protégé)"
               : tab.pinned && state.settings.protect_pinned_tabs
                 ? "Épinglé (protégé)"
-                : tab.sleep_in_secs != null
-                  ? (tab.sleep_in_secs < 60 ? `Veille dans ${tab.sleep_in_secs} s` : `Veille dans ${Math.ceil(tab.sleep_in_secs / 60)} min`)
-                  : "En mémoire";
+                : isDomProtected
+                  ? "Domaine protégé"
+                  : tab.sleep_in_secs != null
+                    ? (tab.sleep_in_secs < 60 ? `Veille dans ${tab.sleep_in_secs} s` : `Veille dans ${Math.ceil(tab.sleep_in_secs / 60)} min`)
+                    : "En mémoire";
           meta.textContent = `${w.name} · ${statusTxt} · ${cleanDisplayUrl(tab.url)}`;
           info.append(title, meta);
 
           const acts = document.createElement("div");
           acts.className = "item-actions";
+          if (tabHost && !isDomProtected && state.settings.memory_saver_enabled) {
+            const protBtn = document.createElement("button");
+            protBtn.className = "btn-ghost btn-sm";
+            protBtn.title = `Toujours garder ${tabHost} en mémoire`;
+            protBtn.textContent = "Protéger";
+            protBtn.addEventListener("click", () => send({ cmd: "add_memory_excluded_domain", domain: tabHost }));
+            acts.appendChild(protBtn);
+          }
           const goBtn = document.createElement("button");
           goBtn.className = "btn-secondary btn-sm";
           goBtn.textContent = "Afficher";
@@ -6161,23 +6968,29 @@
         });
       }
       container.appendChild(monGroup);
+      applyPendingSettingHighlight(container);
       return;
     }
 
+    /* -------- SECTION 2: APPARENCE & NOUVEL ONGLET -------- */
     if (settingsSection === "appearance") {
+      const s = state.settings;
       container.innerHTML = `
         <div class="page-header">
-          <h1 class="page-title">Apparence</h1>
-          <p class="page-sub">Disposition des onglets, thème et barres visibles.</p>
+          <h1 class="page-title">Apparence &amp; Nouvel onglet</h1>
+          <p class="page-sub">Disposition des onglets, thème, densité, couleur d'accentuation, zoom web et contenu du Nouvel onglet.</p>
         </div>
       `;
 
+      // Group 1: Interface & Theme
       const group = document.createElement("div");
       group.className = "pref-group";
+      group.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Interface &amp; Disposition</h2></div>`;
 
       // Layout
       const rLayout = document.createElement("div");
       rLayout.className = "pref-row";
+      rLayout.dataset.settingId = "layout";
       rLayout.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Position des onglets</div>
@@ -6193,7 +7006,7 @@
         { id: "top", label: "Haut" },
       ].forEach(opt => {
         const b = document.createElement("button");
-        b.className = "seg-btn" + (state.settings.layout === opt.id ? " active" : "");
+        b.className = "seg-btn" + (s.layout === opt.id ? " active" : "");
         b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_layout", layout: opt.id }));
@@ -6202,19 +7015,20 @@
       rLayout.appendChild(layoutSeg);
       group.appendChild(rLayout);
 
-      // Workspace display mode (Selector vs Opera GX icon rail)
+      // Workspace display mode
       const rWsDisplay = document.createElement("div");
       rWsDisplay.className = "pref-row";
+      rWsDisplay.dataset.settingId = "workspace_display";
       rWsDisplay.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Affichage des espaces</div>
-          <div class="pref-row-hint">Sélecteur compact ou barre latérale d'icônes façon Opera GX (disponible aussi avec les onglets en haut).</div>
+          <div class="pref-row-hint">Sélecteur compact ou barre latérale d'icônes façon Opera GX (compatible avec les onglets en haut).</div>
         </div>
       `;
       const wsDisplaySeg = document.createElement("div");
       wsDisplaySeg.className = "segmented";
       wsDisplaySeg.dataset.segGroup = "workspace_display";
-      const curWsDisplay = state.settings.workspace_display || "selector";
+      const curWsDisplay = s.workspace_display || "selector";
       [
         { id: "selector", label: "Sélecteur" },
         { id: "sidebar", label: "Barre d'icônes" },
@@ -6229,22 +7043,53 @@
       rWsDisplay.appendChild(wsDisplaySeg);
       group.appendChild(rWsDisplay);
 
-      if (state.settings.layout !== "top") {
+      if (s.layout !== "top") {
         const rCollapse = document.createElement("div");
         rCollapse.className = "pref-row";
+        rCollapse.dataset.settingId = "sidebar_collapsed";
         rCollapse.innerHTML = `
           <div class="pref-row-copy">
             <div class="pref-row-label">Barre latérale compacte</div>
             <div class="pref-row-hint">Réduit la barre à une colonne d'icônes (<code>Ctrl+B</code>).</div>
           </div>
         `;
-        rCollapse.appendChild(createToggleSwitch(state.settings.sidebar_collapsed, () => send({ cmd: "toggle_sidebar_collapsed" }), "sidebar_collapsed"));
+        rCollapse.appendChild(createToggleSwitch(s.sidebar_collapsed, () => send({ cmd: "toggle_sidebar_collapsed" }), "sidebar_collapsed"));
         group.appendChild(rCollapse);
       }
+
+      // Density
+      const rDensity = document.createElement("div");
+      rDensity.className = "pref-row";
+      rDensity.dataset.settingId = "ui_density";
+      rDensity.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Densité de l'interface</div>
+          <div class="pref-row-hint">Ajuste la hauteur des onglets et l'espacement des listes internes.</div>
+        </div>
+      `;
+      const denSeg = document.createElement("div");
+      denSeg.className = "segmented";
+      denSeg.dataset.segGroup = "ui_density";
+      const curDen = s.ui_density || "default";
+      [
+        { id: "compact", label: "Compact" },
+        { id: "default", label: "Standard" },
+        { id: "comfortable", label: "Confortable" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (curDen === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
+        b.textContent = opt.label;
+        b.addEventListener("click", () => send({ cmd: "set_ui_density", density: opt.id }));
+        denSeg.appendChild(b);
+      });
+      rDensity.appendChild(denSeg);
+      group.appendChild(rDensity);
 
       // Theme
       const rTheme = document.createElement("div");
       rTheme.className = "pref-row";
+      rTheme.dataset.settingId = "theme";
       rTheme.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Thème de l'interface</div>
@@ -6260,7 +7105,7 @@
         { id: "dark", label: "Sombre" },
       ].forEach(opt => {
         const b = document.createElement("button");
-        b.className = "seg-btn" + (state.settings.theme === opt.id ? " active" : "");
+        b.className = "seg-btn" + (s.theme === opt.id ? " active" : "");
         b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_theme", theme: opt.id }));
@@ -6269,57 +7114,257 @@
       rTheme.appendChild(themeSeg);
       group.appendChild(rTheme);
 
+      // Accent color
+      const curAccent = s.accent_mode || "workspace";
+      const rAccent = document.createElement("div");
+      rAccent.className = "pref-row stack";
+      rAccent.dataset.settingId = "accent_mode";
+      rAccent.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Couleur d'accentuation</div>
+          <div class="pref-row-hint">Par défaut, l'accent suit la couleur de votre espace actif.</div>
+        </div>
+      `;
+      const accentRow = document.createElement("div");
+      accentRow.className = "accent-picker-wrap";
+
+      const wsChip = document.createElement("button");
+      wsChip.type = "button";
+      wsChip.className = "chip-btn" + (curAccent === "workspace" ? " active" : "");
+      wsChip.textContent = "Suivre l'espace actif";
+      wsChip.addEventListener("click", () => send({ cmd: "set_accent_mode", mode: "workspace" }));
+      accentRow.appendChild(wsChip);
+
+      ["blue", "indigo", "purple", "rose", "orange", "amber", "emerald", "teal", "cyan", "slate"].forEach(cid => {
+        const cObj = COLORS.find(c => c.id === cid);
+        if (!cObj) return;
+        const sw = document.createElement("button");
+        sw.type = "button";
+        sw.className = "accent-swatch" + (curAccent === cid ? " active" : "");
+        sw.style.setProperty("--swatch", cObj.css);
+        sw.title = cObj.label;
+        sw.setAttribute("aria-label", `Accent ${cObj.label}`);
+        sw.addEventListener("click", () => send({ cmd: "set_accent_mode", mode: cid }));
+        accentRow.appendChild(sw);
+      });
+
+      const customHex = document.createElement("input");
+      customHex.type = "color";
+      customHex.className = "accent-color-custom";
+      customHex.title = "Couleur personnalisée";
+      customHex.value = curAccent.startsWith("#") ? curAccent : "#2563eb";
+      customHex.addEventListener("change", () => send({ cmd: "set_accent_mode", mode: customHex.value }));
+      accentRow.appendChild(customHex);
+
+      rAccent.appendChild(accentRow);
+      group.appendChild(rAccent);
+
       // Bookmarks bar
       const rBmBar = document.createElement("div");
       rBmBar.className = "pref-row";
+      rBmBar.dataset.settingId = "show_bookmarks_bar";
       rBmBar.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Barre de favoris</div>
           <div class="pref-row-hint">Afficher sous la barre d'adresse (<code>Ctrl+Shift+B</code>).</div>
         </div>
       `;
-      rBmBar.appendChild(createToggleSwitch(!!state.settings.show_bookmarks_bar, (val) => send({ cmd: "set_show_bookmarks_bar", show: val }), "show_bookmarks_bar"));
+      rBmBar.appendChild(createToggleSwitch(!!s.show_bookmarks_bar, (val) => send({ cmd: "set_show_bookmarks_bar", show: val }), "show_bookmarks_bar"));
       group.appendChild(rBmBar);
-
       container.appendChild(group);
+
+      // Group 2: Web Zoom
+      const zoomGroup = document.createElement("div");
+      zoomGroup.className = "pref-group";
+      const curZoom = s.default_zoom_percent || 100;
+      const rZoom = document.createElement("div");
+      rZoom.className = "pref-row stack";
+      rZoom.dataset.settingId = "default_zoom";
+      rZoom.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Zoom par défaut des pages web</div>
+          <div class="pref-row-hint num">Actuellement réglé sur ${curZoom} %. Appliqué immédiatement aux onglets ouverts et suivants.</div>
+        </div>
+      `;
+      const zoomSeg = document.createElement("div");
+      zoomSeg.className = "segmented full";
+      zoomSeg.dataset.segGroup = "default_zoom_percent";
+      [75, 90, 100, 110, 125, 150].forEach(pct => {
+        const b = document.createElement("button");
+        b.className = "seg-btn num" + (curZoom === pct ? " active" : "");
+        b.dataset.segVal = String(pct);
+        b.textContent = `${pct} %`;
+        b.addEventListener("click", () => send({ cmd: "set_default_zoom", percent: pct }));
+        zoomSeg.appendChild(b);
+      });
+      rZoom.appendChild(zoomSeg);
+      zoomGroup.appendChild(rZoom);
+      container.appendChild(zoomGroup);
+
+      // Group 3: New Tab Page customization
+      const ntGroup = document.createElement("div");
+      ntGroup.className = "pref-group";
+      ntGroup.dataset.settingId = "newtab_prefs";
+      ntGroup.innerHTML = `
+        <div class="pref-group-head">
+          <div>
+            <h2 class="pref-group-title">Page Nouvel onglet</h2>
+            <p class="pref-group-desc">Choisissez les blocs visibles sur <code>chromanion://newtab</code>.</p>
+          </div>
+        </div>
+      `;
+      [
+        { key: "newtab_show_search", prop: "show_search", val: s.newtab_show_search !== false, label: "Barre de recherche centrale", hint: "Champ de recherche et d'adresse centré." },
+        { key: "newtab_show_shortcuts", prop: "show_shortcuts", val: s.newtab_show_shortcuts !== false, label: "Favoris et accès rapides", hint: "Grille de raccourcis vers vos sites favoris." },
+        { key: "newtab_show_recent", prop: "show_recent", val: s.newtab_show_recent !== false, label: "Récemment visités", hint: "Accès direct à vos dernières pages consultées." },
+        { key: "newtab_show_status", prop: "show_status", val: s.newtab_show_status !== false, label: "Ligne d'état mémoire", hint: "Résumé discret des onglets actifs, en veille et RAM." },
+      ].forEach(item => {
+        const r = document.createElement("div");
+        r.className = "pref-row";
+        r.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">${item.label}</div>
+            <div class="pref-row-hint">${item.hint}</div>
+          </div>
+        `;
+        r.appendChild(createToggleSwitch(item.val, (v) => pushNewTabPrefs({ [item.prop]: v }), item.key));
+        ntGroup.appendChild(r);
+      });
+      container.appendChild(ntGroup);
+      applyPendingSettingHighlight(container);
       return;
     }
 
+    /* -------- SECTION 3: NAVIGATION & DÉMARRAGE -------- */
     if (settingsSection === "startup") {
+      const s = state.settings;
       container.innerHTML = `
         <div class="page-header">
-          <h1 class="page-title">Démarrage &amp; Recherche</h1>
-          <p class="page-sub">Restauration de session, moteur de recherche et dossier de téléchargement.</p>
+          <h1 class="page-title">Navigation &amp; Démarrage</h1>
+          <p class="page-sub">Restauration de session, comportement des onglets, moteur de recherche et téléchargements.</p>
         </div>
       `;
+      appendSettingsStatus();
 
       const stGroup = document.createElement("div");
       stGroup.className = "pref-group";
 
+      // Startup behavior
       const rStart = document.createElement("div");
-      rStart.className = "pref-row";
+      rStart.className = "pref-row stack";
+      rStart.dataset.settingId = "startup";
       rStart.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Au démarrage</div>
-          <div class="pref-row-hint">Les onglets restaurés restent en veille (0 requête, 0 RAM) jusqu'à leur affichage.</div>
+          <div class="pref-row-hint">Les onglets restaurés ou ouverts au démarrage restent en veille (0 requête, 0 RAM) jusqu'à leur affichage.</div>
         </div>
       `;
       const stSeg = document.createElement("div");
-      stSeg.className = "segmented";
+      stSeg.className = "segmented full";
       stSeg.dataset.segGroup = "startup";
       [
         { id: "restore_session", label: "Reprendre la session" },
         { id: "new_tab", label: "Nouvel onglet" },
+        { id: "specific_pages", label: "Pages spécifiques" },
       ].forEach(opt => {
         const b = document.createElement("button");
-        b.className = "seg-btn" + (state.settings.startup === opt.id ? " active" : "");
+        b.className = "seg-btn" + (s.startup === opt.id ? " active" : "");
         b.dataset.segVal = opt.id;
         b.textContent = opt.label;
         b.addEventListener("click", () => send({ cmd: "set_startup", startup: opt.id }));
         stSeg.appendChild(b);
       });
       rStart.appendChild(stSeg);
+
+      if (s.startup === "specific_pages") {
+        const urls = s.startup_urls || [];
+        if (urls.length > 0) {
+          const list = document.createElement("div");
+          list.className = "startup-url-list";
+          urls.forEach((u, idx) => {
+            const row = document.createElement("div");
+            row.className = "startup-url-row";
+            const txt = document.createElement("span");
+            txt.className = "startup-url-text";
+            txt.textContent = u;
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "icon-btn";
+            rm.title = "Retirer cette page";
+            rm.innerHTML = iconSvg("x", "icon-xs");
+            rm.addEventListener("click", () => {
+              const next = urls.filter((_, i) => i !== idx);
+              send({ cmd: "set_startup_urls", urls: next });
+            });
+            row.append(txt, rm);
+            list.appendChild(row);
+          });
+          rStart.appendChild(list);
+        }
+
+        const addRow = document.createElement("div");
+        addRow.className = "inline-form";
+        const uInput = document.createElement("input");
+        uInput.className = "text-input";
+        uInput.placeholder = "https://exemple.com";
+        uInput.value = settingsDrafts.startupUrlInput || "";
+        uInput.addEventListener("input", () => { settingsDrafts.startupUrlInput = uInput.value; });
+        const addStartupUrl = () => {
+          const raw = (uInput.value || "").trim();
+          if (!raw) return;
+          settingsDrafts.startupUrlInput = "";
+          send({ cmd: "set_startup_urls", urls: [...urls, raw] });
+        };
+        const uAddBtn = document.createElement("button");
+        uAddBtn.className = "btn-secondary";
+        uAddBtn.textContent = "Ajouter";
+        uAddBtn.addEventListener("click", addStartupUrl);
+        uInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addStartupUrl(); });
+
+        const useCurrentBtn = document.createElement("button");
+        useCurrentBtn.className = "btn-ghost";
+        useCurrentBtn.textContent = "Utiliser les onglets ouverts";
+        useCurrentBtn.addEventListener("click", () => {
+          const ws = activeWorkspace();
+          const currentUrls = (ws ? ws.tabs : [])
+            .filter(t => isRecordableUrl(t.url))
+            .map(t => t.url);
+          if (currentUrls.length > 0) {
+            send({ cmd: "set_startup_urls", urls: currentUrls });
+          }
+        });
+        addRow.append(uInput, uAddBtn, useCurrentBtn);
+        rStart.appendChild(addRow);
+      }
       stGroup.appendChild(rStart);
+
+      // New tab position
+      const rTabPos = document.createElement("div");
+      rTabPos.className = "pref-row";
+      rTabPos.dataset.settingId = "new_tab_position";
+      rTabPos.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Position des nouveaux onglets</div>
+          <div class="pref-row-hint">Emplacement lors d'un clic sur « + » ou <code>Ctrl+T</code>.</div>
+        </div>
+      `;
+      const posSeg = document.createElement("div");
+      posSeg.className = "segmented";
+      posSeg.dataset.segGroup = "new_tab_position";
+      const curPos = s.new_tab_position || "at_end";
+      [
+        { id: "at_end", label: "À la fin" },
+        { id: "next_to_active", label: "À côté de l'actif" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (curPos === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
+        b.textContent = opt.label;
+        b.addEventListener("click", () => send({ cmd: "set_new_tab_position", position: opt.id }));
+        posSeg.appendChild(b);
+      });
+      rTabPos.appendChild(posSeg);
+      stGroup.appendChild(rTabPos);
       container.appendChild(stGroup);
 
       const note = document.createElement("div");
@@ -6333,6 +7378,7 @@
 
       const rSearch = document.createElement("div");
       rSearch.className = "pref-row stack";
+      rSearch.dataset.settingId = "search_engine";
       rSearch.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Moteur de recherche</div>
@@ -6341,14 +7387,9 @@
       `;
       const presets = document.createElement("div");
       presets.className = "chip-row";
-      [
-        { label: "Google", tpl: "https://www.google.com/search?q={}" },
-        { label: "DuckDuckGo", tpl: "https://duckduckgo.com/?q={}" },
-        { label: "Qwant", tpl: "https://www.qwant.com/?q={}" },
-        { label: "Startpage", tpl: "https://www.startpage.com/do/dsearch?query={}" },
-      ].forEach(p => {
+      SEARCH_ENGINE_PRESETS.forEach(p => {
         const chip = document.createElement("button");
-        chip.className = "chip-btn" + (state.settings.search_engine_url === p.tpl ? " active" : "");
+        chip.className = "chip-btn" + (s.search_engine_url === p.tpl ? " active" : "");
         chip.textContent = p.label;
         chip.addEventListener("click", () => {
           settingsDrafts.searchTemplate = p.tpl;
@@ -6360,18 +7401,21 @@
       sForm.className = "inline-form";
       const sInput = document.createElement("input");
       sInput.className = "text-input";
-      sInput.value = settingsDrafts.searchTemplate || state.settings.search_engine_url;
+      sInput.value = settingsDrafts.searchTemplate || s.search_engine_url;
       sInput.addEventListener("input", () => { settingsDrafts.searchTemplate = sInput.value; });
       const sSave = document.createElement("button");
       sSave.className = "btn-secondary";
       sSave.textContent = "Enregistrer";
-      sSave.addEventListener("click", () => send({ cmd: "set_search_engine", template: sInput.value }));
+      const saveSearch = () => send({ cmd: "set_search_engine", template: sInput.value });
+      sSave.addEventListener("click", saveSearch);
+      sInput.addEventListener("keydown", (e) => { if (e.key === "Enter") saveSearch(); });
       sForm.append(sInput, sSave);
       rSearch.append(presets, sForm);
       ioGroup.appendChild(rSearch);
 
       const rDl = document.createElement("div");
       rDl.className = "pref-row stack";
+      rDl.dataset.settingId = "download_dir";
       rDl.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Dossier de téléchargement</div>
@@ -6383,7 +7427,7 @@
       const dlInput = document.createElement("input");
       dlInput.className = "text-input";
       dlInput.placeholder = state.effective_download_dir || "Dossier par défaut";
-      dlInput.value = settingsDrafts.downloadDir ?? (state.settings.download_dir || state.effective_download_dir || "");
+      dlInput.value = settingsDrafts.downloadDir ?? (s.download_dir || state.effective_download_dir || "");
       dlInput.addEventListener("input", () => { settingsDrafts.downloadDir = dlInput.value; });
       const dlSave = document.createElement("button");
       dlSave.className = "btn-secondary";
@@ -6399,7 +7443,7 @@
       dlForm.append(dlInput, dlSave, dlOpen);
       rDl.appendChild(dlForm);
 
-      if (state.settings.download_dir) {
+      if (s.download_dir) {
         const dlReset = document.createElement("button");
         dlReset.className = "btn-ghost btn-sm";
         dlReset.style.alignSelf = "flex-start";
@@ -6412,9 +7456,214 @@
       }
       ioGroup.appendChild(rDl);
       container.appendChild(ioGroup);
+      applyPendingSettingHighlight(container);
       return;
     }
 
+    /* -------- SECTION 4: CONFIDENTIALITÉ & MOTEUR -------- */
+    if (settingsSection === "privacy") {
+      const s = state.settings;
+      container.innerHTML = `
+        <div class="page-header">
+          <h1 class="page-title">Confidentialité &amp; Moteur</h1>
+          <p class="page-sub">Protection anti-pistage native WebView2, formulaires, options du moteur et nettoyage des données.</p>
+        </div>
+      `;
+      appendSettingsStatus();
+
+      // Group 1: Tracking & History
+      const trGroup = document.createElement("div");
+      trGroup.className = "pref-group";
+      trGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Protection &amp; Historique</h2></div>`;
+
+      const curTp = s.tracking_prevention || "balanced";
+      const tpHints = {
+        none: "Aucun blocage automatique des traqueurs tiers.",
+        basic: "Bloque les traqueurs malveillants connus (cryptomineurs, empreintes).",
+        balanced: "Recommandé : bloque les traqueurs des sites non visités tout en préservant la compatibilité.",
+        strict: "Bloque la majorité des traqueurs tiers ; certains sites peuvent demander une exception.",
+      };
+      const rTp = document.createElement("div");
+      rTp.className = "pref-row stack";
+      rTp.dataset.settingId = "tracking_prevention";
+      rTp.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Protection contre le pistage (WebView2)</div>
+          <div class="pref-row-hint">${tpHints[curTp] || tpHints.balanced}</div>
+        </div>
+      `;
+      const tpSeg = document.createElement("div");
+      tpSeg.className = "segmented full";
+      tpSeg.dataset.segGroup = "tracking_prevention";
+      [
+        { id: "none", label: "Désactivée" },
+        { id: "basic", label: "Basique" },
+        { id: "balanced", label: "Équilibrée" },
+        { id: "strict", label: "Stricte" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (curTp === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
+        b.textContent = opt.label;
+        b.addEventListener("click", () => pushPrivacySettings({ tracking_prevention: opt.id }));
+        tpSeg.appendChild(b);
+      });
+      rTp.appendChild(tpSeg);
+      trGroup.appendChild(rTp);
+
+      const rHist = document.createElement("div");
+      rHist.className = "pref-row";
+      rHist.dataset.settingId = "record_history";
+      rHist.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Enregistrer l'historique de navigation</div>
+          <div class="pref-row-hint">Mémorise les sites visités localement (toujours désactivé en fenêtre privée).</div>
+        </div>
+      `;
+      rHist.appendChild(createToggleSwitch(s.record_history !== false, (val) => pushPrivacySettings({ record_history: val }), "record_history"));
+      trGroup.appendChild(rHist);
+      container.appendChild(trGroup);
+
+      // Group 2: Native WebView2 Engine controls
+      const engGroup = document.createElement("div");
+      engGroup.className = "pref-group";
+      engGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Moteur WebView2 &amp; Formulaires</h2></div>`;
+
+      [
+        { id: "native_autofill", key: "enable_native_autofill", val: s.enable_native_autofill !== false, label: "Saisie automatique des formulaires", hint: "Propose automatiquement les adresses et champs saisis précédemment." },
+        { id: "native_password_save", key: "enable_native_password_save", val: s.enable_native_password_save !== false, label: "Enregistrement natif des mots de passe", hint: "Désactivez cette option si vous utilisez Bitwarden ou un autre gestionnaire externe." },
+        { id: "link_status_bar", key: "show_link_status_bar", val: s.show_link_status_bar !== false, label: "Barre d'état des liens au survol", hint: "Affiche l'adresse de destination en bas à gauche lors du survol d'un lien." },
+        { id: "devtools", key: "enable_devtools", val: s.enable_devtools !== false, label: "Outils de développement (DevTools)", hint: "Autorise F12 et l'inspecteur WebView2 dans les pages web." },
+        { id: "pinch_zoom", key: "enable_pinch_zoom", val: s.enable_pinch_zoom !== false, label: "Zoom par pincement (pavé tactile)", hint: "Permet le zoom fluide à deux doigts sur les pages web." },
+      ].forEach(item => {
+        const r = document.createElement("div");
+        r.className = "pref-row";
+        r.dataset.settingId = item.id;
+        r.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">${item.label}</div>
+            <div class="pref-row-hint">${item.hint}</div>
+          </div>
+        `;
+        r.appendChild(createToggleSwitch(item.val, (v) => pushPrivacySettings({ [item.key]: v }), item.key));
+        engGroup.appendChild(r);
+      });
+      container.appendChild(engGroup);
+
+      // Group 3: Clear browsing data
+      const clrGroup = document.createElement("div");
+      clrGroup.className = "pref-group";
+      clrGroup.dataset.settingId = "clear_browsing_data";
+      clrGroup.innerHTML = `
+        <div class="pref-group-head">
+          <div>
+            <h2 class="pref-group-title">Effacer les données de navigation</h2>
+            <p class="pref-group-desc">Supprime sélectivement vos traces locales Chromanion et les données WebView2.</p>
+          </div>
+        </div>
+      `;
+
+      const rRange = document.createElement("div");
+      rRange.className = "pref-row stack";
+      rRange.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Période à effacer</div>
+        </div>
+      `;
+      const rangeSeg = document.createElement("div");
+      rangeSeg.className = "segmented full";
+      [
+        { id: "last_hour", label: "Dernière heure" },
+        { id: "last_24_hours", label: "24 heures" },
+        { id: "last_7_days", label: "7 jours" },
+        { id: "all", label: "Tout" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (clearDataDraft.range === opt.id ? " active" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => {
+          clearDataDraft.range = opt.id;
+          confirmClearData = false;
+          renderSettingsPage(false);
+        });
+        rangeSeg.appendChild(b);
+      });
+      rRange.appendChild(rangeSeg);
+
+      const finishedDownloads = (state.downloads || []).filter(d => d.status !== "in_progress").length;
+      const grid = document.createElement("div");
+      grid.className = "clear-data-grid";
+      [
+        { key: "clear_history", title: "Historique de navigation", sub: `${state.history_count || 0} entrée(s) locales` },
+        { key: "clear_cache", title: "Cache disque et ressources", sub: "Images, scripts et fichiers mis en cache" },
+        { key: "clear_cookies", title: "Cookies et sessions", sub: "Déconnecte les sites web ouverts" },
+        { key: "clear_site_storage", title: "Stockage local des sites", sub: "localStorage, IndexedDB et données hors-ligne" },
+        { key: "clear_downloads", title: "Historique des téléchargements", sub: `${finishedDownloads} terminé(s) (fichiers conservés)` },
+        { key: "clear_favicons", title: "Cache des favicons", sub: `${state.favicon_cache_count || 0} site(s) en cache local` },
+        { key: "clear_autofill", title: "Saisie auto & mots de passe WebView2", sub: "Données enregistrées par le moteur" },
+      ].forEach(opt => {
+        const lbl = document.createElement("label");
+        lbl.className = "clear-check-item" + (clearDataDraft[opt.key] ? " checked" : "");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = !!clearDataDraft[opt.key];
+        cb.addEventListener("change", () => {
+          clearDataDraft[opt.key] = cb.checked;
+          confirmClearData = false;
+          renderSettingsPage(false);
+        });
+        const copy = document.createElement("div");
+        copy.className = "clear-check-copy";
+        copy.innerHTML = `<div class="clear-check-title">${opt.title}</div><div class="clear-check-sub num">${opt.sub}</div>`;
+        lbl.append(cb, copy);
+        grid.appendChild(lbl);
+      });
+      rRange.appendChild(grid);
+
+      const anySelected = clearDataDraft.clear_history || clearDataDraft.clear_downloads || clearDataDraft.clear_favicons || clearDataDraft.clear_cookies || clearDataDraft.clear_cache || clearDataDraft.clear_site_storage || clearDataDraft.clear_autofill;
+      if (confirmClearData) {
+        const bar = document.createElement("div");
+        bar.className = "inline-confirm-bar";
+        bar.innerHTML = `<span>Confirmer la suppression définitive des catégories cochées ?</span>`;
+        const acts = document.createElement("div");
+        acts.className = "inline-confirm-actions";
+        const cancelBtn = document.createElement("button");
+        cancelBtn.className = "btn-secondary btn-sm";
+        cancelBtn.textContent = "Annuler";
+        cancelBtn.addEventListener("click", () => { confirmClearData = false; renderSettingsPage(false); });
+        const goBtn = document.createElement("button");
+        goBtn.className = "btn-danger btn-sm";
+        goBtn.textContent = "Effacer maintenant";
+        goBtn.addEventListener("click", () => {
+          confirmClearData = false;
+          send({ cmd: "clear_browsing_data", ...clearDataDraft });
+          renderSettingsPage(false);
+        });
+        acts.append(cancelBtn, goBtn);
+        bar.appendChild(acts);
+        rRange.appendChild(bar);
+      } else {
+        const actionRow = document.createElement("div");
+        actionRow.className = "inline-form";
+        actionRow.style.justifyContent = "flex-end";
+        const clearBtn = document.createElement("button");
+        clearBtn.className = "btn-danger";
+        clearBtn.disabled = !anySelected;
+        clearBtn.innerHTML = `${iconSvg("trash", "icon-sm")}<span>Effacer les données sélectionnées</span>`;
+        clearBtn.addEventListener("click", () => {
+          confirmClearData = true;
+          renderSettingsPage(false);
+        });
+        actionRow.appendChild(clearBtn);
+        rRange.appendChild(actionRow);
+      }
+      clrGroup.appendChild(rRange);
+      container.appendChild(clrGroup);
+      applyPendingSettingHighlight(container);
+      return;
+    }
+
+    /* -------- SECTION 5: EXTENSIONS CHROME -------- */
     if (settingsSection === "extensions") {
       container.innerHTML = `
         <div class="page-header">
@@ -6436,6 +7685,7 @@
       // Store install row
       const rStore = document.createElement("div");
       rStore.className = "pref-row stack";
+      rStore.dataset.settingId = "ext_store";
       rStore.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Installer depuis le Chrome Web Store</div>
@@ -6460,7 +7710,13 @@
       };
       storeSubmit.addEventListener("click", () => runStoreInstall());
       storeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") runStoreInstall(); });
-      storeForm.append(storeInput, storeSubmit);
+      const openStoreBtn = document.createElement("button");
+      openStoreBtn.type = "button";
+      openStoreBtn.className = "btn-ghost";
+      openStoreBtn.innerHTML = `${iconSvg("externalLink", "icon-xs")}<span>Parcourir</span>`;
+      openStoreBtn.title = "Ouvrir le Chrome Web Store dans un nouvel onglet";
+      openStoreBtn.addEventListener("click", () => send({ cmd: "new_tab", url: "https://chromewebstore.google.com/", background: false }));
+      storeForm.append(storeInput, storeSubmit, openStoreBtn);
 
       const presets = document.createElement("div");
       presets.className = "chip-row";
@@ -6482,6 +7738,7 @@
       // Local unpacked install row
       const rLocal = document.createElement("div");
       rLocal.className = "pref-row stack";
+      rLocal.dataset.settingId = "ext_local";
       rLocal.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Extension décompressée locale</div>
@@ -6510,18 +7767,42 @@
       container.appendChild(instGroup);
 
       // Installed list
-      const exts = state.extensions || [];
+      const allExts = state.extensions || [];
+      const extTokens = extSearchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const exts = extTokens.length === 0
+        ? allExts
+        : allExts.filter(e => {
+            const hay = `${e.name} ${e.description || ""} ${e.key}`.toLowerCase();
+            return extTokens.every(tok => hay.includes(tok));
+          });
+
       const listGroup = document.createElement("div");
       listGroup.className = "pref-group";
-      listGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title num">Extensions installées (${exts.length})</h2></div>`;
+      const listHead = document.createElement("div");
+      listHead.className = "pref-group-head";
+      listHead.innerHTML = `<h2 class="pref-group-title num">Extensions installées (${allExts.length})</h2>`;
+      if (allExts.length >= 2) {
+        const fInput = document.createElement("input");
+        fInput.className = "text-input";
+        fInput.style.cssText = "max-width:210px;height:28px;font-size:12px;";
+        fInput.placeholder = "Filtrer…";
+        fInput.value = extSearchQuery;
+        fInput.addEventListener("input", () => {
+          extSearchQuery = fInput.value;
+          lastSettingsStructSig = "";
+          renderSettingsPage(false);
+        });
+        listHead.appendChild(fInput);
+      }
+      listGroup.appendChild(listHead);
 
       if (exts.length === 0) {
         const empty = document.createElement("div");
         empty.className = "empty-state";
         empty.innerHTML = `
           ${iconSvg("puzzle")}
-          <div>Aucune extension installée</div>
-          <div class="empty-state-sub">Installez une extension depuis le Chrome Web Store ou un dossier local ci-dessus.</div>
+          <div>${allExts.length === 0 ? "Aucune extension installée" : "Aucune extension correspondante"}</div>
+          <div class="empty-state-sub">${allExts.length === 0 ? "Installez une extension depuis le Chrome Web Store ou un dossier local ci-dessus." : "Essayez un autre filtre."}</div>
         `;
         listGroup.appendChild(empty);
       } else {
@@ -6551,6 +7832,24 @@
           m.className = "item-meta";
           m.textContent = `${ext.wv2_id ? "Pont actif" : "Chargement…"}${ext.description ? " · " + ext.description : ""}`;
           info.append(t, m);
+
+          if (Array.isArray(ext.permissions) && ext.permissions.length > 0) {
+            const det = document.createElement("details");
+            det.className = "perm-details";
+            const sum = document.createElement("summary");
+            sum.className = "num";
+            sum.textContent = `Permissions (${ext.permissions.length})`;
+            const tags = document.createElement("div");
+            tags.className = "perm-tags";
+            ext.permissions.forEach(p => {
+              const sp = document.createElement("span");
+              sp.className = "perm-tag";
+              sp.textContent = p;
+              tags.appendChild(sp);
+            });
+            det.append(sum, tags);
+            info.appendChild(det);
+          }
 
           const acts = document.createElement("div");
           acts.className = "item-actions";
@@ -6582,43 +7881,206 @@
         });
       }
       container.appendChild(listGroup);
+      applyPendingSettingHighlight(container);
       return;
     }
 
+    /* -------- SECTION 6: RACCOURCIS CLAVIER -------- */
     if (settingsSection === "shortcuts") {
-      const shortcuts = [
-        ["Nouvel onglet", "Ctrl+T"],
-        ["Fermer l'onglet actif", "Ctrl+W"],
-        ["Nouvelle fenêtre", "Ctrl+N"],
-        ["Fenêtre privée", "Ctrl+Shift+N"],
-        ["Fermer la fenêtre", "Ctrl+Shift+W"],
-        ["Focus barre d'adresse", "Ctrl+L"],
-        ["Ajouter / modifier un favori", "Ctrl+D"],
-        ["Ouvrir les favoris", "Ctrl+Shift+O"],
-        ["Barre de favoris", "Ctrl+Shift+B"],
-        ["Ouvrir l'historique", "Ctrl+H"],
-        ["Téléchargements", "Ctrl+J"],
-        ["Actualiser la page", "Ctrl+R"],
-        ["Replier / déplier la barre", "Ctrl+B"],
-        ["Onglet suivant", "Ctrl+Tab"],
-        ["Onglet précédent", "Ctrl+Shift+Tab"],
-        ["Aller à l'onglet N", "Ctrl+1..9"],
-        ["Précédent / Suivant", "Alt+← / →"],
-        ["Ouvrir un lien en veille", "Ctrl+clic"],
-        ["Popup extension (Bitwarden)", "Ctrl+Shift+Y"],
-        ["Remplissage auto (Bitwarden)", "Ctrl+Shift+L"],
-      ];
+      const head = document.createElement("div");
+      head.className = "page-header";
+      head.innerHTML = `
+        <h1 class="page-title">Raccourcis clavier</h1>
+        <p class="page-sub">Navigation, gestion d'onglets, fenêtres, favoris et extensions.</p>
+      `;
+      container.appendChild(head);
+
+      const searchBar = document.createElement("div");
+      searchBar.className = "places-search-bar";
+      searchBar.innerHTML = iconSvg("search", "icon-sm");
+      searchBar.querySelector("svg").style.color = "var(--text-faint)";
+      const scInput = document.createElement("input");
+      scInput.type = "text";
+      scInput.placeholder = "Filtrer un raccourci ou une touche…";
+      scInput.value = shortcutSearchQuery;
+      scInput.addEventListener("input", () => {
+        shortcutSearchQuery = scInput.value;
+        renderShortcutsGroupsOnly();
+      });
+      searchBar.appendChild(scInput);
+      container.appendChild(searchBar);
+
+      const listSlot = document.createElement("div");
+      listSlot.id = "shortcuts-list-slot";
+      listSlot.dataset.settingId = "shortcuts_list";
+      listSlot.style.cssText = "display:flex;flex-direction:column;gap:14px;";
+      container.appendChild(listSlot);
+
+      const renderShortcutsGroupsOnly = () => {
+        listSlot.innerHTML = "";
+        const q = shortcutSearchQuery.trim();
+        const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+        let total = 0;
+
+        SHORTCUT_GROUPS.forEach(cat => {
+          const items = tokens.length === 0
+            ? cat.items
+            : cat.items.filter(([lbl, key]) => {
+                const hay = `${cat.title} ${lbl} ${key}`.toLowerCase();
+                return tokens.every(tok => hay.includes(tok));
+              });
+          if (items.length === 0) return;
+          total += items.length;
+          const g = document.createElement("div");
+          g.className = "pref-group";
+          g.innerHTML = `
+            <div class="shortcut-cat-head">${escapeHtml(cat.title)}</div>
+            <div class="shortcut-grid">
+              ${items.map(([lbl, key]) => `<div class="shortcut-row"><span>${highlightMatch(lbl, q)}</span><kbd>${highlightMatch(key, q)}</kbd></div>`).join("")}
+            </div>
+          `;
+          listSlot.appendChild(g);
+        });
+
+        if (total === 0) {
+          const g = document.createElement("div");
+          g.className = "pref-group";
+          g.innerHTML = `
+            <div class="empty-state">
+              ${iconSvg("keyboard")}
+              <div>Aucun raccourci correspondant</div>
+              <div class="empty-state-sub">Essayez « onglet », « Ctrl », « favori » ou « Bitwarden ».</div>
+            </div>
+          `;
+          listSlot.appendChild(g);
+        }
+      };
+
+      renderShortcutsGroupsOnly();
+      applyPendingSettingHighlight(container);
+      return;
+    }
+
+    /* -------- SECTION 7: PROFIL & SYSTÈME -------- */
+    if (settingsSection === "system") {
       container.innerHTML = `
         <div class="page-header">
-          <h1 class="page-title">Raccourcis clavier</h1>
-          <p class="page-sub">Navigation, fenêtres, favoris et extensions.</p>
-        </div>
-        <div class="pref-group">
-          <div class="shortcut-grid">
-            ${shortcuts.map(([lbl, key]) => `<div class="shortcut-row"><span>${lbl}</span><kbd>${key}</kbd></div>`).join("")}
-          </div>
+          <h1 class="page-title">Profil &amp; Système</h1>
+          <p class="page-sub">Données locales, réinitialisation des réglages et informations techniques Chromanion.</p>
         </div>
       `;
+      appendSettingsStatus();
+
+      // Group 1: Profile & local data
+      const profGroup = document.createElement("div");
+      profGroup.className = "pref-group";
+      profGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Profil local &amp; Stockage</h2></div>`;
+
+      const rDir = document.createElement("div");
+      rDir.className = "pref-row";
+      rDir.dataset.settingId = "profile_dir";
+      rDir.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Dossier du profil Chromanion</div>
+          <div class="pref-row-hint" style="font-family:var(--font-mono);font-size:11.5px;word-break:break-all;user-select:text;-webkit-user-select:text;">${escapeHtml(state.data_dir || "")}</div>
+        </div>
+      `;
+      const openDirBtn = document.createElement("button");
+      openDirBtn.className = "btn-secondary";
+      openDirBtn.innerHTML = `${iconSvg("folder", "icon-sm")}<span>Ouvrir le dossier</span>`;
+      openDirBtn.addEventListener("click", () => send({ cmd: "open_data_dir" }));
+      rDir.appendChild(openDirBtn);
+      profGroup.appendChild(rDir);
+
+      const rStats = document.createElement("div");
+      rStats.className = "pref-row";
+      rStats.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Données enregistrées</div>
+          <div class="pref-row-hint num">${(state.bookmarks || []).length} favori(s) · ${state.history_count || 0} entrée(s) d'historique · ${state.favicon_cache_count || 0} favicon(s) · ${(state.extensions || []).length} extension(s)</div>
+        </div>
+      `;
+      const goPrivBtn = document.createElement("button");
+      goPrivBtn.className = "btn-ghost btn-sm";
+      goPrivBtn.textContent = "Nettoyer…";
+      goPrivBtn.addEventListener("click", () => jumpToSetting("privacy", "clear_browsing_data"));
+      rStats.appendChild(goPrivBtn);
+      profGroup.appendChild(rStats);
+      container.appendChild(profGroup);
+
+      // Group 2: Reset settings
+      const resetGroup = document.createElement("div");
+      resetGroup.className = "pref-group";
+      const rReset = document.createElement("div");
+      rReset.className = confirmResetSettings ? "pref-row stack" : "pref-row";
+      rReset.dataset.settingId = "reset_settings";
+      rReset.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Réinitialiser tous les paramètres</div>
+          <div class="pref-row-hint">Restaure les valeurs par défaut (apparence, veille mémoire, recherche, confidentialité). Vos onglets, espaces, favoris et extensions sont conservés.</div>
+        </div>
+      `;
+      if (confirmResetSettings) {
+        const bar = document.createElement("div");
+        bar.className = "inline-confirm-bar";
+        bar.innerHTML = `<span>Restaurer les paramètres par défaut de Chromanion ?</span>`;
+        const acts = document.createElement("div");
+        acts.className = "inline-confirm-actions";
+        const cancelBtn = document.createElement("button");
+        cancelBtn.className = "btn-secondary btn-sm";
+        cancelBtn.textContent = "Annuler";
+        cancelBtn.addEventListener("click", () => { confirmResetSettings = false; renderSettingsPage(false); });
+        const confirmBtn = document.createElement("button");
+        confirmBtn.className = "btn-danger btn-sm";
+        confirmBtn.textContent = "Confirmer la réinitialisation";
+        confirmBtn.addEventListener("click", () => {
+          confirmResetSettings = false;
+          settingsDrafts.customMinutes = "";
+          settingsDrafts.searchTemplate = "";
+          settingsDrafts.downloadDir = null;
+          send({ cmd: "reset_settings" });
+        });
+        acts.append(cancelBtn, confirmBtn);
+        bar.appendChild(acts);
+        rReset.appendChild(bar);
+      } else {
+        const resetBtn = document.createElement("button");
+        resetBtn.className = "btn-secondary";
+        resetBtn.innerHTML = `${iconSvg("rotateCcw", "icon-sm")}<span>Réinitialiser</span>`;
+        resetBtn.addEventListener("click", () => {
+          confirmResetSettings = true;
+          renderSettingsPage(false);
+        });
+        rReset.appendChild(resetBtn);
+      }
+      resetGroup.appendChild(rReset);
+      container.appendChild(resetGroup);
+
+      // Group 3: About
+      const aboutGroup = document.createElement("div");
+      aboutGroup.className = "pref-group";
+      aboutGroup.dataset.settingId = "about_chromanion";
+      aboutGroup.innerHTML = `
+        <div class="pref-group-head"><h2 class="pref-group-title">À propos de Chromanion</h2></div>
+        <div class="kv-row">
+          <span class="kv-key">Version Chromanion</span>
+          <span class="kv-val mono">v${escapeHtml(state.app_version || "0.1.0")}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Runtime WebView2</span>
+          <span class="kv-val mono">${escapeHtml(state.webview2_version || "WebView2 système")}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Architecture</span>
+          <span class="kv-val">Shell Rust (tao + wry) · WebContext unique · Chargement différé</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Empreinte actuelle</span>
+          <span class="kv-val num">${state.ram_mb} Mo · ${state.process_count} processus</span>
+        </div>
+      `;
+      container.appendChild(aboutGroup);
+      applyPendingSettingHighlight(container);
     }
   }
 
@@ -8975,8 +10437,23 @@
       if (k === "j" && !e.shiftKey) { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "open_downloads" }); return; }
       if (k === "r" && !e.shiftKey) { e.preventDefault(); send({ cmd: "reload" }); return; }
       if (k === "b" && !e.shiftKey) { e.preventDefault(); send({ cmd: "toggle_sidebar_collapsed" }); return; }
+      if (e.key === "," && !e.shiftKey) { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "open_settings", section: "resources" }); return; }
       if (e.key === "Tab") { e.preventDefault(); send({ cmd: e.shiftKey ? "prev_tab" : "next_tab" }); return; }
       if (k >= "1" && k <= "9") { e.preventDefault(); send({ cmd: "activate_tab_index", index: Number(k) - 1 }); return; }
+    }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === "/") {
+      const ae = document.activeElement;
+      const inField = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
+      const settingsEl = document.getElementById("settings-view");
+      if (!inField && settingsEl && settingsEl.classList.contains("visible")) {
+        const sSearch = document.getElementById("settings-search-input");
+        if (sSearch) {
+          e.preventDefault();
+          sSearch.focus();
+          sSearch.select();
+          return;
+        }
+      }
     }
     if (e.altKey && !e.ctrlKey) {
       if (e.key === "ArrowLeft") { e.preventDefault(); send({ cmd: "back" }); return; }

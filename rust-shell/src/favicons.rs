@@ -262,6 +262,23 @@ impl FaviconStore {
         self.private_origin_to_key.clear();
     }
 
+    pub fn cached_origin_count(&self) -> usize {
+        self.origin_to_key.len()
+    }
+
+    /// Clears all persisted and in-memory normal & private favicons from disk and RAM.
+    pub fn clear_all(&mut self) -> usize {
+        let count = self.origin_to_key.len().max(self.cache.len());
+        self.origin_to_key.clear();
+        self.cache.clear();
+        self.private_origin_to_key.clear();
+        self.private_cache.clear();
+        if self.dir.exists() {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+        count
+    }
+
     fn save_index(&self) {
         let _ = fs::create_dir_all(&self.dir);
         let payload = FaviconIndexFile {

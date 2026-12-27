@@ -8,6 +8,7 @@ mod places;
 mod resources;
 mod state;
 mod theme;
+mod webview_settings;
 
 use downloads::{
     attach_webview2_download_handler, cancel_native_download, effective_downloads_dir,
@@ -27,9 +28,14 @@ use places::{OpenTabCandidate, PlacesStore};
 use resources::{is_webview_playing_audio, measure_browser_ram, ResourceSnapshot};
 use serde_json::{json, Value};
 use state::{
-    default_data_dir, is_internal_url, resolve_address, BrowserSettings, LayoutMode, SessionState,
+    default_data_dir, is_internal_url, normalize_accent_mode, normalize_domain_pattern,
+    normalize_startup_urls, resolve_address, BrowserSettings, LayoutMode, SessionState,
     StateMutation, Tab, TabLoadState, ThemePreference, WorkspaceDisplayMode, BOOKMARKS_URL,
     HISTORY_URL, NEWTAB_URL,
+};
+use webview_settings::{
+    apply_profile_privacy_settings, apply_tab_webview_settings, clear_webview2_browsing_data,
+    webview2_runtime_version,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -212,6 +218,7 @@ const CONTENT_INIT_SCRIPT: &str = r#"
       if (k === "d" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "bookmark_current" }); return; }
       if (k === "h" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_history" }); return; }
       if (k === "j" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_downloads" }); return; }
+      if (e.key === "," && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_settings" }); return; }
       if (e.key === "Tab") {
         e.preventDefault();
         post({ cmd: "shortcut", action: e.shiftKey ? "prev_tab" : "next_tab" });
@@ -272,6 +279,9 @@ enum UserEvent {
     DownloadEvent {
         is_private: bool,
         event: DownloadNativeEvent,
+    },
+    BrowsingDataCleared {
+        summary: String,
     },
     MemorySaverTick,
 }
@@ -421,6 +431,8 @@ struct BrowserRuntime {
     download_dir_shared: Arc<RwLock<PathBuf>>,
     next_download_id: Arc<AtomicU64>,
     download_status: Option<String>,
+    settings_status: Option<String>,
+    webview2_version: String,
     data_dir: PathBuf,
     system_dark: bool,
     auto_unloaded_count: usize,
@@ -682,6 +694,9 @@ impl BrowserRuntime {
         }
 
         if !is_private {
+            if let Some(inst) = self.windows.get(&win_id) {
+                apply_profile_privacy_settings(&inst.shell_webview, &self.session.settings);
+            }
             self.ensure_extensions_loaded_into_webview2();
         }
 
@@ -823,6 +838,17 @@ impl BrowserRuntime {
         }
     }
 
+    fn apply_webview_settings_all(&self) {
+        if let Some(shell_wv) = self.any_normal_shell_webview() {
+            apply_profile_privacy_settings(shell_wv, &self.session.settings);
+        }
+        for inst in self.windows.values() {
+            for wv in inst.tab_webviews.values() {
+                apply_tab_webview_settings(wv, &self.session.settings);
+            }
+        }
+    }
+
     fn sync_window_title(&self, win_id: u64) {
         let Some(inst) = self.windows.get(&win_id) else {
             return;
@@ -865,6 +891,7 @@ impl BrowserRuntime {
         let Ok(fav_guard) = self.favicons.read() else {
             return;
         };
+        let data_dir_str = self.data_dir.to_string_lossy().to_string();
         let Some(snapshot) = UiSnapshot::from_window(
             &self.session,
             &self.places,
@@ -877,6 +904,9 @@ impl BrowserRuntime {
             &self.downloads.items,
             &effective_dl_dir,
             self.download_status.as_deref(),
+            &data_dir_str,
+            &self.webview2_version,
+            self.settings_status.as_deref(),
             !inst.has_ever_focused,
             self.auto_unloaded_count,
             self.resources,
@@ -982,6 +1012,9 @@ impl BrowserRuntime {
     }
 
     fn record_tab_visit(&mut self, tab_id: u64, url: &str) {
+        if !self.session.settings.record_history {
+            return;
+        }
         let Some((win_id, _, tab)) = self.session.find_tab(tab_id) else {
             return;
         };
@@ -1385,6 +1418,7 @@ impl BrowserRuntime {
 
         let window = &self.windows.get(&win_id).expect("window exists").window;
         let wv = builder.build_as_child(window)?;
+        apply_tab_webview_settings(&wv, &self.session.settings);
         let dl_proxy = self.proxy.clone();
         if let Err(err) = attach_webview2_download_handler(
             &wv,
@@ -2666,9 +2700,237 @@ impl BrowserRuntime {
                     && (clean.starts_with("https://") || clean.starts_with("http://"))
                 {
                     self.session.settings.search_engine_url = clean;
+                    self.settings_status = Some("Moteur de recherche enregistré.".to_string());
+                    self.save_session();
+                    self.push_ui_state_all();
+                } else {
+                    self.settings_status = Some(
+                        "URL de recherche invalide : utilisez http(s)://… avec {} pour la requête."
+                            .to_string(),
+                    );
+                    self.push_ui_state(win_id);
+                }
+            }
+            FromUi::SetUiDensity { density } => {
+                self.session.settings.ui_density = density;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetAccentMode { mode } => {
+                if let Some(clean) = normalize_accent_mode(&mode) {
+                    self.session.settings.accent_mode = clean;
                     self.save_session();
                     self.push_ui_state_all();
                 }
+            }
+            FromUi::SetDefaultZoom { percent } => {
+                self.session.settings.default_zoom_percent = percent.clamp(50, 200);
+                self.apply_webview_settings_all();
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetNewTabPrefs {
+                show_search,
+                show_shortcuts,
+                show_recent,
+                show_status,
+            } => {
+                self.session.settings.newtab_show_search = show_search;
+                self.session.settings.newtab_show_shortcuts = show_shortcuts;
+                self.session.settings.newtab_show_recent = show_recent;
+                self.session.settings.newtab_show_status = show_status;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetStartupUrls { urls } => {
+                self.session.settings.startup_urls = normalize_startup_urls(urls);
+                self.settings_status = Some(format!(
+                    "{} page(s) de démarrage enregistrée(s).",
+                    self.session.settings.startup_urls.len()
+                ));
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetNewTabPosition { position } => {
+                self.session.settings.new_tab_position = position;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::AddMemoryExcludedDomain { domain } => {
+                if let Some(clean) = normalize_domain_pattern(&domain) {
+                    if !self
+                        .session
+                        .settings
+                        .memory_saver_excluded_domains
+                        .contains(&clean)
+                    {
+                        self.session
+                            .settings
+                            .memory_saver_excluded_domains
+                            .push(clean.clone());
+                        self.session.settings.memory_saver_excluded_domains.sort();
+                        self.save_session();
+                    }
+                    self.settings_status =
+                        Some(format!("Domaine « {clean} » protégé contre la mise en veille."));
+                    self.push_ui_state_all();
+                } else {
+                    self.settings_status = Some(
+                        "Nom de domaine invalide (ex. mail.google.com ou slack.com).".to_string(),
+                    );
+                    self.push_ui_state(win_id);
+                }
+            }
+            FromUi::RemoveMemoryExcludedDomain { domain } => {
+                let target = domain.trim().to_ascii_lowercase();
+                let before = self.session.settings.memory_saver_excluded_domains.len();
+                self.session
+                    .settings
+                    .memory_saver_excluded_domains
+                    .retain(|d| d != &target);
+                if self.session.settings.memory_saver_excluded_domains.len() != before {
+                    self.save_session();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::SetPrivacySettings {
+                tracking_prevention,
+                record_history,
+                enable_native_autofill,
+                enable_native_password_save,
+                show_link_status_bar,
+                enable_devtools,
+                enable_pinch_zoom,
+            } => {
+                self.session.settings.tracking_prevention = tracking_prevention;
+                self.session.settings.record_history = record_history;
+                self.session.settings.enable_native_autofill = enable_native_autofill;
+                self.session.settings.enable_native_password_save = enable_native_password_save;
+                self.session.settings.show_link_status_bar = show_link_status_bar;
+                self.session.settings.enable_devtools = enable_devtools;
+                self.session.settings.enable_pinch_zoom = enable_pinch_zoom;
+                self.apply_webview_settings_all();
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::ClearBrowsingData {
+                range,
+                clear_history,
+                clear_downloads,
+                clear_favicons,
+                clear_cookies,
+                clear_cache,
+                clear_site_storage,
+                clear_autofill,
+            } => {
+                let mut local_done: Vec<&'static str> = Vec::new();
+                if clear_history {
+                    self.places.clear_history(range);
+                    self.save_history();
+                    local_done.push("historique");
+                }
+                if clear_downloads {
+                    self.downloads.clear_finished();
+                    self.save_downloads();
+                    local_done.push("téléchargements");
+                }
+                if clear_favicons {
+                    if let Ok(mut favs) = self.favicons.write() {
+                        favs.clear_all();
+                    }
+                    for win in &mut self.session.windows {
+                        for ws in &mut win.workspaces {
+                            for tab in &mut ws.tabs {
+                                tab.favicon_key = None;
+                                tab.favicon_url = None;
+                            }
+                        }
+                    }
+                    self.save_session();
+                    local_done.push("favicons");
+                }
+
+                let want_wv2 = clear_cookies || clear_cache || clear_site_storage || clear_autofill;
+                if want_wv2 {
+                    if let Some(shell_wv) = self.any_normal_shell_webview() {
+                        let proxy = self.proxy.clone();
+                        let mut parts: Vec<&'static str> = local_done.clone();
+                        if clear_cookies {
+                            parts.push("cookies");
+                        }
+                        if clear_cache {
+                            parts.push("cache");
+                        }
+                        if clear_site_storage {
+                            parts.push("stockage des sites");
+                        }
+                        if clear_autofill {
+                            parts.push("saisie automatique");
+                        }
+                        let joined = parts.join(", ");
+                        match clear_webview2_browsing_data(
+                            shell_wv,
+                            clear_cookies,
+                            clear_cache,
+                            clear_site_storage,
+                            clear_autofill,
+                            range,
+                            move |res| {
+                                let summary = match res {
+                                    Ok(()) => format!("Données effacées : {joined}."),
+                                    Err(err) => err,
+                                };
+                                let _ = proxy
+                                    .send_event(UserEvent::BrowsingDataCleared { summary });
+                            },
+                        ) {
+                            Ok(true) => {
+                                self.settings_status =
+                                    Some("Effacement des données en cours…".to_string());
+                            }
+                            Ok(false) => {
+                                self.settings_status = if local_done.is_empty() {
+                                    Some("Aucune catégorie sélectionnée.".to_string())
+                                } else {
+                                    Some(format!("Données effacées : {}.", local_done.join(", ")))
+                                };
+                            }
+                            Err(err) => {
+                                self.settings_status = Some(err);
+                            }
+                        }
+                    } else {
+                        self.settings_status = if local_done.is_empty() {
+                            Some("Disponible uniquement dans une fenêtre normale.".to_string())
+                        } else {
+                            Some(format!("Données locales effacées : {}.", local_done.join(", ")))
+                        };
+                    }
+                } else if !local_done.is_empty() {
+                    self.settings_status =
+                        Some(format!("Données effacées : {}.", local_done.join(", ")));
+                } else {
+                    self.settings_status = Some("Aucune catégorie sélectionnée.".to_string());
+                }
+                self.push_ui_state_all();
+            }
+            FromUi::OpenDataDir => {
+                match open_folder_in_os(&self.data_dir) {
+                    Ok(()) => self.settings_status = None,
+                    Err(e) => self.settings_status = Some(e),
+                }
+                self.push_ui_state(win_id);
+            }
+            FromUi::ResetSettings => {
+                self.session.settings = BrowserSettings::default();
+                self.sync_download_dir_shared();
+                self.apply_theme_all();
+                self.apply_webview_settings_all();
+                self.resize_all_windows();
+                self.save_session();
+                self.settings_status =
+                    Some("Tous les paramètres ont été réinitialisés par défaut.".to_string());
+                self.push_ui_state_all();
             }
             FromUi::OpenSettings { section } => {
                 if let Some(inst) = self.windows.get_mut(&win_id) {
@@ -2677,6 +2939,7 @@ impl BrowserRuntime {
                     }
                     inst.overlay_open = false;
                 }
+                self.settings_status = None;
                 let url = match section.as_deref() {
                     Some(s) if !s.trim().is_empty() => {
                         format!("{}#{}", state::SETTINGS_URL, s.trim())
@@ -3060,6 +3323,13 @@ impl BrowserRuntime {
                 "open_bookmarks" => self.handle_ui_command(win_id, FromUi::OpenBookmarks, elwt),
                 "open_history" => self.handle_ui_command(win_id, FromUi::OpenHistory, elwt),
                 "open_downloads" => self.handle_ui_command(win_id, FromUi::OpenDownloads, elwt),
+                "open_settings" => self.handle_ui_command(
+                    win_id,
+                    FromUi::OpenSettings {
+                        section: Some("resources".to_string()),
+                    },
+                    elwt,
+                ),
                 "next_tab" => self.handle_ui_command(win_id, FromUi::NextTab, elwt),
                 "prev_tab" => self.handle_ui_command(win_id, FromUi::PrevTab, elwt),
                 "back" => self.handle_ui_command(win_id, FromUi::Back, elwt),
@@ -3239,6 +3509,8 @@ fn main() -> wry::Result<()> {
         download_dir_shared,
         next_download_id,
         download_status: None,
+        settings_status: None,
+        webview2_version: webview2_runtime_version(),
         data_dir,
         system_dark,
         auto_unloaded_count: 0,
@@ -3385,7 +3657,10 @@ fn main() -> wry::Result<()> {
                     let updated = runtime.session.update_tab_title(tab_id, title.clone());
                     let hist_changed = tab_info
                         .as_ref()
-                        .filter(|(wid, _)| !runtime.session.is_window_private(*wid))
+                        .filter(|(wid, _)| {
+                            runtime.session.settings.record_history
+                                && !runtime.session.is_window_private(*wid)
+                        })
                         .map(|(_, url)| runtime.places.update_history_title(url, &title))
                         .unwrap_or(false);
                     if hist_changed {
@@ -3653,6 +3928,10 @@ fn main() -> wry::Result<()> {
                 },
                 UserEvent::DownloadEvent { is_private, event } => {
                     runtime.handle_download_native_event(is_private, event);
+                }
+                UserEvent::BrowsingDataCleared { summary } => {
+                    runtime.settings_status = Some(summary);
+                    runtime.push_ui_state_all();
                 }
                 UserEvent::MemorySaverTick => {
                     runtime.run_memory_saver_sweep();
