@@ -43,6 +43,12 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget},
     window::{Theme as TaoTheme, Window, WindowBuilder, WindowId as TaoWindowId},
 };
+#[cfg(target_os = "windows")]
+use tao::{
+    dpi::PhysicalSize,
+    platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
+    window::Icon,
+};
 use wry::{
     dpi::{LogicalPosition as WryLogicalPosition, LogicalSize as WryLogicalSize},
     http::{header::CONTENT_TYPE, Response},
@@ -54,6 +60,79 @@ use wry::{MemoryUsageLevel, WebViewBuilderExtWindows, WebViewExtWindows};
 
 const SHELL_HTML: &str = include_str!("ui/shell.html");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/chromanion-128.png");
+
+#[cfg(target_os = "windows")]
+const APP_ICON_RESOURCE_ID: u16 = 1;
+
+#[cfg(target_os = "windows")]
+fn load_windows_app_icons() -> (Option<Icon>, Option<Icon>) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    };
+
+    let small_size = unsafe {
+        let w = GetSystemMetrics(SM_CXSMICON);
+        let h = GetSystemMetrics(SM_CYSMICON);
+        (w > 0 && h > 0).then(|| PhysicalSize::new(w as u32, h as u32))
+    };
+    let big_size = unsafe {
+        let w = GetSystemMetrics(SM_CXICON);
+        let h = GetSystemMetrics(SM_CYICON);
+        (w > 0 && h > 0).then(|| PhysicalSize::new(w as u32, h as u32))
+    };
+
+    let small_icon = Icon::from_resource(APP_ICON_RESOURCE_ID, small_size)
+        .or_else(|_| Icon::from_resource(APP_ICON_RESOURCE_ID, None))
+        .ok();
+    let big_icon = Icon::from_resource(APP_ICON_RESOURCE_ID, big_size)
+        .or_else(|_| Icon::from_resource(APP_ICON_RESOURCE_ID, None))
+        .ok();
+
+    (small_icon, big_icon)
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_class_icons(window: &Window) {
+    use windows_sys::Win32::Foundation::{HINSTANCE, HWND};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, LoadImageW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, IMAGE_ICON,
+        LR_DEFAULTSIZE, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    };
+
+    let hwnd = window.hwnd() as HWND;
+    let hinst = window.hinstance() as HINSTANCE;
+    let res_id = APP_ICON_RESOURCE_ID as usize as *const u16;
+
+    unsafe {
+        let big_w = GetSystemMetrics(SM_CXICON).max(0);
+        let big_h = GetSystemMetrics(SM_CYICON).max(0);
+        let hicon_big = LoadImageW(
+            hinst,
+            res_id,
+            IMAGE_ICON,
+            big_w,
+            big_h,
+            LR_DEFAULTSIZE | LR_SHARED,
+        );
+        if !hicon_big.is_null() {
+            SetClassLongPtrW(hwnd, GCLP_HICON, hicon_big as isize);
+        }
+
+        let sm_w = GetSystemMetrics(SM_CXSMICON).max(0);
+        let sm_h = GetSystemMetrics(SM_CYSMICON).max(0);
+        let hicon_small = LoadImageW(
+            hinst,
+            res_id,
+            IMAGE_ICON,
+            sm_w,
+            sm_h,
+            LR_DEFAULTSIZE | LR_SHARED,
+        );
+        if !hicon_small.is_null() {
+            SetClassLongPtrW(hwnd, GCLP_HICONSM, hicon_small as isize);
+        }
+    }
+}
 
 const SIDEBAR_WIDTH: f64 = 256.0;
 const SIDEBAR_COLLAPSED_WIDTH: f64 = 56.0;
@@ -322,6 +401,10 @@ impl WindowInstance {
 
 struct BrowserRuntime {
     proxy: EventLoopProxy<UserEvent>,
+    #[cfg(target_os = "windows")]
+    app_icon_small: Option<Icon>,
+    #[cfg(target_os = "windows")]
+    app_icon_big: Option<Icon>,
     /// Single unified WebView2 context shared by ALL windows (normal & InPrivate),
     /// tabs, and extension popups (avoids spawning a second Chromium process tree!).
     web_context: WebContext,
@@ -528,6 +611,14 @@ impl BrowserRuntime {
             .with_focused(focus_on_create && !start_minimized)
             .with_theme(Some(initial_theme));
 
+        #[cfg(target_os = "windows")]
+        {
+            wb = wb
+                .with_window_classname("ChromanionWindow")
+                .with_window_icon(self.app_icon_small.clone())
+                .with_taskbar_icon(self.app_icon_big.clone());
+        }
+
         if let Some((px, py)) = cascade_from {
             wb = wb.with_position(PhysicalPosition::new(px + 28, py + 28));
         }
@@ -535,6 +626,9 @@ impl BrowserRuntime {
         let window = wb
             .build(elwt)
             .expect("Failed to create Chromanion window");
+
+        #[cfg(target_os = "windows")]
+        apply_windows_class_icons(&window);
 
         if start_minimized {
             window.set_minimized(true);
@@ -3044,6 +3138,9 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    #[cfg(target_os = "windows")]
+    let (app_icon_small, app_icon_big) = load_windows_app_icons();
+
     // Start local loopback Chrome Extension API bridge (127.0.0.1:<ephemeral>)
     let rpc_proxy = proxy.clone();
     let bridge = ExtensionBridge::start(move |req, reply_tx| {
@@ -3123,6 +3220,10 @@ fn main() -> wry::Result<()> {
 
     let mut runtime = BrowserRuntime {
         proxy: proxy.clone(),
+        #[cfg(target_os = "windows")]
+        app_icon_small,
+        #[cfg(target_os = "windows")]
+        app_icon_big,
         web_context,
         windows: HashMap::new(),
         tao_to_win: HashMap::new(),
