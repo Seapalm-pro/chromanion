@@ -30,8 +30,19 @@ Les 9 tests unitaires (ou plus) et les 4 scripts temps réel doivent passer sans
 
 ## Convention Git et commits obligatoires
 - **Commiter après chaque modification validée** : ne pas laisser de changements terminés non commités.
-- **Conventional Commits en français** (aligné sur l'historique du dépôt) : `<type>: <verbe à l'infinitif en minuscule> <description concise>` (une ligne, sans point final).
-  - Types : `feat`, `fix`, `docs`, `test`, `build`, `refactor`, `chore`.
-  - Exemples : `feat: conserver un seul sélecteur d’espaces`, `fix: préserver les onglets pendant la récupération`, `docs: consigner les essais Windows`.
+- **Gitmoji + Conventional Commits en français** : `<gitmoji> <type>: <verbe à l'infinitif en minuscule> <description concise>` (une ligne, sans point final).
+  - Correspondances Gitmoji principales :
+    - `✨ feat:` nouvelle fonctionnalité
+    - `🐛 fix:` correction de bug
+    - `📝 docs:` documentation
+    - `✅ test:` ajout ou mise à jour de tests
+    - `📦 build:` build, dépendances, packaging
+    - `♻️ refactor:` refactorisation
+    - `⚡ perf:` performance / optimisation mémoire
+    - `💄 feat:` / `💄 style:` interface et design UI
+    - `🔒 fix:` sécurité / confidentialité
+    - `🔧 chore:` configuration, outillage, maintenance
+    - `🔥 chore:` suppression de code ou de fichiers
+  - Exemples : `✨ feat: conserver un seul sélecteur d’espaces`, `🐛 fix: préserver les onglets pendant la récupération`, `📝 docs: consigner les essais Windows`.
 - Faire des commits atomiques en ne mettant en scène que les fichiers modifiés pour la tâche (jamais de fichiers temporaires ni de dossiers de build comme `rust-shell/target/`).
 - Lancer la validation `rust-shell/` avant de commiter toute modification du navigateur.
