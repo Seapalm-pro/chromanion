@@ -143,11 +143,86 @@ fn apply_windows_class_icons(window: &Window) {
 const SIDEBAR_WIDTH: f64 = 256.0;
 const SIDEBAR_COLLAPSED_WIDTH: f64 = 56.0;
 const WORKSPACE_RAIL_WIDTH: f64 = 48.0;
-const TOOLBAR_HEIGHT: f64 = 46.0;
-const TOP_LAYOUT_CHROME_HEIGHT: f64 = 86.0;
+const TOOLBAR_HEIGHT: f64 = 42.0;
+const TOP_LAYOUT_CHROME_HEIGHT: f64 = 80.0;
 const BOOKMARKS_BAR_HEIGHT: f64 = 30.0;
 const POPUP_WIDTH: f64 = 380.0;
 const POPUP_HEIGHT: f64 = 560.0;
+
+#[cfg(target_os = "windows")]
+fn start_windows_nc_drag(window: &Window, hit_test: u32) {
+    use windows_sys::Win32::Foundation::{HWND, POINT};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, PostMessageW, WM_NCLBUTTONDOWN,
+    };
+
+    let hwnd = window.hwnd() as HWND;
+    unsafe {
+        let mut pt = POINT { x: 0, y: 0 };
+        let _ = GetCursorPos(&mut pt);
+        let lparam = (((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32)) as isize;
+        let _ = ReleaseCapture();
+        let _ = PostMessageW(hwnd, WM_NCLBUTTONDOWN, hit_test as usize, lparam);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_windows_system_menu(window: &Window) {
+    use windows_sys::Win32::Foundation::{HWND, POINT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnableMenuItem, GetCursorPos, GetSystemMenu, PostMessageW, SetForegroundWindow,
+        TrackPopupMenu, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE,
+        SC_MOVE, SC_RESTORE, SC_SIZE, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_SYSCOMMAND,
+    };
+
+    let hwnd = window.hwnd() as HWND;
+    let maximized = window.is_maximized();
+    unsafe {
+        let hmenu = GetSystemMenu(hwnd, 0);
+        if hmenu.is_null() {
+            return;
+        }
+        let _ = EnableMenuItem(
+            hmenu,
+            SC_RESTORE,
+            MF_BYCOMMAND | if maximized { MF_ENABLED } else { MF_GRAYED },
+        );
+        let _ = EnableMenuItem(
+            hmenu,
+            SC_MOVE,
+            MF_BYCOMMAND | if maximized { MF_GRAYED } else { MF_ENABLED },
+        );
+        let _ = EnableMenuItem(
+            hmenu,
+            SC_SIZE,
+            MF_BYCOMMAND | if maximized { MF_GRAYED } else { MF_ENABLED },
+        );
+        let _ = EnableMenuItem(hmenu, SC_MINIMIZE, MF_BYCOMMAND | MF_ENABLED);
+        let _ = EnableMenuItem(
+            hmenu,
+            SC_MAXIMIZE,
+            MF_BYCOMMAND | if maximized { MF_GRAYED } else { MF_ENABLED },
+        );
+        let _ = EnableMenuItem(hmenu, SC_CLOSE, MF_BYCOMMAND | MF_ENABLED);
+
+        let mut pt = POINT { x: 0, y: 0 };
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            hmenu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            std::ptr::null(),
+        );
+        if cmd > 0 {
+            let _ = PostMessageW(hwnd, WM_SYSCOMMAND, cmd as usize, 0);
+        }
+    }
+}
 
 #[cfg(target_os = "windows")]
 const WEBVIEW2_LIGHTWEIGHT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,Translate,OptimizationHints,MediaRouter --disable-background-networking --renderer-process-limit=8";
@@ -303,6 +378,7 @@ struct WindowInstance {
     overlay_open: bool,
     window_focused: bool,
     window_minimized: bool,
+    window_maximized: bool,
     /// Remains `false` if this window started minimized or unfocused (including background
     /// restored windows); zero tabs load in this window until it actually receives focus.
     has_ever_focused: bool,
@@ -384,15 +460,8 @@ impl WindowInstance {
             _ => TOOLBAR_HEIGHT + bm_h + 4.0,
         };
         let right_margin = match settings.layout {
-            LayoutMode::Right => {
-                (if settings.sidebar_collapsed {
-                    SIDEBAR_COLLAPSED_WIDTH
-                } else {
-                    SIDEBAR_WIDTH
-                }) + rail_w
-                    + 10.0
-            }
-            _ => 12.0,
+            LayoutMode::Top => 12.0,
+            LayoutMode::Left | LayoutMode::Right => 144.0,
         };
         let left_margin = match settings.layout {
             LayoutMode::Left | LayoutMode::Top => rail_w + 10.0,
@@ -617,6 +686,7 @@ impl BrowserRuntime {
 
         let mut wb = WindowBuilder::new()
             .with_title(initial_title)
+            .with_decorations(false)
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(LogicalSize::new(640.0, 420.0))
             .with_visible(!start_minimized)
@@ -626,6 +696,7 @@ impl BrowserRuntime {
         #[cfg(target_os = "windows")]
         {
             wb = wb
+                .with_undecorated_shadow(true)
                 .with_window_classname("ChromanionWindow")
                 .with_window_icon(self.app_icon_small.clone())
                 .with_taskbar_icon(self.app_icon_big.clone());
@@ -650,6 +721,7 @@ impl BrowserRuntime {
         }
 
         let initial_minimized = start_minimized || window.is_minimized();
+        let initial_maximized = window.is_maximized();
         let initial_focused = if runtime_created {
             focus_on_create && !initial_minimized
         } else {
@@ -682,6 +754,7 @@ impl BrowserRuntime {
                 overlay_open: false,
                 window_focused: initial_focused,
                 window_minimized: initial_minimized,
+                window_maximized: initial_maximized,
                 has_ever_focused: initial_focused,
             },
         );
@@ -908,6 +981,8 @@ impl BrowserRuntime {
             &self.webview2_version,
             self.settings_status.as_deref(),
             !inst.has_ever_focused,
+            inst.window.is_maximized(),
+            inst.window_focused,
             self.auto_unloaded_count,
             self.resources,
         ) else {
@@ -2623,6 +2698,64 @@ impl BrowserRuntime {
             FromUi::CloseWindow => {
                 return self.close_window(win_id);
             }
+            FromUi::MinimizeWindow => {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    inst.window.set_minimized(true);
+                    inst.window_minimized = true;
+                }
+            }
+            FromUi::ToggleMaximizeWindow => {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    let next = !inst.window.is_maximized();
+                    inst.window.set_maximized(next);
+                    inst.window_maximized = next;
+                }
+                self.push_ui_state(win_id);
+            }
+            FromUi::StartWindowDrag => {
+                if let Some(inst) = self.windows.get(&win_id) {
+                    #[cfg(target_os = "windows")]
+                    {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::HTCAPTION;
+                        start_windows_nc_drag(&inst.window, HTCAPTION);
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let _ = inst.window.drag_window();
+                    }
+                }
+            }
+            FromUi::StartWindowResize { direction } => {
+                if let Some(inst) = self.windows.get(&win_id) {
+                    if !inst.window.is_maximized() {
+                        #[cfg(target_os = "windows")]
+                        {
+                            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                                HTTOP, HTTOPLEFT, HTTOPRIGHT,
+                            };
+                            let ht = match direction.as_str() {
+                                "nw" => Some(HTTOPLEFT),
+                                "ne" => Some(HTTOPRIGHT),
+                                "n" => Some(HTTOP),
+                                _ => None,
+                            };
+                            if let Some(code) = ht {
+                                start_windows_nc_drag(&inst.window, code);
+                            }
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let _ = direction;
+                        }
+                    }
+                }
+            }
+            FromUi::OpenWindowSystemMenu => {
+                #[cfg(target_os = "windows")]
+                if let Some(inst) = self.windows.get(&win_id) {
+                    open_windows_system_menu(&inst.window);
+                }
+            }
             FromUi::FocusWindow { window_id } => {
                 self.focus_window(window_id);
             }
@@ -3577,28 +3710,39 @@ fn main() -> wry::Result<()> {
                         }
                     }
                     WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                        let woke = if let Some(inst) = runtime.windows.get_mut(&win_id) {
+                        let (woke, max_changed) = if let Some(inst) = runtime.windows.get_mut(&win_id)
+                        {
                             inst.window_minimized = inst.window.is_minimized();
-                            if !inst.window_minimized && inst.window_focused && !inst.has_ever_focused
+                            let now_max = inst.window.is_maximized();
+                            let max_changed = now_max != inst.window_maximized;
+                            inst.window_maximized = now_max;
+                            let woke = if !inst.window_minimized
+                                && inst.window_focused
+                                && !inst.has_ever_focused
                             {
                                 inst.has_ever_focused = true;
                                 true
                             } else {
                                 false
-                            }
+                            };
+                            (woke, max_changed)
                         } else {
-                            false
+                            (false, false)
                         };
                         if woke {
                             runtime.sync_active_webview(win_id);
+                            runtime.push_ui_state(win_id);
+                        } else if max_changed {
                             runtime.push_ui_state(win_id);
                         }
                         runtime.resize_window(win_id);
                     }
                     WindowEvent::Focused(focused) => {
                         let mut woke = false;
+                        let mut focus_changed = false;
                         let mut is_priv = false;
                         if let Some(inst) = runtime.windows.get_mut(&win_id) {
+                            focus_changed = inst.window_focused != focused;
                             inst.window_focused = focused;
                             inst.window_minimized = inst.window.is_minimized();
                             is_priv = inst.is_private;
@@ -3620,6 +3764,8 @@ fn main() -> wry::Result<()> {
                         }
                         if woke {
                             runtime.sync_active_webview(win_id);
+                            runtime.push_ui_state(win_id);
+                        } else if focus_changed {
                             runtime.push_ui_state(win_id);
                         }
                     }

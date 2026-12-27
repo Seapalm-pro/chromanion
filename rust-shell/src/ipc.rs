@@ -62,6 +62,13 @@ pub enum FromUi {
         url: Option<String>,
     },
     CloseWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    StartWindowDrag,
+    StartWindowResize {
+        direction: String,
+    },
+    OpenWindowSystemMenu,
     FocusWindow {
         window_id: u64,
     },
@@ -318,6 +325,8 @@ pub struct UiDownload {
 pub struct UiSnapshot {
     pub window_id: u64,
     pub is_private: bool,
+    pub is_maximized: bool,
+    pub is_focused: bool,
     pub window_count: usize,
     pub private_window_count: usize,
     pub windows: Vec<UiWindowSummary>,
@@ -374,6 +383,8 @@ impl UiSnapshot {
         webview2_version: &str,
         settings_status: Option<&str>,
         awaiting_focus: bool,
+        is_maximized: bool,
+        is_focused: bool,
         auto_unloaded_count: usize,
         resources: ResourceSnapshot,
     ) -> Option<Self> {
@@ -546,6 +557,8 @@ impl UiSnapshot {
         Some(Self {
             window_id: win.id,
             is_private: win.is_private,
+            is_maximized,
+            is_focused,
             window_count: session.windows.len(),
             private_window_count: session.private_window_count(),
             windows,

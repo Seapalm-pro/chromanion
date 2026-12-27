@@ -10,9 +10,9 @@
     --sidebar-w: 256px;
     --sidebar-collapsed-w: 56px;
     --ws-rail-w: 48px;
-    --toolbar-h: 46px;
-    --top-strip-h: 42px;
-    --top-bar-h: 44px;
+    --toolbar-h: 42px;
+    --top-strip-h: 40px;
+    --top-bar-h: 40px;
     --bm-bar-h: 30px;
 
     /* Palette — Light (Alabaster & Graphite Ink) */
@@ -398,13 +398,13 @@
     grid-template-columns: 1fr var(--sidebar-w);
     grid-template-rows: var(--toolbar-h) 1fr;
     grid-template-areas:
-      "toolbar sidebar"
+      "toolbar toolbar"
       "content sidebar";
   }
   html[data-layout="right"][data-bookmarks-bar="true"] #shell {
     grid-template-rows: var(--toolbar-h) var(--bm-bar-h) 1fr;
     grid-template-areas:
-      "toolbar sidebar"
+      "toolbar toolbar"
       "bookmarksbar sidebar"
       "content sidebar";
   }
@@ -414,12 +414,13 @@
   html[data-layout="right"][data-ws-display="sidebar"] #shell {
     grid-template-columns: 1fr var(--sidebar-w) var(--ws-rail-w);
     grid-template-areas:
-      "toolbar sidebar wsrail"
+      "toolbar toolbar toolbar"
       "content sidebar wsrail";
   }
   html[data-layout="right"][data-ws-display="sidebar"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--toolbar-h) var(--bm-bar-h) 1fr;
     grid-template-areas:
-      "toolbar sidebar wsrail"
+      "toolbar toolbar toolbar"
       "bookmarksbar sidebar wsrail"
       "content sidebar wsrail";
   }
@@ -460,13 +461,244 @@
       "wsrail content";
   }
 
+  /* ================= FRAMELESS TOP RESIZE HANDLE & BRAND / WINDOW CONTROLS ================= */
+  #win-resize-top {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    z-index: 95;
+    display: flex;
+    pointer-events: auto;
+  }
+  html[data-maximized="true"] #win-resize-top {
+    display: none;
+  }
+  .win-resize-nw {
+    width: 10px;
+    height: 100%;
+    cursor: nwse-resize;
+    flex-shrink: 0;
+  }
+  .win-resize-n {
+    flex: 1;
+    height: 100%;
+    cursor: ns-resize;
+  }
+  .win-resize-ne {
+    width: 10px;
+    height: 100%;
+    cursor: nesw-resize;
+    flex-shrink: 0;
+  }
+
+  /* Chromanion Brand Quick-Access Button (always top-left of the window) */
+  .brand-menu-btn {
+    position: relative;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  .brand-menu-btn img {
+    width: 19px;
+    height: 19px;
+    border-radius: 5px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+  }
+  .brand-menu-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .brand-menu-btn:active {
+    background: var(--bg-active);
+    transform: scale(0.94);
+  }
+  .brand-menu-btn.menu-open {
+    background: var(--bg-active);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  }
+  html[data-private="true"] .brand-menu-btn {
+    border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  html[data-private="true"] .brand-menu-btn:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  }
+  #ws-rail-brand-btn {
+    width: 34px;
+    height: 34px;
+  }
+  #ws-rail-brand-btn img {
+    width: 21px;
+    height: 21px;
+  }
+  html[data-collapsed="true"] #sb-brand-btn {
+    width: 36px;
+    height: 32px;
+  }
+  .ws-rail-brand-divider {
+    display: none;
+    width: 22px;
+    height: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+    margin: 1px 0 2px;
+  }
+
+  /* Guarantee exactly ONE top-left Chromanion button is visible in every layout */
+  html[data-ws-display="sidebar"]:not([data-layout="right"]) #ws-rail-brand-btn {
+    display: inline-flex;
+  }
+  html[data-ws-display="sidebar"]:not([data-layout="right"]) .ws-rail-brand-divider {
+    display: block;
+  }
+  html[data-layout="left"][data-ws-display="selector"] #sb-brand-btn {
+    display: inline-flex;
+  }
+  html[data-layout="top"][data-ws-display="selector"] #top-brand-btn {
+    display: inline-flex;
+  }
+  html[data-layout="right"] #tb-brand-btn {
+    display: inline-flex;
+  }
+
+  /* Native-proportioned Windows 11 Caption Controls (always top-right of the window) */
+  .win-controls {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    height: 100%;
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+  #toolbar .win-controls {
+    margin-left: 2px;
+    padding-left: 6px;
+  }
+  #toolbar .win-controls::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    pointer-events: none;
+  }
+  html[data-layout="top"] #tb-win-controls {
+    display: none;
+  }
+  .win-btn {
+    width: 46px;
+    height: 100%;
+    border-radius: 0;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 90ms var(--ease-out), color 90ms var(--ease-out), opacity 140ms var(--ease-out);
+  }
+  .win-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .win-btn:active {
+    background: var(--bg-active);
+    transform: none !important;
+  }
+  .win-btn.win-close:hover {
+    background: #c42b1c;
+    color: #ffffff;
+  }
+  .win-btn.win-close:active {
+    background: #b12416;
+    color: #ffffff;
+  }
+  .win-btn svg {
+    width: 10px;
+    height: 10px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.08;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+    pointer-events: none;
+  }
+  html[data-window-focused="false"] .win-btn:not(:hover) {
+    opacity: 0.52;
+  }
+
+  /* Brand header inside top-left Chromanion menu popover */
+  .app-menu-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px 8px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-menu-brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .app-menu-brand-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .app-menu-brand-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.15;
+  }
+  .app-menu-brand-sub {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    line-height: 1.15;
+  }
+  .app-menu-quick-settings {
+    height: 26px;
+    padding: 0 9px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .app-menu-quick-settings:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
   /* ================= WORKSPACE ICON RAIL (Opera GX style) ================= */
   #ws-rail {
     grid-area: wsrail;
     display: none;
     flex-direction: column;
     align-items: center;
-    padding: 8px 0 8px;
+    padding: 5px 0 8px;
     gap: 5px;
     background: var(--bg-surface);
     border-right: 1px solid var(--border);
@@ -475,7 +707,10 @@
     z-index: 4;
   }
   html[data-layout="top"] #ws-rail {
-    padding-top: 4px;
+    padding-top: 3px;
+  }
+  html[data-layout="right"] #ws-rail {
+    padding-top: 8px;
   }
   html[data-theme="dark"] #ws-rail,
   html[data-private="true"] #ws-rail {
@@ -665,18 +900,22 @@
     border-right: 1px solid var(--border);
     min-width: 0;
     min-height: 0;
-    padding: 8px 8px 6px;
+    padding: 5px 8px 6px;
     gap: 6px;
   }
   html[data-layout="right"] #sidebar {
     border-right: none;
     border-left: 1px solid var(--border);
+    padding-top: 8px;
   }
   html[data-layout="top"] #sidebar {
     display: none;
   }
   html[data-collapsed="true"] #sidebar {
-    padding: 8px 6px 6px;
+    padding: 5px 6px 6px;
+  }
+  html[data-layout="right"][data-collapsed="true"] #sidebar {
+    padding-top: 8px;
   }
 
   .sidebar-top {
@@ -687,7 +926,7 @@
   }
   html[data-collapsed="true"] .sidebar-top {
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
   }
 
   .icon-btn {
@@ -1315,23 +1554,26 @@
     display: none;
   }
 
-  /* ================= TOP STRIP (Top Layout) ================= */
+  /* ================= TOP STRIP (Top Layout — merged with window titlebar) ================= */
   #topstrip {
     grid-area: topstrip;
     display: none;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px 3px;
+    gap: 5px;
+    padding: 0 0 0 6px;
     background: var(--bg);
     min-width: 0;
   }
   html[data-layout="top"] #topstrip {
     display: flex;
   }
+  html[data-layout="top"][data-ws-display="sidebar"] #topstrip {
+    padding-left: 8px;
+  }
 
   .top-ws-btn {
-    height: 30px;
-    padding: 0 9px;
+    height: 29px;
+    padding: 0 8px;
     gap: 6px;
     background: var(--bg-subtle);
     border: 1px solid var(--border);
@@ -1339,7 +1581,7 @@
     font-weight: 600;
     font-size: 12px;
     flex-shrink: 0;
-    max-width: 184px;
+    max-width: 176px;
     color: var(--text);
   }
   .top-ws-btn:hover {
@@ -1350,20 +1592,27 @@
   .top-tabs-track {
     flex: 1;
     min-width: 0;
-    height: 34px;
+    height: 100%;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
+  }
+
+  .top-drag-spacer {
+    flex: 1 0 44px;
+    min-width: 44px;
+    height: 100%;
   }
 
   .top-tabs-scroll {
     position: relative;
     flex: 0 1 auto;
     min-width: 0;
+    height: 100%;
     display: flex;
     align-items: center;
     gap: 3px;
-    padding: 2px 1px;
+    padding: 3px 1px 2px;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-behavior: smooth;
@@ -1490,10 +1739,13 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 10px;
+    padding: 0 0 0 8px;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
     min-width: 0;
+  }
+  html[data-layout="top"] #toolbar {
+    padding: 0 10px;
   }
   .toolbar-progress {
     position: absolute;
@@ -1522,7 +1774,7 @@
     opacity: 0;
     transition: transform 160ms var(--ease-out), opacity 260ms var(--ease-out) 110ms;
   }
-  html[data-bookmarks-bar="true"] #toolbar {
+  html[data-bookmarks-bar="true"]:not([data-layout="right"]) #toolbar {
     border-bottom: none;
   }
 
@@ -3349,23 +3601,11 @@
   #modal-backdrop.anchored {
     background: transparent;
     align-items: flex-start;
-    justify-content: flex-end;
-    padding: 50px 12px 12px;
+    justify-content: flex-start;
+    padding: 46px 12px 12px 8px;
   }
   html[data-layout="top"] #modal-backdrop.anchored {
-    padding-top: 90px;
-  }
-  html[data-layout="right"] #modal-backdrop.anchored {
-    padding-right: calc(var(--sidebar-w) + 12px);
-  }
-  html[data-layout="right"][data-collapsed="true"] #modal-backdrop.anchored {
-    padding-right: calc(var(--sidebar-collapsed-w) + 12px);
-  }
-  html[data-layout="right"][data-ws-display="sidebar"] #modal-backdrop.anchored {
-    padding-right: calc(var(--sidebar-w) + var(--ws-rail-w) + 12px);
-  }
-  html[data-layout="right"][data-ws-display="sidebar"][data-collapsed="true"] #modal-backdrop.anchored {
-    padding-right: calc(var(--sidebar-collapsed-w) + var(--ws-rail-w) + 12px);
+    padding-top: 44px;
   }
 
   .modal-card {
@@ -3390,11 +3630,11 @@
     transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out);
   }
   .modal-card.popover {
-    max-width: 276px;
+    max-width: 282px;
     padding: 6px;
     gap: 2px;
     border-radius: var(--radius-md);
-    transform-origin: top right;
+    transform-origin: top left;
     transform: translateY(-6px) scale(0.96);
   }
   #modal-backdrop.open .modal-card.popover {
@@ -4026,9 +4266,19 @@
 </style>
 </head>
 <body>
+<!-- TOP-EDGE RESIZE STRIP (hidden when maximized so y=0 hits controls directly) -->
+<div id="win-resize-top" aria-hidden="true">
+  <div class="win-resize-nw" data-resize="nw"></div>
+  <div class="win-resize-n" data-resize="n"></div>
+  <div class="win-resize-ne" data-resize="ne"></div>
+</div>
 <div id="shell">
   <!-- WORKSPACE ICON RAIL (Opera GX style, when workspace_display === "sidebar") -->
   <nav id="ws-rail" aria-label="Barre latérale des espaces">
+    <button id="ws-rail-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
+    <div class="ws-rail-brand-divider" aria-hidden="true"></div>
     <div id="ws-rail-list" class="ws-rail-list">
       <div id="ws-rail-indicator" class="ws-rail-indicator" aria-hidden="true"></div>
     </div>
@@ -4045,8 +4295,11 @@
     </button>
   </nav>
 
-  <!-- TOP STRIP (Top Layout only) -->
-  <div id="topstrip">
+  <!-- TOP STRIP (Top Layout only — integrated window titlebar & tabs) -->
+  <div id="topstrip" data-drag-region="true">
+    <button id="top-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
     <button id="top-ws-btn" class="top-ws-btn" title="Espaces">
       <span class="ws-dot" id="top-ws-dot"></span>
       <span class="ws-icon" id="top-ws-icon">🌐</span>
@@ -4054,21 +4307,33 @@
       <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <div id="top-ws-drop-bar" class="top-ws-drop-bar"></div>
-    <div id="top-tabs-track" class="top-tabs-track">
+    <div id="top-tabs-track" class="top-tabs-track" data-drag-region="true">
       <div id="top-tabs-scroll" class="top-tabs-scroll" role="tablist">
         <div id="top-tab-indicator" class="sliding-top-indicator" aria-hidden="true"></div>
       </div>
       <button id="top-new-tab-btn" class="icon-btn top-new-tab-btn" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       </button>
+      <div id="top-drag-spacer" class="top-drag-spacer" data-drag-region="true"></div>
+    </div>
+    <div id="top-win-controls" class="win-controls" aria-label="Contrôles de fenêtre">
+      <button type="button" class="win-btn win-min" data-win-action="minimize" title="Réduire" aria-label="Réduire">
+        <svg viewBox="0 0 10 10"><path d="M1 5h8" shape-rendering="crispEdges"/></svg>
+      </button>
+      <button type="button" class="win-btn win-max" data-win-action="maximize" title="Agrandir" aria-label="Agrandir">
+        <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="0.6"/></svg>
+      </button>
+      <button type="button" class="win-btn win-close" data-win-action="close" title="Fermer" aria-label="Fermer">
+        <svg viewBox="0 0 10 10"><path d="M1.5 1.5 8.5 8.5M8.5 1.5l-7 7"/></svg>
+      </button>
     </div>
   </div>
 
   <!-- SIDEBAR (Left / Right Layouts) -->
   <aside id="sidebar" aria-label="Espaces et onglets">
-    <div class="sidebar-top">
-      <button id="collapse-btn" class="icon-btn" title="Replier / déplier la barre (Ctrl+B)" aria-label="Replier la barre latérale">
-        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    <div class="sidebar-top" data-drag-region="true">
+      <button id="sb-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+        <img src="/logo.png" alt="Chromanion" />
       </button>
       <button id="sidebar-ws-btn" class="ws-selector" title="Changer d'espace" aria-expanded="false">
         <span class="ws-dot" id="sb-ws-dot"></span>
@@ -4081,6 +4346,9 @@
         <span class="ws-dot" id="sb-ws-heading-dot"></span>
         <span class="ws-name" id="sb-ws-heading-name">Espace principal</span>
         <span class="ws-count" id="sb-ws-heading-count">1</span>
+      </button>
+      <button id="collapse-btn" class="icon-btn" title="Replier / déplier la barre (Ctrl+B)" aria-label="Replier la barre latérale">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
       </button>
     </div>
 
@@ -4130,8 +4398,11 @@
     </div>
   </aside>
 
-  <!-- ULTRA-CLEAN TOOLBAR -->
-  <header id="toolbar">
+  <!-- ULTRA-CLEAN TOOLBAR (acts as integrated titlebar in Left / Right layouts) -->
+  <header id="toolbar" data-drag-region="true">
+    <button id="tb-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
     <div class="nav-group">
       <button id="btn-back" class="icon-btn" title="Précédent (Alt+←)" aria-label="Précédent">
         <svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
@@ -4144,7 +4415,7 @@
       </button>
     </div>
 
-    <div class="omnibox-wrap">
+    <div class="omnibox-wrap" data-drag-region="true">
       <form id="omnibox-form" class="omnibox-form">
         <span class="omnibox-leading" aria-hidden="true">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -4174,8 +4445,17 @@
         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
         <span id="tb-dl-badge" class="dl-badge"></span>
       </button>
-      <button id="btn-app-menu" class="icon-btn" title="Menu Chromanion" aria-label="Menu Chromanion">
-        <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+    </div>
+
+    <div id="tb-win-controls" class="win-controls" aria-label="Contrôles de fenêtre">
+      <button type="button" class="win-btn win-min" data-win-action="minimize" title="Réduire" aria-label="Réduire">
+        <svg viewBox="0 0 10 10"><path d="M1 5h8" shape-rendering="crispEdges"/></svg>
+      </button>
+      <button type="button" class="win-btn win-max" data-win-action="maximize" title="Agrandir" aria-label="Agrandir">
+        <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="0.6"/></svg>
+      </button>
+      <button type="button" class="win-btn win-close" data-win-action="close" title="Fermer" aria-label="Fermer">
+        <svg viewBox="0 0 10 10"><path d="M1.5 1.5 8.5 8.5M8.5 1.5l-7 7"/></svg>
       </button>
     </div>
     <div id="toolbar-progress" class="toolbar-progress" aria-hidden="true">
@@ -5240,6 +5520,35 @@
     dd.appendChild(foot);
   }
 
+  function syncBrandMenuButtons() {
+    const isOpen = !!(activeModal && activeModal.type === "app_menu");
+    document.querySelectorAll(".brand-menu-btn").forEach(btn => {
+      btn.classList.toggle("menu-open", isOpen);
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+  }
+
+  function syncWindowControls() {
+    if (!state) return;
+    const isMax = !!state.is_maximized;
+    const isFocused = state.is_focused !== false;
+    const html = document.documentElement;
+    html.dataset.maximized = isMax ? "true" : "false";
+    html.dataset.windowFocused = isFocused ? "true" : "false";
+    const maxGlyph = isMax
+      ? '<svg viewBox="0 0 10 10"><rect x="1.5" y="3" width="5.5" height="5.5" rx="0.5"/><path d="M3 3V2a.5.5 0 0 1 .5-.5H8a.5.5 0 0 1 .5.5v4.5a.5.5 0 0 1-.5.5H7"/></svg>'
+      : '<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="0.6"/></svg>';
+    const maxLabel = isMax ? "Restaurer" : "Agrandir";
+    document.querySelectorAll('.win-btn[data-win-action="maximize"]').forEach(btn => {
+      if (btn.dataset.maxState !== (isMax ? "1" : "0")) {
+        btn.dataset.maxState = isMax ? "1" : "0";
+        btn.innerHTML = maxGlyph;
+        btn.title = maxLabel;
+        btn.setAttribute("aria-label", maxLabel);
+      }
+    });
+  }
+
   /* ================= MODALS & POPOVER ================= */
   function openModal(modalObj) {
     clearTimeout(modalCloseTimer);
@@ -5258,6 +5567,7 @@
     const wsWrap = document.getElementById("ws-inline-wrap");
     if (wsWrap) wsWrap.classList.remove("open");
     document.getElementById("sidebar-ws-btn").setAttribute("aria-expanded", "false");
+    syncBrandMenuButtons();
     send({ cmd: "set_overlay_open", open: true });
     renderModal();
   }
@@ -5265,6 +5575,7 @@
   function closeModal(immediate = false) {
     if (!activeModal) return;
     activeModal = null;
+    syncBrandMenuButtons();
     const backdrop = document.getElementById("modal-backdrop");
     const card = document.getElementById("modal-card");
     backdrop.classList.remove("open");
@@ -5337,6 +5648,7 @@
     html.dataset.bookmarksBar = state.settings.show_bookmarks_bar ? "true" : "false";
     html.dataset.private = state.is_private ? "true" : "false";
     html.dataset.activeInternal = state.active_is_internal ? "true" : "false";
+    syncWindowControls();
     const accentPref = state.settings.accent_mode || "workspace";
     const resolvedAccent = state.is_private
       ? "#9d86f5"
@@ -9208,6 +9520,33 @@
     };
 
     if (activeModal.type === "app_menu") {
+      const brandHead = document.createElement("div");
+      brandHead.className = "app-menu-brand";
+      const brandImg = document.createElement("img");
+      brandImg.src = "/logo.png";
+      brandImg.alt = "Chromanion";
+      const brandInfo = document.createElement("div");
+      brandInfo.className = "app-menu-brand-info";
+      const brandName = document.createElement("div");
+      brandName.className = "app-menu-brand-name";
+      brandName.textContent = "Chromanion";
+      const brandSub = document.createElement("div");
+      brandSub.className = "app-menu-brand-sub";
+      brandSub.textContent = state.is_private
+        ? "Navigation privée"
+        : `v${state.app_version || "0.1.0"}`;
+      brandInfo.append(brandName, brandSub);
+      const quickSettings = document.createElement("button");
+      quickSettings.className = "app-menu-quick-settings";
+      quickSettings.title = "Ouvrir les paramètres (Ctrl+,)";
+      quickSettings.innerHTML = `${iconSvg("settings", "icon-xs")}<span>Paramètres</span>`;
+      quickSettings.addEventListener("click", () => {
+        closeModal();
+        send({ cmd: "open_settings", section: "resources" });
+      });
+      brandHead.append(brandImg, brandInfo, quickSettings);
+      card.appendChild(brandHead);
+
       const list = document.createElement("div");
       list.className = "menu-list";
 
@@ -9351,7 +9690,15 @@
       addMenuRow(list, {
         icon: "settings",
         label: "Paramètres",
+        kbd: "Ctrl+,",
         onClick: () => { closeModal(); send({ cmd: "open_settings", section: "resources" }); },
+      });
+      addMenuRow(list, {
+        icon: "x",
+        label: "Fermer la fenêtre",
+        kbd: "Ctrl+Shift+W",
+        danger: true,
+        onClick: () => { closeModal(); send({ cmd: "close_window" }); },
       });
 
       card.appendChild(list);
@@ -10170,15 +10517,102 @@
   document.getElementById("sidebar-ram-btn").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_settings", section: "resources" }); });
   document.getElementById("sidebar-sleep-btn").addEventListener("click", () => send({ cmd: "unload_other_tabs" }));
 
-  // Toolbar right actions
+  // Toolbar right actions & top-left Chromanion menu buttons
   document.getElementById("btn-windows").addEventListener("click", () => openModal({ type: "windows" }));
   document.getElementById("btn-downloads-toolbar").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_downloads" }); });
-  document.getElementById("btn-app-menu").addEventListener("click", () => {
-    if (activeModal && activeModal.type === "app_menu") {
-      closeModal();
-    } else {
-      openModal({ type: "app_menu" });
+  document.querySelectorAll(".brand-menu-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (activeModal && activeModal.type === "app_menu") {
+        closeModal();
+      } else {
+        openModal({ type: "app_menu" });
+      }
+    });
+    btn.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        closeOmniboxDropdown(true);
+        closeModal(true);
+        send({ cmd: "open_settings", section: "resources" });
+      }
+    });
+  });
+
+  // Custom frameless window controls (minimize, maximize/restore, close)
+  document.querySelectorAll(".win-btn[data-win-action]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.winAction;
+      if (act === "minimize") send({ cmd: "minimize_window" });
+      else if (act === "maximize") send({ cmd: "toggle_maximize_window" });
+      else if (act === "close") send({ cmd: "close_window" });
+    });
+  });
+
+  // Top-edge resize handle (unmaximized borderless window)
+  const topResizeStrip = document.getElementById("win-resize-top");
+  if (topResizeStrip) {
+    topResizeStrip.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      const dir = e.target && e.target.dataset ? e.target.dataset.resize : null;
+      if (dir) {
+        e.preventDefault();
+        send({ cmd: "start_window_resize", direction: dir });
+      }
+    });
+  }
+
+  // Native titlebar drag, double-click maximize/restore, and right-click system menu
+  const DRAG_INTERACTIVE_SELECTOR =
+    "button, input, a, select, textarea, .tab-row, .top-tab, .pinned-tile, .omnibox-form, .ws-selector, .top-ws-btn, .win-controls, .brand-menu-btn, .top-ws-drop-bar, [draggable='true']";
+
+  function isDragRegionEvent(e) {
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return false;
+    const region = target.closest("[data-drag-region='true']");
+    if (!region) return false;
+    // In top layout, only #topstrip acts as the window titlebar; #toolbar stays static
+    if (state && state.settings && state.settings.layout === "top" && region.closest("#toolbar")) {
+      return false;
     }
+    if (target.closest(DRAG_INTERACTIVE_SELECTOR)) return false;
+    return true;
+  }
+
+  let pendingWinDrag = null;
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !isDragRegionEvent(e)) return;
+    if (e.detail >= 2) {
+      pendingWinDrag = null;
+      return;
+    }
+    pendingWinDrag = { x: e.clientX, y: e.clientY };
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!pendingWinDrag) return;
+    if ((e.buttons & 1) === 0) {
+      pendingWinDrag = null;
+      return;
+    }
+    const dx = e.clientX - pendingWinDrag.x;
+    const dy = e.clientY - pendingWinDrag.y;
+    if (dx * dx + dy * dy >= 9) {
+      pendingWinDrag = null;
+      send({ cmd: "start_window_drag" });
+    }
+  });
+  document.addEventListener("mouseup", () => {
+    pendingWinDrag = null;
+  });
+  document.addEventListener("dblclick", (e) => {
+    if (e.button !== 0 || !isDragRegionEvent(e)) return;
+    pendingWinDrag = null;
+    e.preventDefault();
+    send({ cmd: "toggle_maximize_window" });
+  });
+  document.addEventListener("contextmenu", (e) => {
+    if (!isDragRegionEvent(e)) return;
+    e.preventDefault();
+    send({ cmd: "open_window_system_menu" });
   });
 
   // New Tab quiet links
@@ -10187,7 +10621,7 @@
   document.getElementById("nt-open-resources").addEventListener("click", () => send({ cmd: "open_settings", section: "resources" }));
 
   // Trailing drop area for tabs
-  ["sidebar-tabs", "top-tabs-scroll", "top-tabs-track"].forEach(containerId => {
+  ["sidebar-tabs", "top-tabs-scroll", "top-tabs-track", "top-drag-spacer"].forEach(containerId => {
     const el = document.getElementById(containerId);
     if (!el) return;
     el.addEventListener("dragover", (e) => {
@@ -10207,15 +10641,7 @@
     });
   });
 
-  // Top tab strip ergonomics: double-click empty space opens a new tab, mouse wheel scrolls horizontally
-  const topTabsTrack = document.getElementById("top-tabs-track");
-  if (topTabsTrack) {
-    topTabsTrack.addEventListener("dblclick", (e) => {
-      if (e.target === topTabsTrack) {
-        send({ cmd: "new_tab" });
-      }
-    });
-  }
+  // Top tab strip ergonomics: mouse wheel scrolls horizontally (empty space double-click maximizes window)
   const topTabsScroll = document.getElementById("top-tabs-scroll");
   if (topTabsScroll) {
     let topScrollRaf = 0;
