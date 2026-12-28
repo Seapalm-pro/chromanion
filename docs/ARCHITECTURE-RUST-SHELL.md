@@ -65,6 +65,8 @@
 | [`rust-shell/src/ipc.rs`](../rust-shell/src/ipc.rs) | Contrats JSON typés `FromUi`, `FromContent`, `UiSnapshot`, `UiTab`, `UiWorkspace`, `UiExtension`. |
 | [`rust-shell/src/resources.rs`](../rust-shell/src/resources.rs) | Détection audio native WebView2 (`ICoreWebView2_8::IsDocumentPlayingAudio`) et mesure RAM de l'arbre de processus Windows (`CreateToolhelp32Snapshot` + `K32GetProcessMemoryInfo`). |
 | [`rust-shell/src/theme.rs`](../rust-shell/src/theme.rs) | Lecture du thème Windows (`HKCU\...\Personalize\AppsUseLightTheme`). |
+| [`rust-shell/src/os_integration.rs`](../rust-shell/src/os_integration.rs) | Intégration OS Windows : parsing CLI (URLs + fichiers `.html`/`.pdf`), instance unique par profil (Mutex + Named Pipe local avec `AllowSetForegroundWindow`), enregistrement `RegisteredApplications` / `StartMenuInternet` / `ProgIDs` (`http`, `https`, `.html`, `.pdf`). |
+| [`rust-shell/installer/chromanion.iss`](../rust-shell/installer/chromanion.iss) | Installateur Windows Inno Setup 6 (+ script `installer/build-installer.ps1`) inscrivant `http`, `https`, `.html`, `.pdf` dans le registre Windows (`HKA`). |
 | [`rust-shell/src/extensions/mod.rs`](../rust-shell/src/extensions/mod.rs) | Registre (`extensions.json`), téléchargeur CRX3 Chrome Web Store, extraction ZIP sécurisée, résolution i18n, patching manifest/SW/HTML/CSP/`exclude_matches`, service d'icônes. |
 | [`rust-shell/src/extensions/bridge.rs`](../rust-shell/src/extensions/bridge.rs) | Serveur loopback HTTP/1.1 + SSE (`127.0.0.1:0`, jeton aléatoire par session `X-Chromanion-Token`). |
 | [`rust-shell/src/extensions/shim.js`](../rust-shell/src/extensions/shim.js) | Shim `chrome.*` injecté dans les SW et pages d'extension (`tabs`, `tabGroups`, `windows`, `action`, `commands`, `contextMenus`, `sessions`, `notifications`, stubs `sidePanel`/`idle`/`privacy`, sync d'IDs WebView2). |
@@ -90,6 +92,7 @@ node tests/verify-deferred.mjs          # 1 actif chargé, 4 différés = 0 requ
 node tests/verify-unfocused-startup.mjs # démarrage réduit/sans focus = 0 requête globale
 node tests/verify-memory-saver.mjs      # mise en veille auto après délai + réveil propre
 node tests/verify-extension-bridge.mjs  # Service Worker MV3 réel via pont chrome.*
+node tests/verify-os-integration.mjs    # arguments CLI (URL/.html/.pdf) + instance unique Named Pipe
 ```
 
 Variables d'environnement utiles en test/dev :

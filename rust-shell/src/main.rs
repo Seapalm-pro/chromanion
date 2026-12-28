@@ -5,6 +5,7 @@ mod extensions;
 mod favicons;
 mod importer;
 mod ipc;
+mod os_integration;
 mod places;
 mod resources;
 mod state;
@@ -33,6 +34,13 @@ use importer::{
     DetectedProfile, ExtractedBrowserData, ImportOptions, ImportReport,
 };
 use ipc::{FromContent, FromUi, UiSnapshot};
+use os_integration::{
+    acquire_single_instance_or_forward, init_windows_app_id, query_os_registration_status,
+    register_current_exe_in_hkcu, unregister_from_hkcu, ExternalLaunchRequest, LaunchArgs,
+    OsRegistrationStatus, SingleInstanceGuard, SingleInstanceOutcome,
+};
+#[cfg(target_os = "windows")]
+use os_integration::bring_hwnd_to_foreground;
 use places::{AutocompleteFilters, ClearHistoryRange, OpenTabCandidate, PlacesStore};
 use resources::{is_webview_playing_audio, measure_browser_ram, ResourceSnapshot};
 use serde_json::{json, Value};
@@ -42,7 +50,8 @@ use state::{
     normalize_newtab_wallpaper_gallery, normalize_newtab_wallpaper_preset, normalize_startup_urls,
     resolve_address, step_zoom_percent, upgrade_url_https_if_needed, BrowserSettings, LayoutMode,
     NewTabTilesSource, NewTabWallpaperMode, SessionState, StateMutation, Tab, TabLoadState,
-    ThemePreference, WorkspaceDisplayMode, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL,
+    ThemePreference, WorkspaceDisplayMode, BOOKMARKS_URL, DEFAULT_SEARCH_TEMPLATE, HISTORY_URL,
+    NEWTAB_URL,
 };
 use webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
@@ -1199,6 +1208,7 @@ enum UserEvent {
         options: ImportOptions,
         extracted: ExtractedBrowserData,
     },
+    ExternalLaunch(ExternalLaunchRequest),
     ExitClearComplete {
         win_id: u64,
     },
@@ -1383,6 +1393,8 @@ struct BrowserRuntime {
     detected_profiles: Vec<DetectedProfile>,
     import_in_progress: bool,
     last_import_report: Option<ImportReport>,
+    os_registration: OsRegistrationStatus,
+    _single_instance_guard: Option<SingleInstanceGuard>,
     webview2_version: String,
     data_dir: PathBuf,
     system_dark: bool,
@@ -1944,6 +1956,9 @@ impl BrowserRuntime {
         if let Some(inst) = self.windows.get_mut(&win_id) {
             if !headless {
                 inst.window.set_minimized(false);
+                inst.window.set_visible(true);
+                #[cfg(target_os = "windows")]
+                bring_hwnd_to_foreground(inst.window.hwnd());
                 inst.window.set_focus();
             }
             inst.window_minimized = false;
@@ -1954,6 +1969,197 @@ impl BrowserRuntime {
             if !is_private {
                 self.session.active_window_id = win_id;
             }
+            self.sync_active_webview(win_id);
+            self.push_ui_state(win_id);
+        }
+    }
+
+    /// Handles a launch forwarded from a secondary process over the single-instance Named Pipe
+    /// (e.g. clicking a link in Discord/Outlook/VS Code or double-clicking a local `.html`/`.pdf`).
+    fn handle_external_launch(
+        &mut self,
+        req: ExternalLaunchRequest,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+    ) {
+        let https_only = self.session.settings.https_only_mode;
+        let urls: Vec<String> = req
+            .urls
+            .into_iter()
+            .filter(|u| !u.trim().is_empty())
+            .map(|u| upgrade_url_https_if_needed(&u, https_only))
+            .collect();
+        let should_focus = req.activate && !req.start_minimized;
+
+        if req.private {
+            let existing_private = if req.new_window {
+                None
+            } else {
+                self.last_focused_window_id
+                    .filter(|id| {
+                        self.windows.contains_key(id) && self.session.is_window_private(*id)
+                    })
+                    .or_else(|| {
+                        self.session
+                            .windows
+                            .iter()
+                            .find(|w| w.is_private && self.windows.contains_key(&w.id))
+                            .map(|w| w.id)
+                    })
+            };
+
+            if let Some(win_id) = existing_private {
+                self.open_external_urls_in_window(win_id, urls, should_focus);
+            } else {
+                let initial_urls = if urls.is_empty() {
+                    vec![NEWTAB_URL.to_string()]
+                } else {
+                    urls
+                };
+                self.open_new_window(true, initial_urls, should_focus, self.target_window_id(), elwt);
+            }
+            return;
+        }
+
+        if req.new_window {
+            let initial_urls = if urls.is_empty() {
+                vec![NEWTAB_URL.to_string()]
+            } else {
+                urls
+            };
+            self.open_new_window(
+                false,
+                initial_urls,
+                should_focus,
+                self.target_window_id(),
+                elwt,
+            );
+            return;
+        }
+
+        let target_normal = self
+            .last_focused_window_id
+            .filter(|id| self.windows.contains_key(id) && !self.session.is_window_private(*id))
+            .or_else(|| {
+                let aid = self.session.active_window_id;
+                if self.windows.contains_key(&aid) && !self.session.is_window_private(aid) {
+                    Some(aid)
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                self.session
+                    .windows
+                    .iter()
+                    .find(|w| !w.is_private && self.windows.contains_key(&w.id))
+                    .map(|w| w.id)
+            });
+
+        if let Some(win_id) = target_normal {
+            self.open_external_urls_in_window(win_id, urls, should_focus);
+        } else {
+            let initial_urls = if urls.is_empty() {
+                vec![NEWTAB_URL.to_string()]
+            } else {
+                urls
+            };
+            self.open_new_window(
+                false,
+                initial_urls,
+                should_focus,
+                self.target_window_id(),
+                elwt,
+            );
+        }
+    }
+
+    fn open_external_urls_in_window(
+        &mut self,
+        win_id: u64,
+        urls: Vec<String>,
+        should_focus: bool,
+    ) {
+        let Some(ws_id) = self.session.window(win_id).map(|w| w.active_workspace_id) else {
+            return;
+        };
+        let is_private = self.session.is_window_private(win_id);
+
+        if !urls.is_empty() {
+            let mut created_ids: Vec<u64> = Vec::new();
+            let mut active_changed = false;
+
+            // If the active workspace only holds a solitary untouched New Tab, replace it
+            // with the first external URL instead of leaving an empty New Tab behind.
+            let solitary_newtab_id = self
+                .session
+                .window(win_id)
+                .and_then(|w| w.active_workspace())
+                .and_then(|ws| {
+                    if ws.tabs.len() == 1 && ws.tabs[0].url == NEWTAB_URL {
+                        Some(ws.tabs[0].id)
+                    } else {
+                        None
+                    }
+                });
+
+            for (idx, url) in urls.into_iter().enumerate() {
+                if idx == 0 {
+                    if let Some(reuse_id) = solitary_newtab_id {
+                        if let Some(ws) = self
+                            .session
+                            .window_mut(win_id)
+                            .and_then(|w| w.active_workspace_mut())
+                        {
+                            ws.tabs[0] = Tab::from_url(reuse_id, url.clone(), false);
+                            ws.active_tab_id = Some(reuse_id);
+                            active_changed = true;
+                        }
+                        self.broadcast_tab_updated(reuse_id, json!({ "url": url }));
+                        continue;
+                    }
+                    let (new_id, mut m) = self.session.open_tab(win_id, ws_id, url, false);
+                    created_ids.push(new_id);
+                    active_changed |= m.active_tab_changed;
+                    m.dirty = false;
+                } else {
+                    // Additional URLs stay strictly Deferred in the background until clicked.
+                    let (new_id, _m) = self.session.open_tab(win_id, ws_id, url, true);
+                    created_ids.push(new_id);
+                }
+            }
+
+            for tid in created_ids {
+                if let Some((wid, w, t)) = self.session.find_tab(tid) {
+                    let tj = self.tab_to_chrome_json(wid, w, t);
+                    self.bridge
+                        .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                }
+            }
+
+            if active_changed {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    inst.overlay_open = false;
+                    inst.blocked_popup_url = None;
+                }
+                self.close_app_menu(win_id, false);
+                self.close_extension_popup(win_id);
+                if let Some(aid) = self.session.window(win_id).and_then(|w| w.active_tab_id()) {
+                    self.bridge.broadcast_event(
+                        "tabs.onActivated",
+                        json!({ "tabId": aid, "windowId": win_id }),
+                        None,
+                    );
+                }
+            }
+
+            if !is_private {
+                self.save_session();
+            }
+        }
+
+        if should_focus {
+            self.focus_window(win_id);
+        } else {
             self.sync_active_webview(win_id);
             self.push_ui_state(win_id);
         }
@@ -2079,6 +2285,7 @@ impl BrowserRuntime {
             self.newtab_status.as_deref(),
             self.import_in_progress,
             self.last_import_report.clone(),
+            self.os_registration.clone(),
             !inst.has_ever_focused,
             inst.window.is_maximized(),
             inst.window_fullscreen,
@@ -6618,14 +6825,41 @@ impl BrowserRuntime {
             }
             FromUi::OpenDefaultAppsSettings => {
                 match open_default_apps_settings() {
-                    Ok(()) => {
+                    Ok(status) => {
+                        self.os_registration = status;
                         self.settings_status = Some(
-                            "Paramètres Windows « Applications par défaut » ouverts.".to_string(),
+                            "Chromanion enregistré dans Windows (http, https, .html, .pdf) — Paramètres « Applications par défaut » ouverts."
+                                .to_string(),
                         );
                     }
                     Err(e) => self.settings_status = Some(e),
                 }
-                self.push_ui_state(win_id);
+                self.push_ui_state_all();
+            }
+            FromUi::RegisterOsAssociations => {
+                match register_current_exe_in_hkcu() {
+                    Ok(_) => {
+                        self.os_registration = query_os_registration_status();
+                        self.settings_status = Some(
+                            "Associations Windows enregistrées (http, https, .html, .pdf)."
+                                .to_string(),
+                        );
+                    }
+                    Err(e) => self.settings_status = Some(e),
+                }
+                self.push_ui_state_all();
+            }
+            FromUi::UnregisterOsAssociations => {
+                match unregister_from_hkcu() {
+                    Ok(()) => {
+                        self.os_registration = query_os_registration_status();
+                        self.settings_status = Some(
+                            "Enregistrement utilisateur Windows supprimé.".to_string(),
+                        );
+                    }
+                    Err(e) => self.settings_status = Some(e),
+                }
+                self.push_ui_state_all();
             }
             FromUi::ClearBrowsingData {
                 range,
@@ -7541,27 +7775,122 @@ fn parse_css_color_rgba(css: &str) -> [u8; 4] {
     [0, 0, 0, 0]
 }
 
+fn apply_startup_urls_to_session(session: &mut SessionState, raw_urls: &[String]) {
+    if raw_urls.is_empty() {
+        return;
+    }
+    let https_only = session.settings.https_only_mode;
+    let urls: Vec<String> = raw_urls
+        .iter()
+        .filter(|u| !u.trim().is_empty())
+        .map(|u| upgrade_url_https_if_needed(u, https_only))
+        .collect();
+    if urls.is_empty() {
+        return;
+    }
+
+    let win_id = session.active_window_id;
+    let Some(ws_id) = session.window(win_id).map(|w| w.active_workspace_id) else {
+        return;
+    };
+
+    let solitary_newtab_id = session
+        .window(win_id)
+        .and_then(|w| w.active_workspace())
+        .and_then(|ws| {
+            if ws.tabs.len() == 1 && ws.tabs[0].url == NEWTAB_URL {
+                Some(ws.tabs[0].id)
+            } else {
+                None
+            }
+        });
+
+    for (idx, url) in urls.into_iter().enumerate() {
+        if idx == 0 {
+            if let Some(reuse_id) = solitary_newtab_id {
+                if let Some(ws) = session
+                    .window_mut(win_id)
+                    .and_then(|w| w.active_workspace_mut())
+                {
+                    ws.tabs[0] = Tab::from_url(reuse_id, url, false);
+                    ws.active_tab_id = Some(reuse_id);
+                }
+            } else {
+                let _ = session.open_tab(win_id, ws_id, url, false);
+            }
+        } else {
+            // Preserve strict deferred loading: extra CLI URLs stay Deferred until clicked.
+            let _ = session.open_tab(win_id, ws_id, url, true);
+        }
+    }
+}
+
 fn main() -> wry::Result<()> {
+    init_windows_app_id();
+
     let data_dir = default_data_dir();
+    let launch_args = LaunchArgs::from_env(DEFAULT_SEARCH_TEMPLATE);
+
+    if launch_args.register_os {
+        match register_current_exe_in_hkcu() {
+            Ok(exe) => {
+                eprintln!(
+                    "[chromanion] Registered OS browser & file associations in HKCU for {}",
+                    exe.display()
+                );
+                return Ok(());
+            }
+            Err(err) => {
+                eprintln!("[chromanion] Failed to register OS associations: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if launch_args.unregister_os {
+        match unregister_from_hkcu() {
+            Ok(()) => {
+                eprintln!("[chromanion] Unregistered OS browser & file associations from HKCU.");
+                return Ok(());
+            }
+            Err(err) => {
+                eprintln!("[chromanion] Failed to unregister OS associations: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    let user_data_dir = data_dir.join("User Data");
+    let _ = std::fs::create_dir_all(&user_data_dir);
+
+    // Single-instance check BEFORE creating WebContext or touching User Data!
+    // Clicking a link from Discord/Outlook/VS Code forwards the URL to the already-running
+    // primary instance over a profile-scoped Windows Named Pipe and exits cleanly.
+    let single_instance_guard = if launch_args.disable_single_instance {
+        None
+    } else {
+        let req = launch_args.to_external_launch_request();
+        match acquire_single_instance_or_forward(&data_dir, &req) {
+            SingleInstanceOutcome::Primary(guard) => Some(guard),
+            SingleInstanceOutcome::ForwardedToPrimary => return Ok(()),
+        }
+    };
+
     let session_path = data_dir.join("session.json");
     let bookmarks_path = data_dir.join("bookmarks.json");
     let history_path = data_dir.join("history.json");
     let downloads_path = data_dir.join("downloads.json");
-    let user_data_dir = data_dir.join("User Data");
-    let _ = std::fs::create_dir_all(&user_data_dir);
 
     let places = PlacesStore::load_or_default(&bookmarks_path, &history_path);
 
-    let start_private = std::env::args().any(|a| a == "--private" || a == "--incognito")
-        || std::env::var("CHROMANION_SHELL_PRIVATE")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+    let start_private = launch_args.private;
 
     let mut session = if start_private {
         SessionState::new_private_with_settings_from(&session_path)
     } else {
         SessionState::load_or_default(&session_path)
     };
+
+    apply_startup_urls_to_session(&mut session, &launch_args.urls);
 
     if let Ok(raw_timeout) = std::env::var("CHROMANION_SHELL_MEMORY_TIMEOUT_SECS") {
         if let Ok(secs) = raw_timeout.trim().parse::<u64>() {
@@ -7571,18 +7900,20 @@ fn main() -> wry::Result<()> {
     }
     let system_dark = theme::is_system_dark_mode();
 
-    let start_minimized = std::env::args().any(|a| a == "--start-minimized")
-        || std::env::var("CHROMANION_SHELL_START_MINIMIZED")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
-
-    let headless = std::env::args().any(|a| a == "--headless")
-        || std::env::var("CHROMANION_SHELL_HEADLESS")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+    let start_minimized = launch_args.start_minimized;
+    let headless = launch_args.headless;
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+
+    // Start the single-instance Named Pipe server immediately so any rapid secondary launch
+    // queues into our event loop even while WebView2 finishes initializing.
+    if let Some(ref guard) = single_instance_guard {
+        let ipc_proxy = proxy.clone();
+        guard.start_ipc_server(move |req| {
+            ipc_proxy.send_event(UserEvent::ExternalLaunch(req)).is_ok()
+        });
+    }
 
     #[cfg(target_os = "windows")]
     let (app_icon_small, app_icon_big) = load_windows_app_icons();
@@ -7694,6 +8025,8 @@ fn main() -> wry::Result<()> {
         detected_profiles: Vec::new(),
         import_in_progress: false,
         last_import_report: None,
+        os_registration: query_os_registration_status(),
+        _single_instance_guard: single_instance_guard,
         webview2_version: webview2_runtime_version(),
         data_dir,
         system_dark,
@@ -7851,6 +8184,11 @@ fn main() -> wry::Result<()> {
                             runtime.last_focused_window_id = Some(win_id);
                             if !is_priv {
                                 runtime.session.active_window_id = win_id;
+                            }
+                            let latest_os = query_os_registration_status();
+                            if latest_os != runtime.os_registration {
+                                runtime.os_registration = latest_os;
+                                focus_changed = true;
                             }
                             runtime.bridge.broadcast_event(
                                 "windows.onFocusChanged",
@@ -8319,6 +8657,9 @@ fn main() -> wry::Result<()> {
                     extracted,
                 } => {
                     runtime.finish_browser_import(win_id, profile, options, extracted);
+                }
+                UserEvent::ExternalLaunch(req) => {
+                    runtime.handle_external_launch(req, elwt);
                 }
                 UserEvent::ExitClearComplete { win_id } => {
                     if runtime.close_window_immediate(win_id) {

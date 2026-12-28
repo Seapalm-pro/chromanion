@@ -75,20 +75,10 @@ where
     }
 }
 
-/// Opens Windows Default Apps settings so the user can configure Chromanion as default browser.
-pub fn open_default_apps_settings() -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer.exe")
-            .arg("ms-settings:defaultapps")
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Impossible d'ouvrir les paramètres Windows : {e}"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Err("Non supporté sur cette plateforme.".to_string())
-    }
+/// Registers Chromanion in Windows HKCU (if needed) and opens Windows Default Apps settings
+/// directly to Chromanion so the user can configure `http`, `https`, `.html`, and `.pdf`.
+pub fn open_default_apps_settings() -> Result<crate::os_integration::OsRegistrationStatus, String> {
+    crate::os_integration::register_and_open_default_apps()
 }
 
 /// Applies profile-wide WebView2 privacy, color scheme & autofill preferences

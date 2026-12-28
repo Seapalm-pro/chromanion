@@ -2,6 +2,7 @@ use crate::downloads::{DownloadItem, DownloadStatus};
 use crate::extensions::{extract_store_listing_id, InstalledExtension};
 use crate::favicons::FaviconStore;
 use crate::importer::{BrowserKind, ImportOptions, ImportReport};
+use crate::os_integration::OsRegistrationStatus;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
@@ -314,6 +315,8 @@ pub enum FromUi {
         json: String,
     },
     OpenDefaultAppsSettings,
+    RegisterOsAssociations,
+    UnregisterOsAssociations,
     ClearBrowsingData {
         range: ClearHistoryRange,
         clear_history: bool,
@@ -592,6 +595,7 @@ pub struct UiSnapshot {
     pub newtab_status: Option<String>,
     pub import_in_progress: bool,
     pub last_import_report: Option<ImportReport>,
+    pub os_registration: OsRegistrationStatus,
     pub site_favicons: HashMap<String, String>,
 }
 
@@ -618,6 +622,7 @@ impl UiSnapshot {
         newtab_status: Option<&str>,
         import_in_progress: bool,
         last_import_report: Option<ImportReport>,
+        os_registration: OsRegistrationStatus,
         awaiting_focus: bool,
         is_maximized: bool,
         is_fullscreen: bool,
@@ -880,6 +885,7 @@ impl UiSnapshot {
             } else {
                 last_import_report
             },
+            os_registration,
             site_favicons,
         })
     }

@@ -3828,6 +3828,23 @@
     border: 1px solid var(--border);
     color: var(--text);
   }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    line-height: 1.3;
+  }
+  .badge-ok {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    color: var(--accent);
+  }
 
   /* Accessible custom pill toggle switch */
   .toggle {
@@ -15136,17 +15153,59 @@
       const rDefBrowser = document.createElement("div");
       rDefBrowser.className = "pref-row";
       rDefBrowser.dataset.settingId = "default_browser";
-      rDefBrowser.innerHTML = `
-        <div class="pref-row-copy">
-          <div class="pref-row-label">Navigateur par défaut</div>
-          <div class="pref-row-hint">Définir Chromanion pour les liens web dans les paramètres Applications par défaut de Windows.</div>
-        </div>
-      `;
+      const osReg = state.os_registration || {};
+      const defCopy = document.createElement("div");
+      defCopy.className = "pref-row-copy";
+      const defTitleLine = document.createElement("div");
+      defTitleLine.className = "pref-row-label";
+      defTitleLine.style.display = "flex";
+      defTitleLine.style.alignItems = "center";
+      defTitleLine.style.gap = "8px";
+      defTitleLine.style.flexWrap = "wrap";
+      defTitleLine.appendChild(document.createTextNode("Navigateur par défaut"));
+      const defBadge = document.createElement("span");
+      defBadge.className = osReg.is_default_browser ? "badge badge-ok" : "badge";
+      if (osReg.is_default_browser) {
+        defBadge.textContent = "Actif";
+      } else if (osReg.is_registered) {
+        defBadge.textContent = "Enregistré dans Windows";
+      } else {
+        defBadge.textContent = "Non enregistré";
+      }
+      defTitleLine.appendChild(defBadge);
+      const defHint = document.createElement("div");
+      defHint.className = "pref-row-hint";
+      if (osReg.is_default_browser) {
+        const extras = [];
+        if (osReg.is_default_html) extras.push(".html");
+        if (osReg.is_default_pdf) extras.push(".pdf");
+        defHint.textContent = extras.length
+          ? `Chromanion ouvre vos liens web (http/https) et fichiers ${extras.join(", ")}.`
+          : "Chromanion est votre navigateur par défaut pour les liens web (http/https). Vous pouvez aussi associer .html et .pdf dans Windows.";
+      } else if (osReg.is_registered) {
+        defHint.textContent = "Chromanion est inscrit dans Windows (http, https, .html, .pdf). Cliquez pour le sélectionner dans Applications par défaut.";
+      } else {
+        defHint.textContent = "Inscrit Chromanion dans Windows (http, https, .html, .pdf) puis ouvre directement les paramètres Applications par défaut.";
+      }
+      defCopy.append(defTitleLine, defHint);
+      rDefBrowser.appendChild(defCopy);
+
+      const defActs = document.createElement("div");
+      defActs.className = "item-actions";
       const defBrowserBtn = document.createElement("button");
-      defBrowserBtn.className = "btn-secondary";
-      defBrowserBtn.innerHTML = `${iconSvg("externalLink", "icon-sm")}<span>Paramètres Windows</span>`;
+      defBrowserBtn.className = osReg.is_default_browser ? "btn-secondary btn-sm" : "btn-primary btn-sm";
+      defBrowserBtn.innerHTML = `${iconSvg("externalLink", "icon-xs")}<span>${osReg.is_default_browser ? "Paramètres Windows" : "Définir par défaut"}</span>`;
       defBrowserBtn.addEventListener("click", () => send({ cmd: "open_default_apps_settings" }));
-      rDefBrowser.appendChild(defBrowserBtn);
+      defActs.appendChild(defBrowserBtn);
+      if (osReg.registration_scope === "user") {
+        const unregBtn = document.createElement("button");
+        unregBtn.className = "btn-ghost btn-sm";
+        unregBtn.textContent = "Désinscrire";
+        unregBtn.title = "Retire l'inscription utilisateur Chromanion du registre Windows";
+        unregBtn.addEventListener("click", () => send({ cmd: "unregister_os_associations" }));
+        defActs.appendChild(unregBtn);
+      }
+      rDefBrowser.appendChild(defActs);
       portGroup.appendChild(rDefBrowser);
 
       const rBmPort = document.createElement("div");
