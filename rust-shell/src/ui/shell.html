@@ -4526,6 +4526,9 @@
     flex-direction: column;
     gap: 2px;
   }
+  .import-report-metric.warn .import-report-val {
+    color: var(--ws-amber);
+  }
   .import-report-val {
     font-size: 18px;
     font-weight: 600;
@@ -4541,9 +4544,50 @@
     padding: 10px 16px;
     background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
     border-top: 1px solid var(--border);
-    color: var(--text-muted);
+    color: var(--text);
     font-size: 12px;
     line-height: 1.5;
+  }
+  .import-lock-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--ws-amber);
+    background: color-mix(in srgb, var(--ws-amber) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ws-amber) 32%, transparent);
+    vertical-align: middle;
+  }
+  .import-lock-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px 11px 58px;
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .import-lock-banner-copy {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .import-lock-banner-copy svg.icon {
+    color: var(--ws-amber);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .import-lock-banner-sub {
+    color: var(--text-muted);
+    margin-top: 2px;
   }
   .import-empty-logos {
     display: flex;
@@ -9705,9 +9749,10 @@
     }
     if (settingsSection === "import") {
       const repSig = state.last_import_report
-        ? `${state.last_import_report.browser_label}:${state.last_import_report.bookmarks_imported}:${state.last_import_report.history_imported}:${state.last_import_report.cookies_imported}:${state.last_import_report.tabs_imported}:${state.last_import_report.downloads_imported}:${(state.last_import_report.warnings || []).length}`
+        ? `${state.last_import_report.browser_label}:${state.last_import_report.bookmarks_imported}:${state.last_import_report.history_imported}:${state.last_import_report.cookies_imported}:${state.last_import_report.cookies_locked ? 1 : 0}:${state.last_import_report.cookies_failed || 0}:${state.last_import_report.cookies_skipped_app_bound || 0}:${state.last_import_report.tabs_imported}:${state.last_import_report.downloads_imported}:${(state.last_import_report.warnings || []).length}`
         : "";
-      return `imp|run:${!!state.import_in_progress}|rep:${repSig}|bp:${browserProfiles.length}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}|opt:${JSON.stringify(importDraft)}|msg:${state.settings_status || ""}`;
+      const bpSig = browserProfiles.map(p => `${p.id}:${p.cookies_locked ? 1 : 0}`).join(",");
+      return `imp|run:${!!state.import_in_progress}|rep:${repSig}|bp:${bpSig}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}|opt:${JSON.stringify(importDraft)}|msg:${state.settings_status || ""}`;
     }
     if (settingsSection === "system") {
       return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
@@ -11765,6 +11810,46 @@
         `;
         const repActs = document.createElement("div");
         repActs.className = "item-actions";
+        if (rep.cookies_locked) {
+          const matchingProf = browserProfiles.find(
+            p => p.browser_label === rep.browser_label && p.profile_name === rep.profile_name
+          );
+          if (matchingProf && !matchingProf.cookies_locked) {
+            const retryCk = document.createElement("button");
+            retryCk.className = "btn-primary btn-sm";
+            retryCk.disabled = !!state.import_in_progress;
+            retryCk.innerHTML = `${iconSvg("lock", "icon-xs")}<span>Importer les cookies maintenant</span>`;
+            retryCk.addEventListener("click", () => {
+              send({
+                cmd: "import_from_browser",
+                profile_id: matchingProf.id,
+                custom_browser: null,
+                custom_path: null,
+                options: {
+                  bookmarks: false,
+                  history: false,
+                  cookies: true,
+                  open_tabs: false,
+                  tabs_in_new_workspace: false,
+                  downloads: false,
+                  search_engine: false,
+                },
+              });
+            });
+            repActs.appendChild(retryCk);
+          } else {
+            const recheckBtn = document.createElement("button");
+            recheckBtn.className = "btn-secondary btn-sm";
+            recheckBtn.disabled = browserProfilesScanning || !!state.import_in_progress;
+            recheckBtn.innerHTML = `${iconSvg("refresh", "icon-xs" + (browserProfilesScanning ? " import-spin" : ""))}<span>Revérifier</span>`;
+            recheckBtn.addEventListener("click", () => {
+              browserProfilesScanning = true;
+              renderSettingsPage(true);
+              send({ cmd: "scan_browser_profiles" });
+            });
+            repActs.appendChild(recheckBtn);
+          }
+        }
         if (rep.bookmarks_imported > 0) {
           const goBm = document.createElement("button");
           goBm.className = "btn-ghost btn-sm";
@@ -11784,18 +11869,23 @@
 
         const metrics = document.createElement("div");
         metrics.className = "import-report-metrics";
+        const cookiesWarn = !!rep.cookies_requested && (rep.cookies_imported || 0) === 0
+          && (rep.cookies_locked || (rep.cookies_skipped_app_bound || 0) > 0 || (rep.cookies_failed || 0) > 0);
+        const cookiesLabel = rep.cookies_locked
+          ? "Cookies (verrouillés)"
+          : "Cookies WebView2";
         const metricItems = [
-          [rep.bookmarks_imported || 0, "Favoris"],
-          [rep.history_imported || 0, "Historique"],
-          [rep.cookies_imported || 0, "Cookies WebView2"],
-          [rep.tabs_imported || 0, "Onglets différés"],
+          [rep.bookmarks_imported || 0, "Favoris", false],
+          [rep.history_imported || 0, "Historique", false],
+          [rep.cookies_imported || 0, cookiesLabel, cookiesWarn],
+          [rep.tabs_imported || 0, "Onglets différés", false],
         ];
         if (rep.downloads_imported > 0) {
-          metricItems.push([rep.downloads_imported, "Téléchargements"]);
+          metricItems.push([rep.downloads_imported, "Téléchargements", false]);
         }
         metrics.innerHTML = metricItems
-          .map(([val, lbl]) => `
-            <div class="import-report-metric">
+          .map(([val, lbl, isWarn]) => `
+            <div class="import-report-metric${isWarn ? " warn" : ""}">
               <div class="import-report-val">${val}</div>
               <div class="import-report-lbl">${lbl}</div>
             </div>
@@ -11860,9 +11950,13 @@
           const avail = [];
           if (prof.has_bookmarks) avail.push("Favoris");
           if (prof.has_history) avail.push("Historique");
-          if (prof.has_cookies) avail.push("Cookies");
+          if (prof.has_cookies) avail.push(prof.cookies_locked ? "Cookies (verrouillés)" : "Cookies");
           if (prof.has_open_tabs) avail.push("Onglets ouverts");
           if (prof.has_downloads) avail.push("Téléchargements");
+
+          const lockBadge = prof.cookies_locked
+            ? `<span class="import-lock-pill">${iconSvg("lock", "icon-xs")}<span>Navigateur ouvert</span></span>`
+            : "";
 
           row.innerHTML = `
             <span class="import-radio" aria-hidden="true"><span class="import-radio-dot"></span></span>
@@ -11871,6 +11965,7 @@
               <div class="import-source-name-line">
                 <span class="import-source-browser">${escapeHtml(prof.browser_label)}</span>
                 <span class="import-source-profile">${escapeHtml(prof.profile_name)}</span>
+                ${lockBadge}
               </div>
               <div class="import-source-avail">${escapeHtml(avail.join(" · "))}</div>
             </div>
@@ -12054,6 +12149,34 @@
         if (state.import_in_progress) sw.disabled = true;
         row.appendChild(sw);
         dataGroup.appendChild(row);
+
+        // Prominent actionable warning when the selected browser holds an exclusive Windows lock on Cookies
+        if (item.key === "cookies" && importDraft.cookies && selectedProf && selectedProf.cookies_locked) {
+          const lockBanner = document.createElement("div");
+          lockBanner.className = "import-lock-banner";
+          lockBanner.innerHTML = `
+            <div class="import-lock-banner-copy">
+              ${iconSvg("info", "icon-sm")}
+              <div>
+                <div><strong>${escapeHtml(selectedProf.browser_label)} est ouvert</strong> : vos sessions connectées ne pourront pas être importées tant qu'il tourne.</div>
+                <div class="import-lock-banner-sub">Windows verrouille sa base de cookies en lecture exclusive. Fermez complètement ${escapeHtml(selectedProf.browser_label)} (y compris dans la zone de notification), puis cliquez sur Revérifier.</div>
+              </div>
+            </div>
+          `;
+          const checkBtn = document.createElement("button");
+          checkBtn.type = "button";
+          checkBtn.className = "btn-secondary btn-sm";
+          checkBtn.style.flexShrink = "0";
+          checkBtn.disabled = browserProfilesScanning || !!state.import_in_progress;
+          checkBtn.innerHTML = `${iconSvg("refresh", "icon-xs" + (browserProfilesScanning ? " import-spin" : ""))}<span>${browserProfilesScanning ? "Vérification…" : "Revérifier"}</span>`;
+          checkBtn.addEventListener("click", () => {
+            browserProfilesScanning = true;
+            renderSettingsPage(true);
+            send({ cmd: "scan_browser_profiles" });
+          });
+          lockBanner.appendChild(checkBtn);
+          dataGroup.appendChild(lockBanner);
+        }
 
         // Indented sub-option for dedicated workspace right under Open Tabs
         if (item.key === "open_tabs" && importDraft.open_tabs) {
@@ -15507,6 +15630,23 @@
       renderHistoryListOnly();
     }
   };
+
+  let lastImportFocusRescanMs = 0;
+  window.addEventListener("focus", () => {
+    if (
+      settingsSection === "import" &&
+      !browserProfilesScanning &&
+      (!state || !state.import_in_progress) &&
+      browserProfiles.some(p => p.cookies_locked)
+    ) {
+      const now = Date.now();
+      if (now - lastImportFocusRescanMs > 1200) {
+        lastImportFocusRescanMs = now;
+        browserProfilesScanning = true;
+        send({ cmd: "scan_browser_profiles" });
+      }
+    }
+  });
 
   window.__chromanionBrowserProfiles = (payload) => {
     if (!payload) return;

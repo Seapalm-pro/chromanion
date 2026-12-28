@@ -2407,6 +2407,17 @@ impl BrowserRuntime {
             self.save_session();
         }
 
+        if options.cookies {
+            if let Some(p) = self
+                .detected_profiles
+                .iter_mut()
+                .find(|p| p.id == profile.id)
+            {
+                p.cookies_locked = extracted.cookies_locked;
+            }
+            self.push_detected_profiles(win_id);
+        }
+
         self.settings_status = Some(report.summary_line());
         self.last_import_report = Some(report.clone());
         self.push_ui_state_all();

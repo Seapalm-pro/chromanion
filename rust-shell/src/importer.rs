@@ -119,6 +119,8 @@ pub struct DetectedProfile {
     pub has_bookmarks: bool,
     pub has_history: bool,
     pub has_cookies: bool,
+    #[serde(default)]
+    pub cookies_locked: bool,
     pub has_open_tabs: bool,
     pub has_downloads: bool,
     pub has_search_engine: bool,
@@ -215,6 +217,7 @@ pub struct ExtractedBrowserData {
     pub bookmarks: Vec<ImportedBookmark>,
     pub history: Vec<ImportedHistoryEntry>,
     pub cookies: Vec<ImportedCookie>,
+    pub cookies_locked: bool,
     pub cookies_skipped_app_bound: usize,
     pub cookies_skipped_unreadable: usize,
     pub open_tabs: Vec<ImportedTab>,
@@ -229,6 +232,10 @@ pub struct ImportReport {
     pub profile_name: String,
     pub bookmarks_imported: usize,
     pub history_imported: usize,
+    #[serde(default)]
+    pub cookies_requested: bool,
+    #[serde(default)]
+    pub cookies_locked: bool,
     pub cookies_imported: usize,
     pub cookies_skipped_app_bound: usize,
     pub cookies_failed: usize,
@@ -566,7 +573,11 @@ fn build_chromium_detected(
 ) -> DetectedProfile {
     let has_bookmarks = profile_dir.join("Bookmarks").is_file();
     let has_history = profile_dir.join("History").is_file();
-    let has_cookies = find_chromium_cookies_path(profile_dir).is_some();
+    let cookies_path = find_chromium_cookies_path(profile_dir);
+    let has_cookies = cookies_path.is_some();
+    let cookies_locked = cookies_path
+        .as_deref()
+        .is_some_and(is_file_exclusively_locked);
     let has_open_tabs = find_chromium_session_files(profile_dir)
         .first()
         .is_some();
@@ -589,6 +600,7 @@ fn build_chromium_detected(
         has_bookmarks,
         has_history,
         has_cookies,
+        cookies_locked,
         has_open_tabs,
         has_downloads,
         has_search_engine,
@@ -732,7 +744,9 @@ fn discover_firefox_profiles(firefox_root: &Path) -> Vec<DetectedProfile> {
 
 fn build_firefox_detected(profile_dir: &Path, display_name: &str) -> DetectedProfile {
     let has_places = profile_dir.join("places.sqlite").is_file();
-    let has_cookies = profile_dir.join("cookies.sqlite").is_file();
+    let cookies_path = profile_dir.join("cookies.sqlite");
+    let has_cookies = cookies_path.is_file();
+    let cookies_locked = has_cookies && is_file_exclusively_locked(&cookies_path);
     let has_open_tabs = find_firefox_session_file(profile_dir).is_some();
 
     let id = format!(
@@ -750,6 +764,7 @@ fn build_firefox_detected(profile_dir: &Path, display_name: &str) -> DetectedPro
         has_bookmarks: has_places,
         has_history: has_places,
         has_cookies,
+        cookies_locked,
         has_open_tabs,
         has_downloads: has_places,
         has_search_engine: false,
@@ -776,7 +791,7 @@ pub fn extract_profile_data(
     }
 
     if profile.browser.is_firefox() {
-        extract_firefox_profile(profile_dir, options, &mut data);
+        extract_firefox_profile(profile_dir, &profile.browser_label, options, &mut data);
     } else {
         let local_state = profile
             .local_state_path
@@ -793,7 +808,13 @@ pub fn extract_profile_data(
                         .filter(|p| p.is_file())
                 }
             });
-        extract_chromium_profile(profile_dir, local_state.as_deref(), options, &mut data);
+        extract_chromium_profile(
+            profile_dir,
+            local_state.as_deref(),
+            &profile.browser_label,
+            options,
+            &mut data,
+        );
     }
 
     data
@@ -806,6 +827,7 @@ pub fn extract_profile_data(
 fn extract_chromium_profile(
     profile_dir: &Path,
     local_state_path: Option<&Path>,
+    browser_label: &str,
     options: &ImportOptions,
     out: &mut ExtractedBrowserData,
 ) {
@@ -844,20 +866,59 @@ fn extract_chromium_profile(
 
     if options.cookies {
         if let Some(cookies_path) = find_chromium_cookies_path(profile_dir) {
-            let aes_key = local_state_path.and_then(|ls| load_chromium_dpapi_key(ls).ok());
-            match extract_chromium_cookies(&cookies_path, aes_key.as_deref()) {
-                Ok(res) => {
-                    out.cookies = res.cookies;
-                    out.cookies_skipped_app_bound = res.skipped_app_bound;
-                    out.cookies_skipped_unreadable = res.skipped_unreadable;
-                    if res.skipped_app_bound > 0 {
-                        out.warnings.push(format!(
-                            "{} cookie(s) protégé(s) par le chiffrement applicatif Chrome (App-Bound v20) n'ont pas pu être déchiffrés (restriction de sécurité Windows/Chrome).",
-                            res.skipped_app_bound
-                        ));
+            if is_file_exclusively_locked(&cookies_path) {
+                out.cookies_locked = true;
+                out.warnings.push(format!(
+                    "Sessions/cookies non importés : {browser_label} est actuellement ouvert et verrouille sa base de cookies sous Windows. Fermez complètement {browser_label} (y compris dans la zone de notification), puis relancez l'import des cookies."
+                ));
+            } else {
+                let mut key_error: Option<String> = None;
+                let aes_key = match local_state_path {
+                    Some(ls) => match load_chromium_dpapi_key(ls) {
+                        Ok(k) => Some(k),
+                        Err(e) => {
+                            key_error = Some(e);
+                            None
+                        }
+                    },
+                    None => None,
+                };
+                match extract_chromium_cookies(&cookies_path, aes_key.as_deref()) {
+                    Ok(res) => {
+                        out.cookies = res.cookies;
+                        out.cookies_skipped_app_bound = res.skipped_app_bound;
+                        out.cookies_skipped_unreadable = res.skipped_unreadable;
+                        if res.skipped_app_bound > 0 {
+                            out.warnings.push(format!(
+                                "{} cookie(s) protégé(s) par le chiffrement applicatif (App-Bound v20) n'ont pas pu être déchiffrés (restriction de sécurité Windows).",
+                                res.skipped_app_bound
+                            ));
+                        }
+                        if res.skipped_unreadable > 0 {
+                            if let Some(err) = key_error {
+                                out.warnings.push(format!(
+                                    "{} cookie(s) chiffré(s) ignoré(s) : clé de déchiffrement inaccessible ({err}).",
+                                    res.skipped_unreadable
+                                ));
+                            } else {
+                                out.warnings.push(format!(
+                                    "{} cookie(s) illisible(s) ou chiffré(s) avec une clé incompatible ont été ignorés.",
+                                    res.skipped_unreadable
+                                ));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if e.contains("verrouillé") {
+                            out.cookies_locked = true;
+                            out.warnings.push(format!(
+                                "Sessions/cookies non importés : {browser_label} est actuellement ouvert et verrouille sa base de cookies sous Windows. Fermez complètement {browser_label} (y compris dans la zone de notification), puis relancez l'import des cookies."
+                            ));
+                        } else {
+                            out.warnings.push(format!("Cookies : {e}"));
+                        }
                     }
                 }
-                Err(e) => out.warnings.push(format!("Cookies : {e}")),
             }
         }
     }
@@ -1156,49 +1217,73 @@ fn extract_chromium_cookies(
         })
         .unwrap_or(0);
 
-    let mut stmt = snap
-        .conn
-        .prepare(
-            "SELECT host_key, name, COALESCE(value, ''), encrypted_value, \
-                    COALESCE(path, '/'), expires_utc, is_secure, is_httponly, samesite, has_expires \
-             FROM cookies \
-             ORDER BY last_access_utc DESC \
-             LIMIT ?1",
-        )
-        .map_err(|e| format!("table cookies illisible ({e})"))?;
+    // Check if the Chromium table supports CHIPS partitioned cookies (`top_frame_site_key`)
+    let has_top_frame_site_key = sqlite_table_has_column(&snap.conn, "cookies", "top_frame_site_key");
 
     let now_secs = now_unix_secs_f64();
+    let now_webkit_us = (now_secs as i64)
+        .saturating_mul(1_000_000)
+        .saturating_add(WEBKIT_EPOCH_OFFSET_US);
+
+    // Filter out expired cookies and third-party partitioned CHIPS cookies directly in SQL
+    // so they neither consume MAX_IMPORT_COOKIES nor overwrite first-party session cookies.
+    let sql = if has_top_frame_site_key {
+        "SELECT host_key, name, COALESCE(value, ''), encrypted_value, \
+                COALESCE(path, '/'), expires_utc, is_secure, is_httponly, samesite, has_expires \
+         FROM cookies \
+         WHERE (has_expires = 0 OR expires_utc = 0 OR expires_utc > ?1) \
+           AND COALESCE(top_frame_site_key, '') = '' \
+         ORDER BY last_access_utc DESC \
+         LIMIT ?2"
+    } else {
+        "SELECT host_key, name, COALESCE(value, ''), encrypted_value, \
+                COALESCE(path, '/'), expires_utc, is_secure, is_httponly, samesite, has_expires \
+         FROM cookies \
+         WHERE (has_expires = 0 OR expires_utc = 0 OR expires_utc > ?1) \
+         ORDER BY last_access_utc DESC \
+         LIMIT ?2"
+    };
+
+    let mut stmt = snap
+        .conn
+        .prepare(sql)
+        .map_err(|e| format!("table cookies illisible ({e})"))?;
+
     let mut result = ChromiumCookieExtraction {
         cookies: Vec::new(),
         skipped_app_bound: 0,
         skipped_unreadable: 0,
     };
+    let mut seen_keys: HashSet<(String, String, String)> = HashSet::new();
 
     let rows = stmt
-        .query_map([MAX_IMPORT_COOKIES as i64], |row| {
-            let host: String = row.get(0)?;
-            let name: String = row.get(1)?;
-            let value: String = row.get(2)?;
-            let encrypted: Vec<u8> = row.get(3).unwrap_or_default();
-            let path: String = row.get(4)?;
-            let expires_utc: i64 = row.get(5)?;
-            let is_secure: i64 = row.get(6)?;
-            let is_httponly: i64 = row.get(7)?;
-            let samesite: i64 = row.get(8)?;
-            let has_expires: i64 = row.get(9)?;
-            Ok((
-                host,
-                name,
-                value,
-                encrypted,
-                path,
-                expires_utc,
-                is_secure,
-                is_httponly,
-                samesite,
-                has_expires,
-            ))
-        })
+        .query_map(
+            rusqlite::params![now_webkit_us, MAX_IMPORT_COOKIES as i64],
+            |row| {
+                let host: String = row.get(0)?;
+                let name: String = row.get(1)?;
+                let value: String = row.get(2)?;
+                let encrypted: Vec<u8> = row.get(3).unwrap_or_default();
+                let path: String = row.get(4)?;
+                let expires_utc: i64 = row.get(5)?;
+                let is_secure: i64 = row.get(6)?;
+                let is_httponly: i64 = row.get(7)?;
+                let samesite: i64 = row.get(8)?;
+                let has_expires: i64 = row.get(9)?;
+                Ok((
+                    host,
+                    name,
+                    value,
+                    encrypted,
+                    path,
+                    expires_utc,
+                    is_secure,
+                    is_httponly,
+                    samesite,
+                    has_expires,
+                ))
+            },
+        )
         .map_err(|e| format!("lecture cookies échouée ({e})"))?;
 
     for row in rows.flatten() {
@@ -1220,6 +1305,11 @@ fn extract_chromium_cookies(
         if host_clean.is_empty() || name_clean.is_empty() {
             continue;
         }
+        let norm_path = if path.trim().is_empty() {
+            "/".to_string()
+        } else {
+            path
+        };
 
         let expires_unix_secs = if has_expires != 0 && expires_utc > 0 {
             let secs = webkit_us_to_unix_secs_f64(expires_utc);
@@ -1230,6 +1320,17 @@ fn extract_chromium_cookies(
         } else {
             None
         };
+
+        // Keep the most recently accessed cookie for each (host, name, path) so older
+        // duplicates never overwrite fresher sessions during WebView2 AddOrUpdateCookie.
+        let dedup_key = (
+            host_clean.to_ascii_lowercase(),
+            name_clean.to_string(),
+            norm_path.clone(),
+        );
+        if !seen_keys.insert(dedup_key) {
+            continue;
+        }
 
         let resolved_value = if !plain_value.is_empty() {
             plain_value
@@ -1276,11 +1377,7 @@ fn extract_chromium_cookies(
             host: host_clean.to_string(),
             name: name_clean.to_string(),
             value: resolved_value,
-            path: if path.trim().is_empty() {
-                "/".to_string()
-            } else {
-                path
-            },
+            path: norm_path,
             expires_unix_secs,
             is_secure: is_secure != 0,
             is_http_only: is_httponly != 0,
@@ -1611,6 +1708,7 @@ fn strip_chromium_search_macros(template: &str) -> String {
 
 fn extract_firefox_profile(
     profile_dir: &Path,
+    browser_label: &str,
     options: &ImportOptions,
     out: &mut ExtractedBrowserData,
 ) {
@@ -1648,9 +1746,21 @@ fn extract_firefox_profile(
     if options.cookies {
         let cookies_path = profile_dir.join("cookies.sqlite");
         if cookies_path.is_file() {
-            match extract_firefox_cookies(&cookies_path) {
-                Ok(items) => out.cookies = items,
-                Err(e) => out.warnings.push(format!("Cookies Firefox : {e}")),
+            if is_file_exclusively_locked(&cookies_path) {
+                out.cookies_locked = true;
+                out.warnings.push(format!(
+                    "Sessions/cookies non importés : {browser_label} est actuellement ouvert et verrouille sa base de cookies. Fermez complètement {browser_label}, puis relancez l'import des cookies."
+                ));
+            } else {
+                match extract_firefox_cookies(&cookies_path) {
+                    Ok(items) => out.cookies = items,
+                    Err(e) => {
+                        if e.contains("verrouillé") {
+                            out.cookies_locked = true;
+                        }
+                        out.warnings.push(format!("Cookies Firefox : {e}"));
+                    }
+                }
             }
         }
     }
@@ -1919,34 +2029,58 @@ fn query_firefox_downloads(conn: &Connection) -> Result<Vec<ImportedDownload>, S
 
 fn extract_firefox_cookies(cookies_path: &Path) -> Result<Vec<ImportedCookie>, String> {
     let snap = open_sqlite_snapshot(cookies_path)?;
+    let has_origin_attrs =
+        sqlite_table_has_column(&snap.conn, "moz_cookies", "originAttributes");
+    let now_secs = now_unix_secs_f64();
+    let now_secs_i64 = now_secs as i64;
+    let now_ms_i64 = now_secs_i64.saturating_mul(1_000);
+
+    let sql = if has_origin_attrs {
+        "SELECT host, name, COALESCE(value, ''), COALESCE(path, '/'), \
+                COALESCE(expiry, 0), isSecure, isHttpOnly, COALESCE(sameSite, 0) \
+         FROM moz_cookies \
+         WHERE COALESCE(originAttributes, '') = '' \
+           AND (COALESCE(expiry, 0) = 0 \
+                OR (expiry < 100000000000 AND expiry > ?1) \
+                OR (expiry >= 100000000000 AND expiry > ?2)) \
+         ORDER BY lastAccessed DESC \
+         LIMIT ?3"
+    } else {
+        "SELECT host, name, COALESCE(value, ''), COALESCE(path, '/'), \
+                COALESCE(expiry, 0), isSecure, isHttpOnly, COALESCE(sameSite, 0) \
+         FROM moz_cookies \
+         WHERE (COALESCE(expiry, 0) = 0 \
+                OR (expiry < 100000000000 AND expiry > ?1) \
+                OR (expiry >= 100000000000 AND expiry > ?2)) \
+         ORDER BY lastAccessed DESC \
+         LIMIT ?3"
+    };
+
     let mut stmt = snap
         .conn
-        .prepare(
-            "SELECT host, name, COALESCE(value, ''), COALESCE(path, '/'), \
-                    COALESCE(expiry, 0), isSecure, isHttpOnly, COALESCE(sameSite, 0) \
-             FROM moz_cookies \
-             ORDER BY lastAccessed DESC \
-             LIMIT ?1",
-        )
+        .prepare(sql)
         .map_err(|e| format!("table moz_cookies illisible ({e})"))?;
 
-    let now_secs = now_unix_secs_f64();
     let rows = stmt
-        .query_map([MAX_IMPORT_COOKIES as i64], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, i64>(7)?,
-            ))
-        })
+        .query_map(
+            rusqlite::params![now_secs_i64, now_ms_i64, MAX_IMPORT_COOKIES as i64],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
+                ))
+            },
+        )
         .map_err(|e| format!("lecture moz_cookies échouée ({e})"))?;
 
     let mut out = Vec::new();
+    let mut seen_keys: HashSet<(String, String, String)> = HashSet::new();
     for row in rows.flatten() {
         let (host, name, value, path, expiry_raw, is_secure, is_httponly, samesite) = row;
         let host_clean = host.trim();
@@ -1954,6 +2088,11 @@ fn extract_firefox_cookies(cookies_path: &Path) -> Result<Vec<ImportedCookie>, S
         if host_clean.is_empty() || name_clean.is_empty() {
             continue;
         }
+        let norm_path = if path.trim().is_empty() {
+            "/".to_string()
+        } else {
+            path
+        };
         let expires_unix_secs = if expiry_raw > 0 {
             // Firefox stores seconds (or milliseconds in some versions if > 10^11)
             let secs = if expiry_raw > 100_000_000_000 {
@@ -1969,6 +2108,15 @@ fn extract_firefox_cookies(cookies_path: &Path) -> Result<Vec<ImportedCookie>, S
             None
         };
 
+        let dedup_key = (
+            host_clean.to_ascii_lowercase(),
+            name_clean.to_string(),
+            norm_path.clone(),
+        );
+        if !seen_keys.insert(dedup_key) {
+            continue;
+        }
+
         let same_site = match samesite {
             2 => CookieSameSite::Strict,
             1 => CookieSameSite::Lax,
@@ -1979,11 +2127,7 @@ fn extract_firefox_cookies(cookies_path: &Path) -> Result<Vec<ImportedCookie>, S
             host: host_clean.to_string(),
             name: name_clean.to_string(),
             value,
-            path: if path.trim().is_empty() {
-                "/".to_string()
-            } else {
-                path
-            },
+            path: norm_path,
             expires_unix_secs,
             is_secure: is_secure != 0,
             is_http_only: is_httponly != 0,
@@ -2244,6 +2388,24 @@ fn open_file_shared(path: &Path) -> std::io::Result<fs::File> {
     #[cfg(not(target_os = "windows"))]
     {
         fs::File::open(path)
+    }
+}
+
+fn sqlite_table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
+    let query = format!("PRAGMA table_info({table})");
+    let Ok(mut stmt) = conn.prepare(&query) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
+        return false;
+    };
+    rows.flatten().any(|col| col.eq_ignore_ascii_case(column))
+}
+
+fn is_file_exclusively_locked(path: &Path) -> bool {
+    match open_file_shared(path) {
+        Ok(_) => false,
+        Err(err) => is_sharing_violation(&err),
     }
 }
 
@@ -3168,5 +3330,142 @@ mod tests {
             .tabs
             .iter()
             .all(|t| t.load_state == TabLoadState::Deferred));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn opera_gx_default_profile_locked_cookies_detected_and_chips_dedup() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let roaming_root = make_temp_test_dir("operagx-lock");
+        let gx_root = roaming_root.join("Opera Software").join("Opera GX Stable");
+        let gx_def = gx_root.join("Default");
+        fs::create_dir_all(gx_def.join("Network")).unwrap();
+
+        let aes_key = [0x55u8; 32];
+        let dpapi_encrypted = win_crypto::dpapi_protect(&aes_key).unwrap();
+        let mut with_prefix = b"DPAPI".to_vec();
+        with_prefix.extend_from_slice(&dpapi_encrypted);
+        let enc_key_b64 = base64::engine::general_purpose::STANDARD.encode(&with_prefix);
+
+        fs::write(
+            gx_root.join("Local State"),
+            serde_json::json!({ "os_crypt": { "encrypted_key": enc_key_b64 } }).to_string(),
+        )
+        .unwrap();
+
+        let cookies_path = gx_def.join("Network").join("Cookies");
+        let encrypt_v24 = |host: &str, val: &[u8], nonce_byte: u8| -> Vec<u8> {
+            let hash = win_crypto::sha256(host.as_bytes()).unwrap();
+            let mut plain = hash.to_vec();
+            plain.extend_from_slice(val);
+            let nonce = [nonce_byte; 12];
+            let (ct, tag) = win_crypto::aes_gcm_encrypt(&aes_key, &nonce, &plain).unwrap();
+            let mut blob = b"v10".to_vec();
+            blob.extend_from_slice(&nonce);
+            blob.extend_from_slice(&ct);
+            blob.extend_from_slice(&tag);
+            blob
+        };
+
+        {
+            let conn = Connection::open(&cookies_path).unwrap();
+            let now_wk = (now_unix_secs_f64() as i64) * 1_000_000 + WEBKIT_EPOCH_OFFSET_US;
+            let future_wk = now_wk + 86_400 * 1_000_000;
+            let expired_wk = now_wk - 3_600 * 1_000_000;
+
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+                 INSERT INTO meta VALUES ('version', '24');
+                 CREATE TABLE cookies (
+                     host_key TEXT,
+                     top_frame_site_key TEXT,
+                     name TEXT,
+                     value TEXT,
+                     encrypted_value BLOB,
+                     path TEXT,
+                     expires_utc INTEGER,
+                     is_secure INTEGER,
+                     is_httponly INTEGER,
+                     samesite INTEGER,
+                     has_expires INTEGER,
+                     last_access_utc INTEGER
+                 );",
+            )
+            .unwrap();
+
+            // Fresh first-party cookie (last_access = 500)
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, '', ?2, '', ?3, '/', ?4, 1, 1, 1, 1, 500)",
+                rusqlite::params![".example.com", "sid", encrypt_v24(".example.com", b"fresh_session", 0x01), future_wk],
+            )
+            .unwrap();
+            // Stale duplicate of same (host, name, path) (last_access = 100) -> must NOT overwrite fresh_session
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, '', ?2, '', ?3, '/', ?4, 1, 1, 1, 1, 100)",
+                rusqlite::params![".example.com", "sid", encrypt_v24(".example.com", b"stale_session", 0x02), future_wk],
+            )
+            .unwrap();
+            // Partitioned CHIPS third-party cookie (even newer last_access = 900) -> must be skipped
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, 'https://embedder.test', ?2, '', ?3, '/', ?4, 1, 1, 0, 1, 900)",
+                rusqlite::params![".example.com", "sid", encrypt_v24(".example.com", b"chips_val", 0x03), future_wk],
+            )
+            .unwrap();
+            // Session cookie (has_expires = 0, expires_utc = 0) -> must be kept
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, '', ?2, '', ?3, '/', 0, 1, 1, 1, 0, 400)",
+                rusqlite::params!["app.example.com", "sess_only", encrypt_v24("app.example.com", b"live_sess", 0x04)],
+            )
+            .unwrap();
+            // Expired cookie -> must be filtered out in SQL
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, '', ?2, '', ?3, '/', ?4, 1, 0, 1, 1, 300)",
+                rusqlite::params![".example.com", "old_ck", encrypt_v24(".example.com", b"expired", 0x05), expired_wk],
+            )
+            .unwrap();
+        }
+
+        // Hold an exclusive Windows lock on Cookies (simulating running Opera GX)
+        let lock_file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&cookies_path)
+            .unwrap();
+
+        let locked_profiles = discover_browser_profiles_from_roots(None, Some(&roaming_root));
+        assert_eq!(locked_profiles.len(), 1);
+        assert_eq!(locked_profiles[0].browser, BrowserKind::OperaGx);
+        assert_eq!(locked_profiles[0].profile_name, "Default");
+        assert!(locked_profiles[0].has_cookies);
+        assert!(locked_profiles[0].cookies_locked);
+
+        let locked_data = extract_profile_data(&locked_profiles[0], &ImportOptions::default());
+        assert!(locked_data.cookies_locked);
+        assert!(locked_data.cookies.is_empty());
+        assert!(locked_data
+            .warnings
+            .iter()
+            .any(|w| w.contains("Opera GX") && w.contains("verrouille")));
+
+        // Release lock (simulating closing Opera GX)
+        drop(lock_file);
+
+        let unlocked_profiles = discover_browser_profiles_from_roots(None, Some(&roaming_root));
+        assert_eq!(unlocked_profiles.len(), 1);
+        assert!(!unlocked_profiles[0].cookies_locked);
+
+        let data = extract_profile_data(&unlocked_profiles[0], &ImportOptions::default());
+        assert!(!data.cookies_locked);
+        assert_eq!(data.cookies.len(), 2);
+        let sid = data.cookies.iter().find(|c| c.name == "sid").unwrap();
+        assert_eq!(sid.value, "fresh_session");
+        assert!(sid.expires_unix_secs.is_some());
+        let sess = data.cookies.iter().find(|c| c.name == "sess_only").unwrap();
+        assert_eq!(sess.value, "live_sess");
+        assert!(sess.expires_unix_secs.is_none());
+
+        let _ = fs::remove_dir_all(&roaming_root);
     }
 }

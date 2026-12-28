@@ -212,11 +212,13 @@ fs.writeFileSync(
   )
 );
 
-// 3. Fake Opera GX profile (Speed Dial + trash exclusion, History, SNSS open tab)
+// 3. Fake Opera GX profile (Default subfolder like modern Opera GX: Speed Dial + trash exclusion, History, Network/Cookies, SNSS open tab)
 const gxRoot = path.join(fakeRoaming, "Opera Software", "Opera GX Stable");
-fs.mkdirSync(path.join(gxRoot, "Sessions"), { recursive: true });
+const gxDef = path.join(gxRoot, "Default");
+fs.mkdirSync(path.join(gxDef, "Network"), { recursive: true });
+fs.mkdirSync(path.join(gxDef, "Sessions"), { recursive: true });
 fs.writeFileSync(
-  path.join(gxRoot, "Bookmarks"),
+  path.join(gxDef, "Bookmarks"),
   JSON.stringify({
     roots: {
       custom_root: {
@@ -237,15 +239,24 @@ fs.writeFileSync(
   })
 );
 {
-  const db = new DatabaseSync(path.join(gxRoot, "History"));
+  const db = new DatabaseSync(path.join(gxDef, "History"));
   db.exec(`
     CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_time INTEGER);
     INSERT INTO urls VALUES (1, 'https://operagx-hist.example.net/', 'Opera GX History', 6, 0, 13400000000000000);
   `);
   db.close();
 }
+{
+  const db = new DatabaseSync(path.join(gxDef, "Network", "Cookies"));
+  db.exec(`
+    CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, has_expires INTEGER, last_access_utc INTEGER);
+    INSERT INTO cookies VALUES ('127.0.0.1', '', 'operagx_ck', 'from_operagx_ok', X'', '/', ${futureWebkitUs.toString()}, 0, 1, 1, 1, ${futureWebkitUs.toString()});
+    INSERT INTO cookies VALUES ('127.0.0.1', 'https://other.test', 'operagx_ck', 'chips_must_be_ignored', X'', '/', ${futureWebkitUs.toString()}, 0, 1, 1, 1, ${(futureWebkitUs + 100n).toString()});
+  `);
+  db.close();
+}
 fs.writeFileSync(
-  path.join(gxRoot, "Sessions", "Session_13400000000000000"),
+  path.join(gxDef, "Sessions", "Session_13400000000000000"),
   buildSnssFile([
     { url: `${base}/imported-operagx-tab`, title: "Opera GX Tab", pinned: false },
   ])
@@ -357,6 +368,14 @@ assert(
 assert(
   receivedCookieHeader.includes("firefox_ck=from_firefox_ok"),
   `Imported Firefox cookie not received in HTTP request (Cookie header: "${receivedCookieHeader}")`
+);
+assert(
+  receivedCookieHeader.includes("operagx_ck=from_operagx_ok"),
+  `Imported Opera GX cookie not received in HTTP request (Cookie header: "${receivedCookieHeader}")`
+);
+assert(
+  !receivedCookieHeader.includes("chips_must_be_ignored"),
+  `Partitioned CHIPS cookie should NOT overwrite first-party Opera GX cookie (Cookie header: "${receivedCookieHeader}")`
 );
 
 try {
