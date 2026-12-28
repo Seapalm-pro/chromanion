@@ -37,10 +37,10 @@ use serde_json::{json, Value};
 use state::{
     default_data_dir, is_internal_url, normalize_accent_mode, normalize_domain_pattern,
     normalize_home_url, normalize_newtab_greeting, normalize_newtab_wallpaper_color,
-    normalize_newtab_wallpaper_preset, normalize_startup_urls, resolve_address, step_zoom_percent,
-    upgrade_url_https_if_needed, BrowserSettings, LayoutMode, NewTabTilesSource,
-    NewTabWallpaperMode, SessionState, StateMutation, Tab, TabLoadState, ThemePreference,
-    WorkspaceDisplayMode, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL,
+    normalize_newtab_wallpaper_gallery, normalize_newtab_wallpaper_preset, normalize_startup_urls,
+    resolve_address, step_zoom_percent, upgrade_url_https_if_needed, BrowserSettings, LayoutMode,
+    NewTabTilesSource, NewTabWallpaperMode, SessionState, StateMutation, Tab, TabLoadState,
+    ThemePreference, WorkspaceDisplayMode, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL,
 };
 use webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
@@ -80,6 +80,14 @@ const APP_MENU_HTML: &str = include_str!("ui/app-menu.html");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/chromanion-128.png");
 
 const NEWTAB_WALLPAPER_MAX_BYTES: usize = 12 * 1024 * 1024;
+const BUILTIN_WALLPAPERS: &[(&str, &[u8])] = &[
+    ("alpine", include_bytes!("../assets/wallpapers/alpine.webp")),
+    ("forest", include_bytes!("../assets/wallpapers/forest.webp")),
+    ("dunes", include_bytes!("../assets/wallpapers/dunes.webp")),
+    ("fjord", include_bytes!("../assets/wallpapers/fjord.webp")),
+    ("cosmos", include_bytes!("../assets/wallpapers/cosmos.webp")),
+    ("alabaster", include_bytes!("../assets/wallpapers/alabaster.webp")),
+];
 const NEWTAB_WALLPAPER_EXTS: &[(&str, &str)] = &[
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
@@ -1477,6 +1485,29 @@ impl BrowserRuntime {
                         .header(CONTENT_TYPE, "image/png")
                         .body(Cow::Borrowed(LOGO_PNG))
                         .unwrap()
+                } else if let Some(wp_id) = path
+                    .strip_prefix("/wallpapers/")
+                    .and_then(|s| s.strip_suffix(".webp"))
+                {
+                    if is_private {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    } else if let Some((_, bytes)) =
+                        BUILTIN_WALLPAPERS.iter().find(|(id, _)| *id == wp_id)
+                    {
+                        Response::builder()
+                            .header(CONTENT_TYPE, "image/webp")
+                            .header("Cache-Control", "public, max-age=31536000, immutable")
+                            .body(Cow::Borrowed(*bytes))
+                            .unwrap()
+                    } else {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    }
                 } else if path == "/newtab-wallpaper" {
                     if is_private {
                         Response::builder()
@@ -2270,6 +2301,8 @@ impl BrowserRuntime {
         let mut report = ImportReport {
             browser_label: profile.browser_label.clone(),
             profile_name: profile.profile_name.clone(),
+            cookies_requested: options.cookies,
+            cookies_locked: extracted.cookies_locked,
             cookies_skipped_app_bound: extracted.cookies_skipped_app_bound,
             cookies_failed: extracted.cookies_skipped_unreadable,
             warnings: extracted.warnings,
@@ -5931,6 +5964,7 @@ impl BrowserRuntime {
                 show_status,
                 wallpaper_mode,
                 wallpaper_preset,
+                wallpaper_gallery,
                 wallpaper_color,
                 wallpaper_dim,
                 wallpaper_blur,
@@ -5966,6 +6000,10 @@ impl BrowserRuntime {
                 if let Some(preset) = wallpaper_preset {
                     self.session.settings.newtab_wallpaper_preset =
                         normalize_newtab_wallpaper_preset(&preset);
+                }
+                if let Some(gallery) = wallpaper_gallery {
+                    self.session.settings.newtab_wallpaper_gallery =
+                        normalize_newtab_wallpaper_gallery(&gallery);
                 }
                 if let Some(color) = wallpaper_color {
                     if let Some(clean) = normalize_newtab_wallpaper_color(&color) {
@@ -8064,5 +8102,14 @@ mod wallpaper_tests {
         remove_custom_wallpaper_file(&dir);
         assert!(!has_custom_wallpaper_file(&dir));
         let _ = std::fs::remove_dir_all(&dir);
+
+        // Every gallery wallpaper ID declared in state.rs must be embedded as valid WebP
+        assert_eq!(BUILTIN_WALLPAPERS.len(), state::NEWTAB_WALLPAPER_GALLERY.len());
+        for id in state::NEWTAB_WALLPAPER_GALLERY {
+            let found = BUILTIN_WALLPAPERS.iter().find(|(k, _)| k == id);
+            assert!(found.is_some(), "missing embedded wallpaper for {id}");
+            let bytes = found.unwrap().1;
+            assert_eq!(detect_wallpaper_image_format(bytes), Some(("webp", "image/webp")));
+        }
     }
 }

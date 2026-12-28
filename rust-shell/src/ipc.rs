@@ -184,6 +184,8 @@ pub enum FromUi {
         #[serde(default)]
         wallpaper_preset: Option<String>,
         #[serde(default)]
+        wallpaper_gallery: Option<String>,
+        #[serde(default)]
         wallpaper_color: Option<String>,
         #[serde(default)]
         wallpaper_dim: Option<u8>,

@@ -30,6 +30,15 @@ pub const NEWTAB_WALLPAPER_PRESETS: &[&str] = &[
     "midnight",
 ];
 
+pub const NEWTAB_WALLPAPER_GALLERY: &[&str] = &[
+    "alpine",
+    "forest",
+    "dunes",
+    "fjord",
+    "cosmos",
+    "alabaster",
+];
+
 pub const MAX_NEWTAB_TILES: usize = 24;
 
 pub fn normalize_newtab_wallpaper_preset(raw: &str) -> String {
@@ -38,6 +47,15 @@ pub fn normalize_newtab_wallpaper_preset(raw: &str) -> String {
         lower
     } else {
         "aurora".to_string()
+    }
+}
+
+pub fn normalize_newtab_wallpaper_gallery(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    if NEWTAB_WALLPAPER_GALLERY.contains(&lower.as_str()) {
+        lower
+    } else {
+        "alpine".to_string()
     }
 }
 
@@ -441,6 +459,7 @@ pub enum NewTabWallpaperMode {
     None,
     Solid,
     Gradient,
+    Gallery,
     CustomImage,
 }
 
@@ -654,6 +673,8 @@ pub struct BrowserSettings {
     pub newtab_wallpaper_mode: NewTabWallpaperMode,
     #[serde(default = "default_newtab_wallpaper_preset")]
     pub newtab_wallpaper_preset: String,
+    #[serde(default = "default_newtab_wallpaper_gallery")]
+    pub newtab_wallpaper_gallery: String,
     #[serde(default = "default_newtab_wallpaper_color")]
     pub newtab_wallpaper_color: String,
     #[serde(default = "default_newtab_wallpaper_dim")]
@@ -783,6 +804,10 @@ fn default_newtab_wallpaper_preset() -> String {
     "aurora".to_string()
 }
 
+fn default_newtab_wallpaper_gallery() -> String {
+    "alpine".to_string()
+}
+
 fn default_newtab_wallpaper_color() -> String {
     "#1e293b".to_string()
 }
@@ -811,6 +836,7 @@ impl Default for BrowserSettings {
             newtab_show_status: true,
             newtab_wallpaper_mode: NewTabWallpaperMode::None,
             newtab_wallpaper_preset: default_newtab_wallpaper_preset(),
+            newtab_wallpaper_gallery: default_newtab_wallpaper_gallery(),
             newtab_wallpaper_color: default_newtab_wallpaper_color(),
             newtab_wallpaper_dim: default_newtab_wallpaper_dim(),
             newtab_wallpaper_blur: 0,
@@ -883,6 +909,8 @@ impl BrowserSettings {
         // New Tab customization normalization
         self.newtab_wallpaper_preset =
             normalize_newtab_wallpaper_preset(&self.newtab_wallpaper_preset);
+        self.newtab_wallpaper_gallery =
+            normalize_newtab_wallpaper_gallery(&self.newtab_wallpaper_gallery);
         self.newtab_wallpaper_color =
             normalize_newtab_wallpaper_color(&self.newtab_wallpaper_color)
                 .unwrap_or_else(default_newtab_wallpaper_color);
@@ -1103,6 +1131,7 @@ impl BrowserSettings {
         self.newtab_show_status = true;
         self.newtab_wallpaper_mode = NewTabWallpaperMode::None;
         self.newtab_wallpaper_preset = default_newtab_wallpaper_preset();
+        self.newtab_wallpaper_gallery = default_newtab_wallpaper_gallery();
         self.newtab_wallpaper_color = default_newtab_wallpaper_color();
         self.newtab_wallpaper_dim = default_newtab_wallpaper_dim();
         self.newtab_wallpaper_blur = 0;
@@ -3726,6 +3755,7 @@ mod tests {
         assert!(!legacy.newtab_show_search);
         assert_eq!(legacy.newtab_wallpaper_mode, NewTabWallpaperMode::None);
         assert_eq!(legacy.newtab_wallpaper_preset, "aurora");
+        assert_eq!(legacy.newtab_wallpaper_gallery, "alpine");
         assert_eq!(legacy.newtab_wallpaper_dim, 24);
         assert_eq!(legacy.newtab_tile_columns, 4);
         assert_eq!(legacy.newtab_tiles_source, NewTabTilesSource::Auto);
@@ -3736,6 +3766,7 @@ mod tests {
         // Normalization clamps & validates wallpaper + tiles
         let mut s = BrowserSettings::default();
         s.newtab_wallpaper_preset = "not-a-preset".to_string();
+        s.newtab_wallpaper_gallery = "unknown-photo".to_string();
         s.newtab_wallpaper_color = "#abc".to_string();
         s.newtab_wallpaper_dim = 120;
         s.newtab_wallpaper_blur = 99;
@@ -3759,6 +3790,7 @@ mod tests {
         ];
         s.normalize();
         assert_eq!(s.newtab_wallpaper_preset, "aurora");
+        assert_eq!(s.newtab_wallpaper_gallery, "alpine");
         assert_eq!(s.newtab_wallpaper_color, "#aabbcc");
         assert_eq!(s.newtab_wallpaper_dim, 80);
         assert_eq!(s.newtab_wallpaper_blur, 24);
