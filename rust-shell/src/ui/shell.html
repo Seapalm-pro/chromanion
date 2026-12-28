@@ -2500,13 +2500,16 @@
   }
   .nt-bg-media {
     position: absolute;
-    inset: -24px;
+    inset: 0;
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
+    transition: opacity 220ms var(--ease-out), filter 160ms var(--ease-out);
+  }
+  #newtab-view[data-nt-blurred="true"] .nt-bg-media {
+    inset: -24px;
     filter: blur(var(--nt-bg-blur));
     transform: scale(1.03);
-    transition: opacity 220ms var(--ease-out), filter 160ms var(--ease-out);
   }
   .nt-bg-scrim {
     position: absolute;
@@ -8049,6 +8052,7 @@
     { id: "quartz", label: "Quartz", tone: "light", bg: "radial-gradient(100% 85% at 82% 18%, #fce7f3 0%, transparent 58%), radial-gradient(90% 80% at 18% 82%, #fef3c7 0%, transparent 60%), linear-gradient(150deg, #faf7f4 0%, #f5efe9 55%, #f9f6f2 100%)" },
   ];
 
+  const NEWTAB_GALLERY_VER = 2;
   const NEWTAB_GALLERY = [
     { id: "alpine", label: "Alpes au crépuscule", tone: "dark" },
     { id: "forest", label: "Forêt brumeuse", tone: "dark" },
@@ -8156,7 +8160,7 @@
     } else if (effectiveMode === "gallery") {
       const item = NEWTAB_GALLERY.find(p => p.id === galleryId) || NEWTAB_GALLERY[0];
       media.style.backgroundColor = item.tone === "light" ? "#f4f2ee" : "#0f1117";
-      media.style.backgroundImage = `url("/wallpapers/${item.id}.webp")`;
+      media.style.backgroundImage = `url("/wallpapers/${item.id}.webp?v=${NEWTAB_GALLERY_VER}")`;
       hasBg = true;
       surface = item.tone === "light" ? "on-light" : "on-dark";
     } else if (effectiveMode === "custom_image" && hasImage && imgVer > 0) {
@@ -8173,6 +8177,7 @@
     view.dataset.ntSurface = surface;
     const dimNum = Number.isFinite(dim) ? Math.max(0, Math.min(80, dim)) : 24;
     const blurNum = Number.isFinite(blur) ? Math.max(0, Math.min(24, blur)) : 0;
+    view.dataset.ntBlurred = blurNum > 0 ? "true" : "false";
     view.style.setProperty("--nt-bg-dim", String(dimNum / 100));
     view.style.setProperty("--nt-bg-blur", `${blurNum}px`);
   }
@@ -8395,7 +8400,7 @@
           cardBtn.type = "button";
           cardBtn.className = "nt-gallery-card" + (wpMode === "gallery" && curGal === photo.id ? " active" : "");
           cardBtn.title = photo.label;
-          cardBtn.innerHTML = `<img src="/wallpapers/${photo.id}.webp" alt="${escapeHtml(photo.label)}" loading="lazy" /><span class="nt-gallery-caption">${escapeHtml(photo.label)}</span>`;
+          cardBtn.innerHTML = `<img src="/wallpapers/${photo.id}.webp?v=${NEWTAB_GALLERY_VER}" alt="${escapeHtml(photo.label)}" loading="lazy" /><span class="nt-gallery-caption">${escapeHtml(photo.label)}</span>`;
           cardBtn.addEventListener("click", () => {
             pushNewTabCustomization({ wallpaper_mode: "gallery", wallpaper_gallery: photo.id });
           });
@@ -8475,7 +8480,7 @@
           cardBtn.type = "button";
           cardBtn.className = "nt-gallery-card";
           cardBtn.title = photo.label;
-          cardBtn.innerHTML = `<img src="/wallpapers/${photo.id}.webp" alt="${escapeHtml(photo.label)}" loading="lazy" /><span class="nt-gallery-caption">${escapeHtml(photo.label)}</span>`;
+          cardBtn.innerHTML = `<img src="/wallpapers/${photo.id}.webp?v=${NEWTAB_GALLERY_VER}" alt="${escapeHtml(photo.label)}" loading="lazy" /><span class="nt-gallery-caption">${escapeHtml(photo.label)}</span>`;
           cardBtn.addEventListener("click", () => {
             pushNewTabCustomization({ wallpaper_mode: "gallery", wallpaper_gallery: photo.id });
           });
@@ -8524,7 +8529,9 @@
         blurRange.addEventListener("input", () => {
           const v = Number(blurRange.value);
           blurLbl.querySelector(".nt-drawer-label-val").textContent = `${v} px`;
-          document.getElementById("newtab-view").style.setProperty("--nt-bg-blur", `${v}px`);
+          const ntView = document.getElementById("newtab-view");
+          ntView.dataset.ntBlurred = v > 0 ? "true" : "false";
+          ntView.style.setProperty("--nt-bg-blur", `${v}px`);
           clearTimeout(ntRangeSendTimer);
           ntRangeSendTimer = setTimeout(() => pushNewTabCustomization({ wallpaper_blur: v }), 150);
         });

@@ -8313,13 +8313,37 @@ mod wallpaper_tests {
         assert!(!has_custom_wallpaper_file(&dir));
         let _ = std::fs::remove_dir_all(&dir);
 
-        // Every gallery wallpaper ID declared in state.rs must be embedded as valid WebP
+        // Every gallery wallpaper ID declared in state.rs must be embedded as valid high-res WebP
+        fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+            if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return None;
+            }
+            match &bytes[12..16] {
+                b"VP8X" => {
+                    let w = 1 + (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16));
+                    let h = 1 + (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16));
+                    Some((w, h))
+                }
+                b"VP8 " => {
+                    let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff) as u32;
+                    let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff) as u32;
+                    Some((w, h))
+                }
+                b"VP8L" => {
+                    let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+                    Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
+                }
+                _ => None,
+            }
+        }
         assert_eq!(BUILTIN_WALLPAPERS.len(), state::NEWTAB_WALLPAPER_GALLERY.len());
         for id in state::NEWTAB_WALLPAPER_GALLERY {
             let found = BUILTIN_WALLPAPERS.iter().find(|(k, _)| k == id);
             assert!(found.is_some(), "missing embedded wallpaper for {id}");
             let bytes = found.unwrap().1;
             assert_eq!(detect_wallpaper_image_format(bytes), Some(("webp", "image/webp")));
+            let (w, h) = webp_dimensions(bytes).expect("valid webp header dimensions");
+            assert!(w >= 3840 && h >= 2160, "wallpaper {id} too low-res: {w}x{h}");
         }
     }
 }
