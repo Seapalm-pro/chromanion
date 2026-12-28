@@ -106,6 +106,18 @@ pub fn normalize_newtab_tile_icon(raw: Option<&str>) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
+    if trimmed.starts_with("svg:") {
+        let id = trimmed.strip_prefix("svg:")?.trim();
+        if id.is_empty()
+            || id.len() > 24
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return None;
+        }
+        return Some(format!("svg:{id}"));
+    }
     Some(trimmed.chars().take(8).collect())
 }
 
@@ -1122,6 +1134,11 @@ impl BrowserSettings {
         }
         self.newtab_tiles_source = NewTabTilesSource::Custom;
         added
+    }
+
+    pub fn reset_newtab_tiles(&mut self) {
+        self.newtab_tiles = default_newtab_starter_tiles();
+        self.newtab_tiles_source = NewTabTilesSource::Custom;
     }
 
     pub fn reset_newtab_customization(&mut self) {

@@ -235,6 +235,13 @@ pub enum FromUi {
         target_index: usize,
     },
     ImportBookmarksToNewTabTiles,
+    RefreshNewTabTileFavicons {
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        force: bool,
+    },
+    ResetNewTabTiles,
     ResetNewTabCustomization,
     SetStartupUrls {
         urls: Vec<String>,

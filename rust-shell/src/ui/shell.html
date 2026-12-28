@@ -2825,6 +2825,14 @@
     background: color-mix(in srgb, var(--tile-color) 20%, transparent);
     color: var(--tile-color);
   }
+  .nt-link-mono.has-favicon:not(.has-tint) {
+    background: transparent;
+  }
+  .nt-link-mono .favicon-img {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+  }
   .nt-link-label {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2847,14 +2855,22 @@
     text-align: center;
   }
   .nt-shortcuts[data-tile-style="cards"] .nt-link-mono {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
     font-size: 16px;
   }
-  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono img {
-    width: 22px;
-    height: 22px;
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono.has-favicon:not(.has-tint) {
+    background: var(--nt-tile-badge-bg);
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono .favicon-img {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono svg.icon {
+    width: 20px;
+    height: 20px;
   }
   .nt-shortcuts[data-tile-style="cards"] .nt-link-label {
     width: 100%;
@@ -2884,20 +2900,28 @@
     border-color: var(--nt-surface-border);
   }
   .nt-shortcuts[data-tile-style="icons"] .nt-link-mono {
-    width: 46px;
-    height: 46px;
-    border-radius: 13px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
     background: var(--nt-surface-elevated);
     border: 1px solid var(--nt-surface-border);
     font-size: 18px;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono.has-favicon:not(.has-tint) {
+    background: var(--nt-surface-elevated);
   }
   .nt-shortcuts[data-tile-style="icons"] .nt-link-mono.has-tint {
     background: color-mix(in srgb, var(--tile-color) 24%, var(--nt-surface-elevated));
     border-color: color-mix(in srgb, var(--tile-color) 42%, var(--nt-surface-border));
   }
-  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono img {
-    width: 24px;
-    height: 24px;
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono .favicon-img {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono svg.icon {
+    width: 22px;
+    height: 22px;
   }
   .nt-shortcuts[data-tile-style="icons"] .nt-link-label {
     width: 100%;
@@ -3427,6 +3451,85 @@
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
     border: 1px solid var(--border);
+  }
+  .nt-drawer-tile-row.dragging {
+    opacity: 0.45;
+  }
+  .nt-drawer-tile-row.drop-target {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .nt-tile-modal-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .nt-tile-preview-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 170px;
+    max-width: 240px;
+    padding: 9px 13px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .nt-tile-suggest-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .nt-tile-suggest-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 150px;
+    padding: 4px 9px 4px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+  .nt-tile-suggest-chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+  .nt-tile-suggest-chip span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-tile-svg-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+  .nt-tile-svg-btn {
+    height: 30px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid transparent;
+    color: var(--text-muted);
+  }
+  .nt-tile-svg-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .nt-tile-svg-btn.active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   }
   .nt-drawer-tile-info {
     flex: 1;
@@ -6534,6 +6637,7 @@
   let ntRangeSendTimer = null;
   let ntDragTileId = null;
   let ntPendingOpenDrawer = false;
+  let ntAutoFetchedFavicons = false;
 
   // Keyed DOM maps (prevent full teardown so CSS transitions & FLIP work smoothly)
   const tabDataById = new Map();
@@ -6849,11 +6953,55 @@
   function lookupSiteFavicon(url, extraMap = null) {
     const origin = urlOriginKey(url);
     if (!origin) return null;
-    if (extraMap && extraMap[origin]) return extraMap[origin];
-    if (state && state.site_favicons && state.site_favicons[origin]) {
-      return state.site_favicons[origin];
+    const candidates = [origin];
+    const m = origin.match(/^(https?):\/\/(.+)$/);
+    if (m) {
+      const scheme = m[1];
+      const host = m[2];
+      const altHost = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+      const altScheme = scheme === "https" ? "http" : "https";
+      candidates.push(`${scheme}://${altHost}`, `${altScheme}://${host}`, `${altScheme}://${altHost}`);
+    }
+    for (const c of candidates) {
+      if (extraMap && extraMap[c]) return extraMap[c];
+      if (state && state.site_favicons && state.site_favicons[c]) {
+        return state.site_favicons[c];
+      }
     }
     return null;
+  }
+
+  function renderTileBadge(el, url, label, icon, color) {
+    el.innerHTML = "";
+    el.classList.remove("has-favicon", "has-tint");
+    el.style.removeProperty("--tile-color");
+    if (color) {
+      el.classList.add("has-tint");
+      el.style.setProperty("--tile-color", colorVar(color));
+    }
+    if (icon && String(icon).startsWith("svg:")) {
+      renderWorkspaceIcon(el, icon, "icon-sm");
+    } else if (icon) {
+      el.textContent = icon;
+    } else {
+      applyFaviconToBadge(el, lookupSiteFavicon(url), urlHostLetter(url, label));
+    }
+  }
+
+  function suggestTitleFromUrl(rawUrl) {
+    const cleaned = String(rawUrl || "").trim();
+    if (!cleaned) return "";
+    try {
+      const withScheme = /^[a-z]+:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+      const u = new URL(withScheme);
+      const host = u.hostname.replace(/^www\./i, "");
+      const parts = host.split(".").filter(Boolean);
+      const core = parts.length >= 2 ? parts[parts.length - 2] : (parts[0] || host);
+      if (!core) return host;
+      return core.charAt(0).toUpperCase() + core.slice(1);
+    } catch (_) {
+      return "";
+    }
   }
 
   function applyFaviconToBadge(el, faviconKey, fallbackText) {
@@ -8124,7 +8272,7 @@
       s.newtab_show_recent !== false ? "1" : "0",
       s.newtab_show_status !== false ? "1" : "0",
       (state.bookmarks || []).length,
-      (s.newtab_tiles || []).map(t => `${t.id}:${t.title}:${t.url}:${t.icon || ""}:${t.color || ""}`).join(","),
+      (s.newtab_tiles || []).map(t => `${t.id}:${t.title}:${t.url}:${t.icon || ""}:${t.color || ""}:${lookupSiteFavicon(t.url) || ""}`).join(","),
     ].join("|");
     if (drawerSig === lastNtDrawerSig && body.childElementCount > 0) return;
     lastNtDrawerSig = drawerSig;
@@ -8462,45 +8610,104 @@
       addBtn.addEventListener("click", () => openModal({ type: "nt_tile_add" }));
       actsRow.appendChild(addBtn);
 
-      if ((state.bookmarks || []).length > 0) {
-        const impBtn = document.createElement("button");
-        impBtn.type = "button";
-        impBtn.className = "btn-secondary";
-        impBtn.textContent = "Importer favoris";
-        impBtn.title = "Copier vos favoris dans les tuiles personnalisées";
-        impBtn.addEventListener("click", () => send({ cmd: "import_bookmarks_to_new_tab_tiles" }));
-        actsRow.appendChild(impBtn);
-      }
+      const refreshIconsBtn = document.createElement("button");
+      refreshIconsBtn.type = "button";
+      refreshIconsBtn.className = "btn-secondary";
+      refreshIconsBtn.style.cssText = "flex:0 0 auto;padding:0 10px;gap:5px;";
+      refreshIconsBtn.title = "Télécharger ou actualiser les favicons de vos tuiles";
+      refreshIconsBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>Icônes</span>`;
+      refreshIconsBtn.addEventListener("click", () => send({ cmd: "refresh_new_tab_tile_favicons", force: true }));
+      actsRow.appendChild(refreshIconsBtn);
       actsGroup.appendChild(actsRow);
+
+      if ((state.bookmarks || []).length > 0 || (isCustom && (s.newtab_tiles || []).length === 0)) {
+        const subRow = document.createElement("div");
+        subRow.className = "nt-wp-actions";
+        if ((state.bookmarks || []).length > 0) {
+          const impBtn = document.createElement("button");
+          impBtn.type = "button";
+          impBtn.className = "btn-secondary";
+          impBtn.textContent = "Importer mes favoris";
+          impBtn.title = "Copier vos favoris dans les tuiles personnalisées";
+          impBtn.addEventListener("click", () => send({ cmd: "import_bookmarks_to_new_tab_tiles" }));
+          subRow.appendChild(impBtn);
+        }
+        if (isCustom && (s.newtab_tiles || []).length === 0) {
+          const defBtn = document.createElement("button");
+          defBtn.type = "button";
+          defBtn.className = "btn-secondary";
+          defBtn.textContent = "Tuiles par défaut";
+          defBtn.addEventListener("click", () => send({ cmd: "reset_new_tab_tiles" }));
+          subRow.appendChild(defBtn);
+        }
+        actsGroup.appendChild(subRow);
+      }
 
       const tiles = s.newtab_tiles || [];
       if (isCustom && tiles.length > 0) {
         const listLbl = document.createElement("div");
         listLbl.className = "nt-drawer-label";
-        listLbl.innerHTML = `<span>Vos tuiles (${tiles.length}/24)</span><span class="nt-drawer-label-val">Glisser sur la grille</span>`;
+        listLbl.innerHTML = `<span>Vos tuiles (${tiles.length}/24)</span><span class="nt-drawer-label-val">Glisser ou ↑↓</span>`;
         actsGroup.appendChild(listLbl);
 
         const list = document.createElement("div");
         list.className = "nt-drawer-tile-list";
-        tiles.forEach(tile => {
+        tiles.forEach((tile, idx) => {
           const row = document.createElement("div");
           row.className = "nt-drawer-tile-row";
+          row.draggable = true;
+          row.addEventListener("dragstart", (e) => {
+            ntDragTileId = tile.id;
+            row.classList.add("dragging");
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", String(tile.id));
+          });
+          row.addEventListener("dragend", () => {
+            ntDragTileId = null;
+            row.classList.remove("dragging");
+            list.querySelectorAll(".nt-drawer-tile-row.drop-target").forEach(el => el.classList.remove("drop-target"));
+          });
+          row.addEventListener("dragover", (e) => {
+            if (ntDragTileId == null || ntDragTileId === tile.id) return;
+            e.preventDefault();
+            row.classList.add("drop-target");
+          });
+          row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            row.classList.remove("drop-target");
+            if (ntDragTileId == null || ntDragTileId === tile.id) return;
+            send({ cmd: "reorder_new_tab_tile", id: ntDragTileId, target_index: idx });
+            ntDragTileId = null;
+          });
+
           const badge = document.createElement("span");
           badge.className = "nt-link-mono";
-          if (tile.color) {
-            badge.classList.add("has-tint");
-            badge.style.setProperty("--tile-color", colorVar(tile.color));
-          }
-          if (tile.icon) {
-            badge.textContent = tile.icon;
-          } else {
-            applyFaviconToBadge(badge, lookupSiteFavicon(tile.url), urlHostLetter(tile.url, tile.title));
-          }
+          renderTileBadge(badge, tile.url, tile.title, tile.icon, tile.color);
+
           const info = document.createElement("div");
           info.className = "nt-drawer-tile-info";
           info.innerHTML = `<span class="nt-drawer-tile-name">${escapeHtml(tile.title)}</span><span class="nt-drawer-tile-url">${escapeHtml(cleanDisplayUrl(tile.url))}</span>`;
           const btns = document.createElement("div");
           btns.className = "nt-drawer-tile-acts";
+
+          if (idx > 0) {
+            const upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.title = "Monter";
+            upBtn.innerHTML = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>`;
+            upBtn.addEventListener("click", () => send({ cmd: "reorder_new_tab_tile", id: tile.id, target_index: idx - 1 }));
+            btns.appendChild(upBtn);
+          }
+          if (idx < tiles.length - 1) {
+            const dnBtn = document.createElement("button");
+            dnBtn.type = "button";
+            dnBtn.title = "Descendre";
+            dnBtn.innerHTML = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`;
+            dnBtn.addEventListener("click", () => send({ cmd: "reorder_new_tab_tile", id: tile.id, target_index: idx + 1 }));
+            btns.appendChild(dnBtn);
+          }
+
           const eBtn = document.createElement("button");
           eBtn.type = "button";
           eBtn.title = "Modifier";
@@ -8516,10 +8723,15 @@
           list.appendChild(row);
         });
         actsGroup.appendChild(list);
-      } else if (!isCustom) {
+      } else if (isCustom) {
         const hint = document.createElement("div");
         hint.className = "nt-drawer-status";
-        hint.textContent = "Ajoutez une tuile ou passez en mode Personnalisées pour modifier et réordonner vos raccourcis par glisser-déposer.";
+        hint.textContent = "Aucune tuile personnalisée. Ajoutez un site ou restaurez les tuiles par défaut.";
+        actsGroup.appendChild(hint);
+      } else {
+        const hint = document.createElement("div");
+        hint.className = "nt-drawer-status";
+        hint.textContent = "Passez en mode Personnalisées ou cliquez sur + Ajouter pour modifier et réordonner vos tuiles.";
         actsGroup.appendChild(hint);
       }
       body.appendChild(actsGroup);
@@ -8757,48 +8969,41 @@
       const a = document.createElement("a");
       a.className = "nt-link";
       a.href = item.url;
+      a.draggable = false;
       a.title = `${item.label}\n${item.url}`;
       const mono = document.createElement("span");
       mono.className = "nt-link-mono";
-      if (item.color) {
-        mono.classList.add("has-tint");
-        mono.style.setProperty("--tile-color", colorVar(item.color));
-      }
-      if (item.icon) {
-        mono.textContent = item.icon;
-      } else {
-        applyFaviconToBadge(mono, lookupSiteFavicon(item.url), urlHostLetter(item.url, item.label));
-      }
+      renderTileBadge(mono, item.url, item.label, item.icon, item.color);
       const lbl = document.createElement("span");
       lbl.className = "nt-link-label";
       lbl.textContent = item.label;
       a.append(mono, lbl);
 
       a.addEventListener("contextmenu", (e) => {
-        if (!item.editable || item.id == null) return;
+        if (isPrivate) return;
         e.preventDefault();
         openModal({
           type: "nt_tile_menu",
-          tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color },
+          tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color, editable: item.editable },
           anchorRect: { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY },
         });
       });
 
       wrap.appendChild(a);
 
-      if (item.editable && item.id != null) {
+      if (!isPrivate) {
         const menuBtn = document.createElement("button");
         menuBtn.type = "button";
         menuBtn.className = "nt-tile-menu-btn";
-        menuBtn.title = "Modifier la tuile";
-        menuBtn.setAttribute("aria-label", `Modifier ${item.label}`);
+        menuBtn.title = item.editable ? "Options de la tuile" : "Actions";
+        menuBtn.setAttribute("aria-label", `Actions pour ${item.label}`);
         menuBtn.innerHTML = iconSvg("dots", "icon-xs");
         menuBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
           openModal({
             type: "nt_tile_menu",
-            tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color },
+            tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color, editable: item.editable },
             anchorRect: menuBtn.getBoundingClientRect(),
           });
         });
@@ -8808,14 +9013,14 @@
       shortcutsEl.appendChild(wrap);
     });
 
-    // Subtle "+ Ajouter" tile in custom mode (or when custom tiles < 24 and not bookmarks-only)
-    if (!isPrivate && useCustom && customTiles.length < 24) {
+    // Subtle "+ Ajouter" tile in custom & auto modes (up to 24 tiles)
+    if (!isPrivate && tilesSource !== "bookmarks" && customTiles.length < 24) {
       const addWrap = document.createElement("div");
       addWrap.className = "nt-tile-wrap";
       const addTile = document.createElement("button");
       addTile.type = "button";
       addTile.className = "nt-link nt-tile-add";
-      addTile.title = "Ajouter un raccourci";
+      addTile.title = "Ajouter une tuile";
       addTile.innerHTML = `
         <span class="nt-link-mono">${iconSvg("plus", "icon-xs")}</span>
         <span class="nt-link-label">Ajouter</span>
@@ -14601,7 +14806,7 @@
     if (activeModal.type === "nt_tile_menu") {
       const tile = activeModal.tile;
       if (!tile) { closeModal(true); return; }
-      card.style.maxWidth = "240px";
+      card.style.maxWidth = "256px";
       const list = document.createElement("div");
       list.className = "menu-list";
       addMenuRow(list, {
@@ -14620,23 +14825,42 @@
           openUrlWithDisposition(tile.url, "background");
         },
       });
-      const sep = document.createElement("div");
-      sep.className = "ws-divider";
-      list.appendChild(sep);
       addMenuRow(list, {
-        icon: "edit",
-        label: "Modifier la tuile…",
-        onClick: () => openModal({ type: "nt_tile_edit", tile }),
-      });
-      addMenuRow(list, {
-        icon: "trash",
-        label: "Supprimer la tuile",
-        danger: true,
+        icon: "refresh",
+        label: "Actualiser le favicon",
         onClick: () => {
-          send({ cmd: "remove_new_tab_tile", id: tile.id });
+          send({ cmd: "refresh_new_tab_tile_favicons", url: tile.url, force: true });
           closeModal();
         },
       });
+      const sep = document.createElement("div");
+      sep.className = "ws-divider";
+      list.appendChild(sep);
+      if (tile.editable && tile.id != null) {
+        addMenuRow(list, {
+          icon: "edit",
+          label: "Modifier la tuile…",
+          onClick: () => openModal({ type: "nt_tile_edit", tile }),
+        });
+        addMenuRow(list, {
+          icon: "trash",
+          label: "Supprimer la tuile",
+          danger: true,
+          onClick: () => {
+            send({ cmd: "remove_new_tab_tile", id: tile.id });
+            closeModal();
+          },
+        });
+      } else {
+        addMenuRow(list, {
+          icon: "sliders",
+          label: "Activer l'édition des tuiles",
+          onClick: () => {
+            pushNewTabCustomization({ tiles_source: "custom" });
+            closeModal();
+          },
+        });
+      }
       card.appendChild(list);
       return;
     }
@@ -14644,11 +14868,39 @@
     if (activeModal.type === "nt_tile_add" || activeModal.type === "nt_tile_edit") {
       const isEdit = activeModal.type === "nt_tile_edit";
       const existing = isEdit ? activeModal.tile : null;
-      card.style.maxWidth = "440px";
+      card.style.maxWidth = "476px";
       card.appendChild(header(isEdit ? "Modifier la tuile" : "Nouvelle tuile"));
+
+      const existingIcon = existing && existing.icon ? String(existing.icon) : "";
+      let iconMode = !existingIcon ? "favicon" : (existingIcon.startsWith("svg:") ? "svg" : "emoji");
+      let selectedSvg = existingIcon.startsWith("svg:") ? existingIcon : "svg:globe";
+      let emojiText = (!existingIcon.startsWith("svg:") ? existingIcon : "");
+      let selectedColor = existing && existing.color ? existing.color : "";
+      let titleManuallyEdited = isEdit && !!(existing && existing.title);
 
       const form = document.createElement("div");
       form.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+
+      // Live tile preview
+      const previewWrap = document.createElement("div");
+      previewWrap.className = "nt-tile-modal-preview";
+      const previewCard = document.createElement("div");
+      previewCard.className = "nt-tile-preview-card";
+      const previewBadge = document.createElement("span");
+      previewBadge.className = "nt-link-mono";
+      const previewLabel = document.createElement("span");
+      previewLabel.className = "nt-link-label";
+      previewCard.append(previewBadge, previewLabel);
+      previewWrap.appendChild(previewCard);
+      form.appendChild(previewWrap);
+
+      const urlDiv = document.createElement("div");
+      urlDiv.innerHTML = `<span class="field-label">Adresse (URL)</span>`;
+      const urlInp = document.createElement("input");
+      urlInp.className = "text-input";
+      urlInp.placeholder = "https://github.com ou youtube.com";
+      urlInp.value = existing ? (existing.url || "") : "";
+      urlDiv.appendChild(urlInp);
 
       const titleDiv = document.createElement("div");
       titleDiv.innerHTML = `<span class="field-label">Nom</span>`;
@@ -14659,28 +14911,154 @@
       titleInp.value = existing ? (existing.title || "") : "";
       titleDiv.appendChild(titleInp);
 
-      const urlDiv = document.createElement("div");
-      urlDiv.innerHTML = `<span class="field-label">Adresse (URL)</span>`;
-      const urlInp = document.createElement("input");
-      urlInp.className = "text-input";
-      urlInp.placeholder = "https://exemple.com";
-      urlInp.value = existing ? (existing.url || "") : "";
-      urlDiv.appendChild(urlInp);
+      // Quick suggestions from bookmarks & recent history when adding a tile
+      if (!isEdit) {
+        const existingUrls = new Set((state.settings.newtab_tiles || []).map(t => (t.url || "").toLowerCase()));
+        const suggs = [];
+        const pushSugg = (title, url) => {
+          if (!url || !/^https?:\/\//i.test(url)) return;
+          const low = url.toLowerCase();
+          if (existingUrls.has(low) || suggs.some(s => s.url.toLowerCase() === low)) return;
+          suggs.push({ title: title || suggestTitleFromUrl(url), url });
+        };
+        (state.recent_history || []).forEach(h => pushSugg(h.title, h.url));
+        (state.bookmarks || []).forEach(b => pushSugg(b.title, b.url));
+        if (suggs.length > 0) {
+          const suggDiv = document.createElement("div");
+          suggDiv.innerHTML = `<span class="field-label">Suggestions rapides</span>`;
+          const suggRow = document.createElement("div");
+          suggRow.className = "nt-tile-suggest-row";
+          suggs.slice(0, 6).forEach(sg => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "nt-tile-suggest-chip";
+            chip.title = `${sg.title}\n${sg.url}`;
+            const bdg = document.createElement("span");
+            bdg.className = "bm-bar-letter";
+            applyFaviconToBadge(bdg, lookupSiteFavicon(sg.url), urlHostLetter(sg.url, sg.title));
+            const txt = document.createElement("span");
+            txt.textContent = sg.title;
+            chip.append(bdg, txt);
+            chip.addEventListener("click", () => {
+              urlInp.value = sg.url;
+              titleInp.value = sg.title;
+              titleManuallyEdited = true;
+              updatePreview();
+            });
+            suggRow.appendChild(chip);
+          });
+          suggDiv.appendChild(suggRow);
+          form.appendChild(suggDiv);
+        }
+      }
 
+      form.append(urlDiv, titleDiv);
+
+      // Icon Mode Selector (Favicon auto / Icône SVG / Emoji)
       const iconDiv = document.createElement("div");
-      iconDiv.innerHTML = `<span class="field-label">Icône ou emoji (optionnel — favicon par défaut)</span>`;
-      const iconInp = document.createElement("input");
-      iconInp.className = "text-input";
-      iconInp.placeholder = "Laisser vide pour le favicon du site, ou saisir un emoji (ex. ⚡)";
-      iconInp.maxLength = 8;
-      iconInp.value = existing && existing.icon ? existing.icon : "";
-      iconDiv.appendChild(iconInp);
+      iconDiv.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+      iconDiv.innerHTML = `<span class="field-label">Icône de la tuile</span>`;
+      const iconModeSeg = document.createElement("div");
+      iconModeSeg.className = "nt-seg";
+      const iconPanel = document.createElement("div");
+      iconDiv.append(iconModeSeg, iconPanel);
+      form.appendChild(iconDiv);
 
+      const getCurrentIconValue = () => {
+        if (iconMode === "svg") return selectedSvg;
+        if (iconMode === "emoji") return emojiText.trim() || null;
+        return null;
+      };
+
+      const updatePreview = () => {
+        const u = urlInp.value.trim();
+        const normU = u && !/^[a-z]+:\/\//i.test(u) && u.includes(".") ? `https://${u}` : u;
+        const lbl = titleInp.value.trim() || suggestTitleFromUrl(normU) || "Nouvelle tuile";
+        previewLabel.textContent = lbl;
+        renderTileBadge(previewBadge, normU, lbl, getCurrentIconValue(), selectedColor || null);
+      };
+
+      const renderIconControls = () => {
+        iconModeSeg.innerHTML = "";
+        [
+          { id: "favicon", label: "Favicon du site" },
+          { id: "svg", label: "Icône" },
+          { id: "emoji", label: "Emoji / Texte" },
+        ].forEach(opt => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "nt-seg-btn" + (iconMode === opt.id ? " active" : "");
+          b.textContent = opt.label;
+          b.addEventListener("click", () => {
+            iconMode = opt.id;
+            renderIconControls();
+            updatePreview();
+          });
+          iconModeSeg.appendChild(b);
+        });
+
+        iconPanel.innerHTML = "";
+        if (iconMode === "favicon") {
+          const note = document.createElement("div");
+          note.className = "nt-drawer-status";
+          note.textContent = "Le favicon officiel du site est récupéré automatiquement à l'enregistrement et mis en cache localement.";
+          iconPanel.appendChild(note);
+        } else if (iconMode === "svg") {
+          const grid = document.createElement("div");
+          grid.className = "nt-tile-svg-grid";
+          WS_SVG_ICONS.slice(0, 24).forEach(ic => {
+            const val = `svg:${ic.id}`;
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "nt-tile-svg-btn" + (selectedSvg === val ? " active" : "");
+            b.title = ic.label;
+            renderWorkspaceIcon(b, val, "icon-sm");
+            b.addEventListener("click", () => {
+              selectedSvg = val;
+              renderIconControls();
+              updatePreview();
+            });
+            grid.appendChild(b);
+          });
+          iconPanel.appendChild(grid);
+        } else {
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "display:flex;flex-direction:column;gap:7px;";
+          const quickRow = document.createElement("div");
+          quickRow.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;";
+          ["⚡", "🚀", "💻", "📧", "🎵", "🎬", "📰", "📚", "🛒", "🎮", "⭐", "🔥"].forEach(em => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "nt-tile-svg-btn" + (emojiText === em ? " active" : "");
+            b.style.cssText = "width:30px;font-size:14px;";
+            b.textContent = em;
+            b.addEventListener("click", () => {
+              emojiText = em;
+              emInp.value = em;
+              renderIconControls();
+              updatePreview();
+            });
+            quickRow.appendChild(b);
+          });
+          const emInp = document.createElement("input");
+          emInp.className = "text-input";
+          emInp.placeholder = "Saisir un emoji ou 1–2 lettres (ex. GH, ⚡)";
+          emInp.maxLength = 8;
+          emInp.value = emojiText;
+          emInp.addEventListener("input", () => {
+            emojiText = emInp.value;
+            updatePreview();
+          });
+          wrap.append(quickRow, emInp);
+          iconPanel.appendChild(wrap);
+        }
+      };
+
+      // Color tint picker
       const colDiv = document.createElement("div");
       colDiv.innerHTML = `<span class="field-label">Teinte d'accent (optionnel)</span>`;
       const colRow = document.createElement("div");
       colRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
-      let selectedColor = existing && existing.color ? existing.color : "";
 
       const renderColorButtons = () => {
         colRow.innerHTML = "";
@@ -14689,25 +15067,54 @@
         noneBtn.className = "btn-secondary";
         noneBtn.style.cssText = `height:24px;padding:0 8px;font-size:11px;${selectedColor === "" ? "border-color:var(--accent);color:var(--text);" : ""}`;
         noneBtn.textContent = "Auto";
-        noneBtn.addEventListener("click", () => { selectedColor = ""; renderColorButtons(); });
+        noneBtn.addEventListener("click", () => { selectedColor = ""; renderColorButtons(); updatePreview(); });
         colRow.appendChild(noneBtn);
         ["blue", "indigo", "purple", "rose", "orange", "amber", "emerald", "teal", "cyan", "slate"].forEach(cid => {
           const sw = document.createElement("button");
           sw.type = "button";
           sw.style.cssText = `width:22px;height:22px;border-radius:6px;background:${colorVar(cid)};border:1px solid rgba(255,255,255,0.18);${selectedColor === cid ? "box-shadow:0 0 0 2px var(--bg-elevated),0 0 0 4px var(--accent);" : ""}`;
           sw.title = cid;
-          sw.addEventListener("click", () => { selectedColor = cid; renderColorButtons(); });
+          sw.addEventListener("click", () => { selectedColor = cid; renderColorButtons(); updatePreview(); });
           colRow.appendChild(sw);
         });
+        const hexPick = document.createElement("input");
+        hexPick.type = "color";
+        hexPick.title = "Couleur personnalisée";
+        hexPick.value = isValidHexColor(selectedColor) ? selectedColor : "#3b82f6";
+        hexPick.style.cssText = "width:24px;height:24px;border:none;background:transparent;padding:0;cursor:pointer;";
+        hexPick.addEventListener("input", () => {
+          selectedColor = hexPick.value.toLowerCase();
+          updatePreview();
+        });
+        hexPick.addEventListener("change", () => {
+          selectedColor = hexPick.value.toLowerCase();
+          renderColorButtons();
+          updatePreview();
+        });
+        colRow.appendChild(hexPick);
       };
-      renderColorButtons();
       colDiv.appendChild(colRow);
+      form.appendChild(colDiv);
 
       const errEl = document.createElement("div");
       errEl.style.cssText = "display:none;font-size:12px;color:var(--ws-red);";
-
-      form.append(titleDiv, urlDiv, iconDiv, colDiv, errEl);
+      form.appendChild(errEl);
       card.appendChild(form);
+
+      urlInp.addEventListener("input", () => {
+        if (!titleManuallyEdited) {
+          titleInp.value = suggestTitleFromUrl(urlInp.value);
+        }
+        updatePreview();
+      });
+      titleInp.addEventListener("input", () => {
+        titleManuallyEdited = titleInp.value.trim().length > 0;
+        updatePreview();
+      });
+
+      renderIconControls();
+      renderColorButtons();
+      updatePreview();
 
       const submit = () => {
         const u = urlInp.value.trim();
@@ -14717,8 +15124,8 @@
           urlInp.focus();
           return;
         }
-        const t = titleInp.value.trim();
-        const ic = iconInp.value.trim() || null;
+        const t = titleInp.value.trim() || suggestTitleFromUrl(u);
+        const ic = getCurrentIconValue();
         const col = selectedColor || null;
         if (isEdit && existing) {
           send({ cmd: "update_new_tab_tile", id: existing.id, title: t, url: u, icon: ic, color: col });
@@ -14728,7 +15135,7 @@
         closeModal();
       };
 
-      [titleInp, urlInp, iconInp].forEach(inp => {
+      [titleInp, urlInp].forEach(inp => {
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") { e.preventDefault(); submit(); }
         });
@@ -15161,6 +15568,10 @@
       ntDrawerTab = btn.dataset.ntTab || "bg";
       lastNtDrawerSig = "";
       renderNewTabCustomizeDrawer();
+      if (ntDrawerTab === "tiles" && !ntAutoFetchedFavicons && state && !state.is_private) {
+        ntAutoFetchedFavicons = true;
+        send({ cmd: "refresh_new_tab_tile_favicons", force: false });
+      }
     });
   });
 

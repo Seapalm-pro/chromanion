@@ -25,7 +25,9 @@ use extensions::{
     },
     ExtensionManager, InstalledExtension,
 };
-use favicons::{attach_webview2_favicon_handler, request_webview2_favicon, FaviconStore};
+use favicons::{
+    attach_webview2_favicon_handler, fetch_favicon_for_url, request_webview2_favicon, FaviconStore,
+};
 use importer::{
     discover_browser_profiles, extract_profile_data, inspect_custom_profile, BrowserKind,
     DetectedProfile, ExtractedBrowserData, ImportOptions, ImportReport,
@@ -1139,6 +1141,15 @@ enum UserEvent {
         favicon_uri: String,
         png_bytes: Vec<u8>,
     },
+    SiteFaviconFetched {
+        origins: Vec<String>,
+        favicon_uri: String,
+        bytes: Vec<u8>,
+    },
+    SiteFaviconBatchDone {
+        fetched: usize,
+        announce: bool,
+    },
     TabNavigation {
         tab_id: u64,
         url: String,
@@ -1420,6 +1431,55 @@ impl BrowserRuntime {
             .map(|w| &w.shell_webview)
     }
 
+    /// Spawns background favicon fetches for explicit user tile actions (never called at startup).
+    fn spawn_fetch_site_favicons(&self, urls: Vec<String>, force: bool, announce: bool) {
+        let mut to_fetch: Vec<String> = Vec::new();
+        {
+            let Ok(store) = self.favicons.read() else {
+                return;
+            };
+            for raw in urls {
+                let u = raw.trim();
+                if !(u.starts_with("https://") || u.starts_with("http://")) {
+                    continue;
+                }
+                if !force && store.lookup_key_for_url(u, false).is_some() {
+                    continue;
+                }
+                if !to_fetch.iter().any(|existing| existing.eq_ignore_ascii_case(u)) {
+                    to_fetch.push(u.to_string());
+                    if to_fetch.len() >= 16 {
+                        break;
+                    }
+                }
+            }
+        }
+        if to_fetch.is_empty() {
+            if announce {
+                let _ = self.proxy.send_event(UserEvent::SiteFaviconBatchDone {
+                    fetched: 0,
+                    announce: true,
+                });
+            }
+            return;
+        }
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let mut fetched = 0usize;
+            for url in to_fetch {
+                if let Some((origins, favicon_uri, bytes)) = fetch_favicon_for_url(&url) {
+                    fetched += 1;
+                    let _ = proxy.send_event(UserEvent::SiteFaviconFetched {
+                        origins,
+                        favicon_uri,
+                        bytes,
+                    });
+                }
+            }
+            let _ = proxy.send_event(UserEvent::SiteFaviconBatchDone { fetched, announce });
+        });
+    }
+
     fn effective_tao_theme(&self, is_private: bool) -> TaoTheme {
         if is_private {
             return TaoTheme::Dark;
@@ -1527,13 +1587,13 @@ impl BrowserRuntime {
                             .unwrap()
                     }
                 } else if let Some(fav_key) = path.strip_prefix("/favicon/") {
-                    let bytes_opt = favicons
+                    let fav_opt = favicons
                         .read()
                         .ok()
-                        .and_then(|store| store.read_png(fav_key, is_private));
-                    if let Some(bytes) = bytes_opt {
+                        .and_then(|store| store.read_favicon(fav_key, is_private));
+                    if let Some((mime, bytes)) = fav_opt {
                         Response::builder()
-                            .header(CONTENT_TYPE, "image/png")
+                            .header(CONTENT_TYPE, mime)
                             .header("Cache-Control", "public, max-age=86400")
                             .body(Cow::Owned(bytes))
                             .unwrap()
@@ -5366,8 +5426,35 @@ impl BrowserRuntime {
                         upgrade_url_https_if_needed(&resolved, self.session.settings.https_only_mode)
                     })
                     .unwrap_or_else(|| NEWTAB_URL.to_string());
+                let target_is_newtab = target_url.eq_ignore_ascii_case(NEWTAB_URL);
                 let (tab_id, mutation) = self.session.open_tab(win_id, ws_id, target_url, bg);
                 self.apply_mutation(win_id, mutation);
+                if target_is_newtab
+                    && !bg
+                    && !self.headless
+                    && !self.session.is_window_private(win_id)
+                {
+                    let s = &self.session.settings;
+                    let use_custom = s.newtab_tiles_source == NewTabTilesSource::Custom
+                        || (s.newtab_tiles_source == NewTabTilesSource::Auto
+                            && !s.newtab_tiles.is_empty());
+                    let tile_urls: Vec<String> = if use_custom {
+                        s.newtab_tiles.iter().map(|t| t.url.clone()).collect()
+                    } else if !self.places.bookmarks.is_empty() {
+                        self.places
+                            .bookmarks
+                            .iter()
+                            .take(12)
+                            .map(|b| b.url.clone())
+                            .collect()
+                    } else {
+                        state::default_newtab_starter_tiles()
+                            .into_iter()
+                            .map(|t| t.url)
+                            .collect()
+                    };
+                    self.spawn_fetch_site_favicons(tile_urls, false, false);
+                }
                 if let Some((wid, w, t)) = self.session.find_tab(tab_id) {
                     let tj = self.tab_to_chrome_json(wid, w, t);
                     self.bridge
@@ -6039,6 +6126,14 @@ impl BrowserRuntime {
                             .map(|b| (b.title.clone(), b.url.clone()))
                             .collect();
                         self.session.settings.ensure_custom_tiles_seeded(&bm_pairs);
+                        let urls: Vec<String> = self
+                            .session
+                            .settings
+                            .newtab_tiles
+                            .iter()
+                            .map(|t| t.url.clone())
+                            .collect();
+                        self.spawn_fetch_site_favicons(urls, false, false);
                     }
                     self.session.settings.newtab_tiles_source = src;
                 }
@@ -6120,14 +6215,30 @@ impl BrowserRuntime {
                         .collect();
                     self.session.settings.ensure_custom_tiles_seeded(&bm_pairs);
                 }
-                if self
+                if let Some(new_id) = self
                     .session
                     .settings
                     .add_newtab_tile(title, url, icon, color)
-                    .is_some()
                 {
                     self.newtab_status = None;
                     self.save_session();
+                    let mut urls = Vec::new();
+                    if let Some(t) = self
+                        .session
+                        .settings
+                        .newtab_tiles
+                        .iter()
+                        .find(|t| t.id == new_id)
+                    {
+                        urls.push(t.url.clone());
+                    }
+                    // Also fetch missing icons for newly seeded tiles if any
+                    for t in &self.session.settings.newtab_tiles {
+                        if !urls.contains(&t.url) {
+                            urls.push(t.url.clone());
+                        }
+                    }
+                    self.spawn_fetch_site_favicons(urls, false, false);
                 } else {
                     self.newtab_status = Some(
                         "Impossible d'ajouter la tuile (URL invalide ou limite atteinte)."
@@ -6150,6 +6261,15 @@ impl BrowserRuntime {
                 {
                     self.newtab_status = None;
                     self.save_session();
+                    if let Some(t) = self
+                        .session
+                        .settings
+                        .newtab_tiles
+                        .iter()
+                        .find(|t| t.id == id)
+                    {
+                        self.spawn_fetch_site_favicons(vec![t.url.clone()], false, false);
+                    }
                 } else {
                     self.newtab_status = Some("URL de tuile invalide.".to_string());
                 }
@@ -6186,6 +6306,58 @@ impl BrowserRuntime {
                     "Aucun nouveau favori à importer.".to_string()
                 });
                 self.save_session();
+                let urls: Vec<String> = self
+                    .session
+                    .settings
+                    .newtab_tiles
+                    .iter()
+                    .map(|t| t.url.clone())
+                    .collect();
+                self.spawn_fetch_site_favicons(urls, false, false);
+                self.push_ui_state_all();
+            }
+            FromUi::RefreshNewTabTileFavicons { url, force } => {
+                let urls: Vec<String> = if let Some(single) = url {
+                    vec![single]
+                } else {
+                    let s = &self.session.settings;
+                    let use_custom = s.newtab_tiles_source == NewTabTilesSource::Custom
+                        || (s.newtab_tiles_source == NewTabTilesSource::Auto
+                            && !s.newtab_tiles.is_empty());
+                    if use_custom {
+                        s.newtab_tiles.iter().map(|t| t.url.clone()).collect()
+                    } else if !self.places.bookmarks.is_empty() {
+                        self.places
+                            .bookmarks
+                            .iter()
+                            .take(12)
+                            .map(|b| b.url.clone())
+                            .collect()
+                    } else {
+                        state::default_newtab_starter_tiles()
+                            .into_iter()
+                            .map(|t| t.url)
+                            .collect()
+                    }
+                };
+                if force {
+                    self.newtab_status = Some("Récupération des favicons en cours…".to_string());
+                    self.push_ui_state_all();
+                }
+                self.spawn_fetch_site_favicons(urls, force, force);
+            }
+            FromUi::ResetNewTabTiles => {
+                self.session.settings.reset_newtab_tiles();
+                self.newtab_status = Some("Tuiles par défaut restaurées.".to_string());
+                self.save_session();
+                let urls: Vec<String> = self
+                    .session
+                    .settings
+                    .newtab_tiles
+                    .iter()
+                    .map(|t| t.url.clone())
+                    .collect();
+                self.spawn_fetch_site_favicons(urls, false, false);
                 self.push_ui_state_all();
             }
             FromUi::ResetNewTabCustomization => {
@@ -7699,6 +7871,33 @@ fn main() -> wry::Result<()> {
                         if let Some((win_id, _)) = tab_info {
                             runtime.push_ui_state(win_id);
                         }
+                    }
+                }
+                UserEvent::SiteFaviconFetched {
+                    origins,
+                    favicon_uri,
+                    bytes,
+                } => {
+                    let stored = runtime
+                        .favicons
+                        .write()
+                        .ok()
+                        .and_then(|mut store| {
+                            store.store_for_origins(&origins, &favicon_uri, bytes, false)
+                        })
+                        .is_some();
+                    if stored {
+                        runtime.push_ui_state_all();
+                    }
+                }
+                UserEvent::SiteFaviconBatchDone { fetched, announce } => {
+                    if announce {
+                        runtime.newtab_status = Some(if fetched > 0 {
+                            format!("{fetched} favicon(s) mis à jour.")
+                        } else {
+                            "Aucun nouveau favicon trouvé.".to_string()
+                        });
+                        runtime.push_ui_state_all();
                     }
                 }
                 UserEvent::TabFaviconChanged {
