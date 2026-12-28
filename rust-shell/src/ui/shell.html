@@ -2415,7 +2415,7 @@
     white-space: nowrap;
   }
 
-  /* ================= NEW TAB PAGE (MINIMALIST) ================= */
+  /* ================= NEW TAB PAGE (CUSTOMIZABLE) ================= */
   #newtab-view {
     position: absolute;
     inset: 0;
@@ -2426,6 +2426,18 @@
     padding: 40px 24px 20px;
     background: var(--bg-surface);
     overflow-y: auto;
+    overflow-x: hidden;
+    --nt-bg-dim: 0.24;
+    --nt-bg-blur: 0px;
+    --nt-cols: 4;
+    --nt-fg: var(--text);
+    --nt-fg-muted: var(--text-muted);
+    --nt-fg-faint: var(--text-faint);
+    --nt-surface: var(--bg);
+    --nt-surface-elevated: var(--bg-elevated);
+    --nt-surface-border: var(--border);
+    --nt-surface-border-strong: var(--border-strong);
+    --nt-tile-badge-bg: var(--bg-subtle);
   }
   #newtab-view.visible {
     display: flex;
@@ -2433,22 +2445,112 @@
   #newtab-view.view-entering .nt-center {
     animation: viewEnter 220ms var(--ease-out) both;
   }
+  #newtab-view[data-nt-align="top"] {
+    justify-content: flex-start;
+    padding-top: 34px;
+  }
+  #newtab-view[data-nt-align="top"] .nt-center {
+    margin: 0 0 auto;
+  }
+  #newtab-view.nt-drawer-open {
+    padding-right: 368px;
+  }
+  @media (max-width: 960px) {
+    #newtab-view.nt-drawer-open {
+      padding-right: 24px;
+    }
+  }
+
+  /* Adaptive contrast tokens over dark or light wallpapers */
+  #newtab-view[data-nt-surface="on-dark"] {
+    --nt-fg: #f5f6fa;
+    --nt-fg-muted: rgba(245, 246, 250, 0.80);
+    --nt-fg-faint: rgba(245, 246, 250, 0.68);
+    --nt-surface: rgba(16, 18, 24, 0.56);
+    --nt-surface-elevated: rgba(20, 22, 30, 0.72);
+    --nt-surface-border: rgba(255, 255, 255, 0.16);
+    --nt-surface-border-strong: rgba(255, 255, 255, 0.26);
+    --nt-tile-badge-bg: rgba(255, 255, 255, 0.12);
+    color: var(--nt-fg);
+  }
+  #newtab-view[data-nt-surface="on-light"] {
+    --nt-fg: #141518;
+    --nt-fg-muted: rgba(20, 21, 24, 0.74);
+    --nt-fg-faint: rgba(20, 21, 24, 0.62);
+    --nt-surface: rgba(255, 255, 255, 0.72);
+    --nt-surface-elevated: rgba(255, 255, 255, 0.88);
+    --nt-surface-border: rgba(20, 22, 26, 0.13);
+    --nt-surface-border-strong: rgba(20, 22, 26, 0.22);
+    --nt-tile-badge-bg: rgba(20, 22, 26, 0.075);
+    color: var(--nt-fg);
+  }
+
+  /* Dedicated Wallpaper Layers (0 extra WebViews, GPU-composited) */
+  .nt-bg-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+    display: none;
+  }
+  #newtab-view[data-nt-has-bg="true"] .nt-bg-layer {
+    display: block;
+    position: absolute;
+  }
+  .nt-bg-media {
+    position: absolute;
+    inset: -24px;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    filter: blur(var(--nt-bg-blur));
+    transform: scale(1.03);
+    transition: opacity 220ms var(--ease-out), filter 160ms var(--ease-out);
+  }
+  .nt-bg-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(8, 10, 14, var(--nt-bg-dim));
+    transition: background 140ms var(--ease-out);
+  }
+  #newtab-view[data-nt-surface="on-light"] .nt-bg-scrim {
+    background: rgba(255, 255, 255, calc(var(--nt-bg-dim) * 0.55));
+  }
 
   .nt-center {
+    position: relative;
+    z-index: 1;
     width: 100%;
-    max-width: 600px;
+    max-width: 620px;
     margin: auto 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     padding-bottom: 24px;
   }
+  #newtab-view[data-nt-cols="5"] .nt-center {
+    max-width: 700px;
+  }
+  #newtab-view[data-nt-cols="6"] .nt-center {
+    max-width: 780px;
+  }
+
+  .nt-header-slot {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: 26px;
+  }
+  .nt-header-slot.hidden {
+    display: none;
+  }
 
   .nt-brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 26px;
   }
   .nt-logo {
     width: 38px;
@@ -2467,13 +2569,14 @@
     font-weight: 600;
     letter-spacing: -0.025em;
     line-height: 1.15;
+    color: var(--nt-fg);
   }
   .nt-ws-meta {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--text-muted);
+    color: var(--nt-fg-muted);
   }
   .nt-ws-dot {
     width: 6px;
@@ -2481,23 +2584,78 @@
     border-radius: 99px;
     background: var(--accent);
   }
+  #newtab-view[data-nt-surface="on-dark"] .nt-title,
+  #newtab-view[data-nt-surface="on-dark"] .nt-clock-time,
+  #newtab-view[data-nt-surface="on-dark"] .nt-clock-sub {
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
+  }
+
+  /* Clock & Minimal Header Variants */
+  .nt-clock-wrap {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .nt-clock-time {
+    font-size: 46px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-fg);
+  }
+  .nt-clock-sub {
+    font-size: 13.5px;
+    font-weight: 450;
+    color: var(--nt-fg-muted);
+    letter-spacing: -0.005em;
+  }
+  .nt-ws-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    margin-top: 6px;
+    border-radius: 99px;
+    background: var(--nt-surface);
+    border: 1px solid var(--nt-surface-border);
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--nt-fg-muted);
+  }
+  #newtab-view[data-nt-has-bg="true"] .nt-ws-pill {
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
 
   .nt-search-form {
     width: 100%;
+    max-width: 600px;
     display: flex;
     align-items: center;
     height: 46px;
     padding: 0 14px;
     gap: 10px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-strong);
+    background: var(--nt-surface-elevated);
+    border: 1px solid var(--nt-surface-border-strong);
     border-radius: 12px;
     margin-bottom: 28px;
-    transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+    transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), background 140ms var(--ease-out);
+  }
+  #newtab-view[data-nt-has-bg="true"] .nt-search-form {
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
   }
   .nt-search-form:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 65%, var(--border-strong));
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--nt-surface-border-strong));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .nt-search-form kbd {
+    background: var(--nt-tile-badge-bg);
+    border-color: var(--nt-surface-border);
+    color: var(--nt-fg-muted);
   }
   .nt-search-input {
     flex: 1;
@@ -2506,17 +2664,18 @@
     background: transparent;
     outline: none !important;
     font-size: 14px;
-    color: var(--text);
+    color: var(--nt-fg);
     user-select: text;
     -webkit-user-select: text;
   }
   .nt-search-input::placeholder {
-    color: var(--text-faint);
+    color: var(--nt-fg-faint);
   }
 
   .nt-private-card {
     display: none;
     width: 100%;
+    max-width: 600px;
     padding: 18px 20px;
     border-radius: var(--radius-md);
     background: var(--bg);
@@ -2529,7 +2688,9 @@
     display: block;
   }
   html[data-private="true"] .nt-section,
-  html[data-private="true"] .nt-recent-wrap {
+  html[data-private="true"] .nt-recent-wrap,
+  html[data-private="true"] #nt-customize-btn,
+  html[data-private="true"] #nt-customize-drawer {
     display: none !important;
   }
   .nt-private-head {
@@ -2569,7 +2730,7 @@
   .nt-section-lbl {
     font-size: 11.5px;
     font-weight: 500;
-    color: var(--text-faint);
+    color: var(--nt-fg-faint);
   }
   .nt-section-links {
     display: inline-flex;
@@ -2581,61 +2742,218 @@
     padding: 0 7px;
     gap: 5px;
     font-size: 11.5px;
-    color: var(--text-faint);
+    color: var(--nt-fg-muted);
     border-radius: var(--radius-xs);
   }
   .nt-quiet-btn:hover {
-    color: var(--text);
+    color: var(--nt-fg);
+    background: var(--nt-tile-badge-bg);
   }
 
+  /* Customizable Tiles Grid (Compact / Cards / Icons) */
   .nt-shortcuts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(var(--nt-cols, 4), minmax(0, 1fr));
+    gap: 9px;
     width: 100%;
   }
+  @media (max-width: 640px) {
+    .nt-shortcuts {
+      grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    }
+  }
+  .nt-tile-wrap {
+    position: relative;
+    min-width: 0;
+  }
+  .nt-tile-wrap.dragging {
+    opacity: 0.42;
+  }
+  .nt-tile-wrap.drop-target::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: calc(var(--radius-md) + 2px);
+    border: 2px solid var(--accent);
+    pointer-events: none;
+    z-index: 3;
+  }
+
   .nt-link {
     display: flex;
     align-items: center;
     gap: 9px;
-    height: 40px;
-    padding: 0 10px;
+    height: 42px;
+    padding: 0 11px;
     border-radius: var(--radius-sm);
-    background: var(--bg);
-    border: 1px solid var(--border);
-    color: var(--text);
+    background: var(--nt-surface);
+    border: 1px solid var(--nt-surface-border);
+    color: var(--nt-fg);
     text-decoration: none;
     font-size: 12.5px;
     font-weight: 500;
     min-width: 0;
-    transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 130ms var(--ease-out), box-shadow 160ms var(--ease-out);
+    transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 130ms var(--ease-out);
+  }
+  #newtab-view[data-nt-has-bg="true"] .nt-link {
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
   .nt-link:hover {
-    border-color: var(--border-strong);
-    background: var(--bg-elevated);
+    border-color: var(--nt-surface-border-strong);
+    background: var(--nt-surface-elevated);
     transform: translateY(-1px);
-    box-shadow: var(--shadow-sm);
   }
   .nt-link:active {
-    transform: translateY(0) scale(0.98);
+    transform: translateY(0) scale(0.985);
   }
   .nt-link-mono {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    background: var(--bg-subtle);
-    color: var(--text-muted);
-    font-size: 11px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--nt-tile-badge-bg);
+    color: var(--nt-fg-muted);
+    font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    overflow: hidden;
+  }
+  .nt-link-mono.has-tint {
+    background: color-mix(in srgb, var(--tile-color) 20%, transparent);
+    color: var(--tile-color);
   }
   .nt-link-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* Tile Style: Cards (Speed Dial) */
+  .nt-shortcuts[data-tile-style="cards"] {
+    gap: 11px;
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link {
+    flex-direction: column;
+    justify-content: center;
+    height: 94px;
+    padding: 12px 10px 10px;
+    gap: 9px;
+    border-radius: var(--radius-md);
+    text-align: center;
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    font-size: 16px;
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-mono img {
+    width: 22px;
+    height: 22px;
+  }
+  .nt-shortcuts[data-tile-style="cards"] .nt-link-label {
+    width: 100%;
+    flex: 0 0 auto;
+    font-size: 12px;
+  }
+
+  /* Tile Style: Icons (Minimalist) */
+  .nt-shortcuts[data-tile-style="icons"] {
+    gap: 12px 8px;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link {
+    flex-direction: column;
+    justify-content: center;
+    height: auto;
+    padding: 10px 6px 8px;
+    gap: 7px;
+    background: transparent;
+    border-color: transparent;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-radius: var(--radius-md);
+    text-align: center;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link:hover {
+    background: var(--nt-surface);
+    border-color: var(--nt-surface-border);
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    background: var(--nt-surface-elevated);
+    border: 1px solid var(--nt-surface-border);
+    font-size: 18px;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono.has-tint {
+    background: color-mix(in srgb, var(--tile-color) 24%, var(--nt-surface-elevated));
+    border-color: color-mix(in srgb, var(--tile-color) 42%, var(--nt-surface-border));
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-mono img {
+    width: 24px;
+    height: 24px;
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link-label {
+    width: 100%;
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    color: var(--nt-fg-muted);
+  }
+  .nt-shortcuts[data-tile-style="icons"] .nt-link:hover .nt-link-label {
+    color: var(--nt-fg);
+  }
+
+  /* Subtle Tile Action Button (Edit/Delete on hover) */
+  .nt-tile-menu-btn {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--nt-fg-muted);
+    background: var(--nt-surface-elevated);
+    border: 1px solid var(--nt-surface-border);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 2;
+    transition: opacity 110ms var(--ease-out), background 110ms var(--ease-out), color 110ms var(--ease-out);
+  }
+  .nt-shortcuts[data-tile-style="compact"] .nt-tile-menu-btn {
+    top: 50%;
+    transform: translateY(-50%);
+    right: 6px;
+  }
+  .nt-tile-wrap:hover .nt-tile-menu-btn,
+  .nt-tile-wrap:focus-within .nt-tile-menu-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .nt-tile-menu-btn:hover {
+    color: var(--nt-fg);
+    border-color: var(--nt-surface-border-strong);
+  }
+
+  /* Add Tile Button inside Grid */
+  .nt-tile-add {
+    width: 100%;
+    cursor: pointer;
+    border-style: dashed !important;
+    color: var(--nt-fg-muted) !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .nt-tile-add:hover {
+    color: var(--nt-fg) !important;
+    border-color: var(--nt-surface-border-strong) !important;
+    background: var(--nt-surface) !important;
   }
 
   .nt-recent-wrap {
@@ -2660,17 +2978,21 @@
     height: 28px;
     padding: 0 10px 0 7px;
     border-radius: var(--radius-sm);
-    background: transparent;
-    border: 1px solid var(--border);
-    color: var(--text-muted);
+    background: var(--nt-surface);
+    border: 1px solid var(--nt-surface-border);
+    color: var(--nt-fg-muted);
     font-size: 12px;
     text-decoration: none;
     transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out), background 120ms var(--ease-out);
   }
+  #newtab-view[data-nt-has-bg="true"] .nt-recent-chip {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
   .nt-recent-chip:hover {
-    color: var(--text);
-    background: var(--bg);
-    border-color: var(--border-strong);
+    color: var(--nt-fg);
+    background: var(--nt-surface-elevated);
+    border-color: var(--nt-surface-border-strong);
   }
   .nt-recent-chip span.nt-recent-lbl {
     overflow: hidden;
@@ -2679,16 +3001,27 @@
   }
 
   .nt-footer-status {
+    position: relative;
+    z-index: 1;
     width: 100%;
-    max-width: 600px;
+    max-width: 620px;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding-top: 12px;
+    padding: 6px 14px;
+    border-radius: 99px;
     font-size: 11.5px;
     font-variant-numeric: tabular-nums;
-    color: var(--text-faint);
+    color: var(--nt-fg-faint);
+  }
+  #newtab-view[data-nt-has-bg="true"] .nt-footer-status {
+    width: auto;
+    background: var(--nt-surface);
+    border: 1px solid var(--nt-surface-border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--nt-fg-muted);
   }
   .nt-status-dot {
     width: 6px;
@@ -2701,11 +3034,386 @@
     height: 22px;
     padding: 0 6px;
     font-size: 11.5px;
-    color: var(--text-muted);
+    color: var(--nt-fg-muted);
     border-radius: var(--radius-xs);
   }
   .nt-status-link:hover {
+    color: var(--nt-fg);
+  }
+
+  /* Bottom-right Customize Trigger */
+  #nt-customize-btn {
+    position: absolute;
+    right: 18px;
+    bottom: 16px;
+    z-index: 4;
+    height: 32px;
+    padding: 0 12px;
+    gap: 7px;
+    border-radius: 99px;
+    background: var(--nt-surface-elevated);
+    border: 1px solid var(--nt-surface-border-strong);
+    color: var(--nt-fg);
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 130ms var(--ease-out), opacity 160ms var(--ease-out);
+  }
+  #newtab-view[data-nt-has-bg="true"] #nt-customize-btn {
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  #nt-customize-btn:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--nt-surface-border-strong));
+    transform: translateY(-1px);
+  }
+  #newtab-view.nt-drawer-open #nt-customize-btn {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Slide-Over Customization Drawer (Live Preview) */
+  #nt-customize-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 348px;
+    max-width: calc(100% - 16px);
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
     color: var(--text);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: -12px 0 36px -14px rgba(0, 0, 0, 0.28);
+    transform: translateX(100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 220ms var(--ease-out), opacity 180ms var(--ease-out);
+  }
+  #newtab-view.nt-drawer-open #nt-customize-drawer {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .nt-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 14px 12px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .nt-drawer-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  .nt-drawer-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .nt-drawer-tab {
+    height: 30px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    gap: 5px;
+  }
+  .nt-drawer-tab:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .nt-drawer-tab.active {
+    color: var(--text);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-sm);
+  }
+  .nt-drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .nt-drawer-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .nt-drawer-status {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .nt-drawer-group {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .nt-drawer-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .nt-drawer-label-val {
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .nt-seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .nt-seg-btn {
+    height: 27px;
+    border-radius: var(--radius-xs);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .nt-seg-btn:hover {
+    color: var(--text);
+  }
+  .nt-seg-btn.active {
+    background: var(--bg-elevated);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Wallpaper Swatches & Upload Dropzone */
+  .nt-grad-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .nt-grad-swatch {
+    position: relative;
+    height: 54px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    padding: 7px 9px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    transition: transform 130ms var(--ease-out), border-color 130ms var(--ease-out);
+  }
+  .nt-grad-swatch:hover {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+  }
+  .nt-grad-swatch.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+  .nt-grad-name {
+    font-size: 11.5px;
+    font-weight: 550;
+    line-height: 1;
+    letter-spacing: -0.005em;
+  }
+  .nt-grad-swatch[data-tone="dark"] .nt-grad-name {
+    color: #f4f6fb;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  }
+  .nt-grad-swatch[data-tone="light"] .nt-grad-name {
+    color: #16181e;
+  }
+
+  .nt-solid-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 7px;
+  }
+  .nt-solid-swatch {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    transition: transform 120ms var(--ease-out);
+  }
+  .nt-solid-swatch:hover {
+    transform: scale(1.06);
+  }
+  .nt-solid-swatch.active {
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  }
+  .nt-color-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .nt-color-picker-row input[type="color"] {
+    width: 26px;
+    height: 22px;
+    border: none;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  .nt-color-hex {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    flex: 1;
+  }
+
+  .nt-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 18px 14px;
+    border-radius: var(--radius-md);
+    border: 1.5px dashed var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
+  }
+  .nt-dropzone:hover,
+  .nt-dropzone.dragover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg-subtle));
+    color: var(--text);
+  }
+  .nt-dropzone-sub {
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .nt-wp-preview-card {
+    position: relative;
+    height: 116px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    overflow: hidden;
+    background: var(--bg-subtle);
+  }
+  .nt-wp-preview-card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .nt-wp-actions {
+    display: flex;
+    gap: 7px;
+  }
+  .nt-wp-actions button {
+    flex: 1;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  .nt-range {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+    height: 5px;
+  }
+  .nt-drawer-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 0;
+  }
+  .nt-drawer-toggle-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .nt-drawer-toggle-title {
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .nt-drawer-toggle-hint {
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .nt-drawer-tile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .nt-drawer-tile-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .nt-drawer-tile-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .nt-drawer-tile-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-drawer-tile-url {
+    font-size: 11px;
+    color: var(--text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-drawer-tile-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .nt-drawer-tile-acts button {
+    width: 24px;
+    height: 24px;
+    color: var(--text-muted);
+  }
+  .nt-drawer-tile-acts button:hover {
+    color: var(--text);
+    background: var(--bg-hover);
   }
 
   /* ================= INTERNAL ARCHITECTURAL PAGES ================= */
@@ -3489,125 +4197,218 @@
     font-size: 13px;
   }
 
-  /* Settings navigation search & enriched controls */
-  .import-profiles-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 8px;
-    width: 100%;
-  }
-  .import-profile-card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-subtle);
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 120ms var(--ease-out), background 120ms var(--ease-out);
-  }
-  .import-profile-card:hover {
-    border-color: var(--border-strong);
-    background: var(--bg-hover);
-  }
-  .import-profile-card.selected {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 9%, var(--bg-subtle));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
-  }
-  .import-profile-head {
+  /* Browser Import dedicated page (chromanion://settings#import) */
+  .import-transfer-bar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    margin-bottom: 18px;
   }
-  .import-browser-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+  .import-transfer-endpoint {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+  .import-transfer-endpoint.target {
+    justify-content: flex-end;
+    text-align: right;
+  }
+  .import-logo-frame {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 700;
-    color: #fff;
     flex-shrink: 0;
   }
-  .import-browser-dot.chrome { background: linear-gradient(135deg, #2563eb, #16a34a); }
-  .import-browser-dot.firefox { background: linear-gradient(135deg, #ea580c, #f59e0b); }
-  .import-browser-dot.opera_gx { background: linear-gradient(135deg, #e11d48, #9333ea); }
-  .import-browser-dot.edge { background: linear-gradient(135deg, #0284c7, #10b981); }
-  .import-browser-dot.brave { background: linear-gradient(135deg, #ea580c, #dc2626); }
-  .import-browser-dot.opera { background: linear-gradient(135deg, #dc2626, #f43f5e); }
-  .import-profile-titles {
+  .import-logo-frame img {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+  }
+  .import-logo-frame.sm {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+  .import-logo-frame.xs {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .import-transfer-meta {
     min-width: 0;
-    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
   }
-  .import-profile-browser {
-    font-size: 12.5px;
+  .import-transfer-title {
+    font-size: 13.5px;
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .import-profile-name {
-    font-size: 11px;
+  .import-transfer-sub {
+    font-size: 11.5px;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .import-chips {
+  .import-transfer-bridge {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .import-chip {
-    font-size: 10.5px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    color: var(--text-muted);
-  }
-  .import-options-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 8px 14px;
-    width: 100%;
-  }
-  .import-check-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 12.5px;
-    color: var(--text);
-    cursor: pointer;
-    user-select: none;
-  }
-  .import-check-row input[type="checkbox"] {
-    margin-top: 2px;
-    accent-color: var(--accent);
-    width: 14px;
-    height: 14px;
-    cursor: pointer;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-faint);
     flex-shrink: 0;
   }
-  .import-check-copy {
+  .import-transfer-line {
+    width: 28px;
+    height: 1px;
+    background: var(--border-strong);
+  }
+  .import-supported-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .import-source-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background 120ms var(--ease-out);
+  }
+  .import-source-row:last-child {
+    border-bottom: none;
+  }
+  .import-source-row:hover {
+    background: var(--bg-hover);
+  }
+  .import-source-row.selected {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .import-source-row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: -2px;
+  }
+  .import-radio {
+    width: 16px;
+    height: 16px;
+    border-radius: 99px;
+    border: 1.5px solid var(--border-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: border-color 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+  .import-source-row.selected .import-radio {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .import-radio-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    background: #fff;
+    opacity: 0;
+    transform: scale(0.5);
+    transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+  }
+  .import-source-row.selected .import-radio-dot {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .import-source-info {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
   }
-  .import-check-sub {
+  .import-source-name-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .import-source-browser {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .import-source-profile {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .import-source-avail {
+    font-size: 11.5px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .import-source-check {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .import-opt-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .import-opt-lead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+  .import-opt-missing {
     font-size: 11px;
     color: var(--text-faint);
+    margin-left: 6px;
+    font-weight: 400;
+  }
+  .import-sub-row {
+    background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+    padding-left: 58px !important;
   }
   .import-custom-row {
     display: flex;
@@ -3616,58 +4417,97 @@
     width: 100%;
     align-items: center;
   }
-  .import-custom-row select,
-  .import-custom-row input {
-    height: 32px;
+  .import-custom-select {
+    height: 34px;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-subtle);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
     color: var(--text);
     padding: 0 10px;
     font-family: inherit;
     font-size: 12.5px;
+    cursor: pointer;
   }
-  .import-custom-row input {
+  .import-custom-input {
     flex: 1;
-    min-width: 220px;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-  }
-  .import-report-box {
-    width: 100%;
-    padding: 11px 14px;
+    min-width: 240px;
+    height: 34px;
     border-radius: var(--radius-sm);
-    border: 1px solid color-mix(in srgb, var(--ws-green) 35%, var(--border));
-    background: color-mix(in srgb, var(--ws-green) 8%, var(--bg-subtle));
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12.5px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text);
+    padding: 0 11px;
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
-  .import-report-head {
+  .import-custom-input:focus,
+  .import-custom-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .import-action-bar {
     display: flex;
     align-items: center;
-    gap: 7px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .import-report-head svg.icon {
-    color: var(--ws-green);
-  }
-  .import-report-stats {
-    display: flex;
+    justify-content: space-between;
+    gap: 14px;
     flex-wrap: wrap;
-    gap: 6px;
+    padding: 14px 16px;
+  }
+  .import-action-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .import-action-note svg.icon {
+    color: var(--text-faint);
+  }
+  .import-report-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 1px;
+    background: var(--border);
+  }
+  .import-report-metric {
+    background: var(--bg-elevated);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .import-report-val {
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .import-report-lbl {
+    font-size: 11.5px;
+    color: var(--text-muted);
   }
   .import-report-warn {
-    margin-top: 2px;
-    padding: 7px 10px;
-    border-radius: var(--radius-xs);
-    background: color-mix(in srgb, var(--ws-amber) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ws-amber) 30%, transparent);
+    padding: 10px 16px;
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+    border-top: 1px solid var(--border);
     color: var(--text-muted);
-    font-size: 11.5px;
-    line-height: 1.45;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .import-empty-logos {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+  @keyframes importSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .import-spin {
+    animation: importSpin 0.85s linear infinite;
   }
   .settings-nav-search {
     position: relative;
@@ -5000,21 +5840,38 @@
   <main id="content-slot">
     <!-- NEW TAB -->
     <section id="newtab-view" aria-label="Nouvel onglet">
+      <div class="nt-bg-layer" aria-hidden="true">
+        <div class="nt-bg-media" id="nt-bg-media"></div>
+        <div class="nt-bg-scrim" id="nt-bg-scrim"></div>
+      </div>
+
       <div class="nt-center">
-        <div class="nt-brand">
-          <img class="nt-logo" src="/logo.png" alt="Chromanion" />
-          <div class="nt-brand-text">
-            <h1 class="nt-title" id="nt-title">Chromanion</h1>
-            <div class="nt-ws-meta">
-              <span class="nt-ws-dot" id="nt-ws-dot"></span>
-              <span class="ws-icon" id="nt-ws-icon"></span>
-              <span id="nt-ws-label">Espace principal</span>
+        <div class="nt-header-slot" id="nt-header-slot">
+          <div class="nt-brand" id="nt-brand-block">
+            <img class="nt-logo" src="/logo.png" alt="Chromanion" />
+            <div class="nt-brand-text">
+              <h1 class="nt-title" id="nt-title">Chromanion</h1>
+              <div class="nt-ws-meta">
+                <span class="nt-ws-dot" id="nt-ws-dot"></span>
+                <span class="ws-icon" id="nt-ws-icon"></span>
+                <span id="nt-ws-label">Espace principal</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="nt-clock-wrap" id="nt-clock-block">
+            <div class="nt-clock-time" id="nt-clock-time">00:00</div>
+            <div class="nt-clock-sub" id="nt-clock-sub"></div>
+            <div class="nt-ws-pill" id="nt-clock-ws-pill">
+              <span class="nt-ws-dot" id="nt-clock-ws-dot"></span>
+              <span class="ws-icon" id="nt-clock-ws-icon"></span>
+              <span id="nt-clock-ws-label">Espace principal</span>
             </div>
           </div>
         </div>
 
         <form id="nt-search-form" class="nt-search-form">
-          <svg class="icon" style="color:var(--text-faint)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <svg class="icon" style="color:var(--nt-fg-faint)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="nt-search-input" class="nt-search-input" type="text" autocomplete="off" spellcheck="false"
                  placeholder="Rechercher ou saisir une adresse…" aria-label="Rechercher ou saisir une adresse" />
           <kbd>Ctrl+L</kbd>
@@ -5036,6 +5893,7 @@
           <div class="nt-section-head">
             <span class="nt-section-lbl" id="nt-shortcuts-lbl">Accès rapides</span>
             <div class="nt-section-links">
+              <button type="button" id="nt-add-tile-head" class="nt-quiet-btn" title="Ajouter une tuile">+ Tuile</button>
               <button type="button" id="nt-open-bookmarks" class="nt-quiet-btn">Favoris</button>
               <button type="button" id="nt-open-history" class="nt-quiet-btn">Historique</button>
             </div>
@@ -5054,6 +5912,35 @@
         <span id="nt-status-line">0 actif · 0 en veille (0 RAM)</span>
         <button type="button" id="nt-open-resources" class="nt-status-link">Ressources</button>
       </footer>
+
+      <button type="button" id="nt-customize-btn" title="Personnaliser le Nouvel onglet">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>
+        </svg>
+        <span>Personnaliser</span>
+      </button>
+
+      <aside id="nt-customize-drawer" aria-label="Personnaliser le Nouvel onglet">
+        <div class="nt-drawer-head">
+          <h2 class="nt-drawer-title">Personnaliser le Nouvel onglet</h2>
+          <button type="button" id="nt-drawer-close" class="icon-btn" title="Fermer (Échap)" aria-label="Fermer">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="nt-drawer-tabs" role="tablist">
+          <button type="button" class="nt-drawer-tab active" data-nt-tab="bg" role="tab" aria-selected="true">Fond</button>
+          <button type="button" class="nt-drawer-tab" data-nt-tab="tiles" role="tab" aria-selected="false">Tuiles</button>
+          <button type="button" class="nt-drawer-tab" data-nt-tab="layout" role="tab" aria-selected="false">Affichage</button>
+        </div>
+        <div class="nt-drawer-body" id="nt-drawer-body"></div>
+        <div class="nt-drawer-foot">
+          <button type="button" id="nt-drawer-reset" class="nt-quiet-btn" style="color:var(--text-muted)">Réinitialiser</button>
+          <button type="button" id="nt-drawer-done" class="btn-secondary" style="height:28px;padding:0 12px;font-size:12px;">Terminé</button>
+        </div>
+      </aside>
     </section>
 
     <!-- BOOKMARKS -->
@@ -5319,6 +6206,8 @@
     folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/>',
     arrowUpRight: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+    arrowRight: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+    cornerDownRight: '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
     window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
     shield: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>',
     cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
@@ -5343,11 +6232,181 @@
     code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
   };
 
   function iconSvg(name, cls = "") {
     const p = SVG_PATHS[name] || SVG_PATHS.globe;
     return `<svg class="icon${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  }
+
+  let browserLogoUid = 0;
+
+  function browserKindFromLabel(label) {
+    const l = String(label || "").toLowerCase();
+    if (l.includes("opera gx")) return "opera_gx";
+    if (l.includes("opera")) return "opera";
+    if (l.includes("firefox")) return "firefox";
+    if (l.includes("edge")) return "edge";
+    if (l.includes("brave")) return "brave";
+    return "chrome";
+  }
+
+  function browserDisplayLabel(kind) {
+    return ({
+      chrome: "Google Chrome",
+      firefox: "Mozilla Firefox",
+      opera_gx: "Opera GX",
+      edge: "Microsoft Edge",
+      brave: "Brave",
+      opera: "Opera",
+    }[kind] || "Navigateur");
+  }
+
+  function browserWorkspaceLabel(kind) {
+    return ({
+      chrome: "Import Chrome",
+      firefox: "Import Firefox",
+      opera_gx: "Import Opera GX",
+      edge: "Import Edge",
+      brave: "Import Brave",
+      opera: "Import Opera",
+    }[kind] || "Import");
+  }
+
+  // Authentic multi-color vector brand marks (offline, zero external requests)
+  function browserLogoSvg(kind, size = 24) {
+    const uid = `bl${++browserLogoUid}`;
+    const s = Number(size) || 24;
+    if (kind === "chrome") {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+        <defs>
+          <linearGradient id="${uid}b" x1="16" y1="16" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#4285F4"/>
+            <stop offset="100%" stop-color="#1A73E8"/>
+          </linearGradient>
+          <linearGradient id="${uid}r" x1="6" y1="4" x2="43" y2="20" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#EA4335"/>
+            <stop offset="100%" stop-color="#D93025"/>
+          </linearGradient>
+          <linearGradient id="${uid}y" x1="36" y1="14" x2="22" y2="46" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FCC934"/>
+            <stop offset="100%" stop-color="#F9AB00"/>
+          </linearGradient>
+          <linearGradient id="${uid}g" x1="6" y1="14" x2="26" y2="45" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#34A853"/>
+            <stop offset="100%" stop-color="#1E8E3E"/>
+          </linearGradient>
+        </defs>
+        <path d="M5.54 12.03A22 22 0 0 1 43.6 14H24a10 10 0 0 0-8.66 15Z" fill="url(#${uid}r)"/>
+        <path d="M43.6 14A22 22 0 0 1 22.86 45.97L32.66 29A10 10 0 0 0 24 14Z" fill="url(#${uid}y)"/>
+        <path d="M22.86 45.97A22 22 0 0 1 5.54 12.03L15.34 29A10 10 0 0 0 32.66 29Z" fill="url(#${uid}g)"/>
+        <circle cx="24" cy="24" r="10.2" fill="#FFFFFF"/>
+        <circle cx="24" cy="24" r="8.1" fill="url(#${uid}b)"/>
+      </svg>`;
+    }
+    if (kind === "firefox") {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+        <defs>
+          <radialGradient id="${uid}gl" cx="62%" cy="32%" r="68%">
+            <stop offset="0%" stop-color="#30E6FF"/>
+            <stop offset="45%" stop-color="#2067F5"/>
+            <stop offset="100%" stop-color="#311B92"/>
+          </radialGradient>
+          <linearGradient id="${uid}fx1" x1="40" y1="6" x2="8" y2="42" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFF066"/>
+            <stop offset="32%" stop-color="#FFA41B"/>
+            <stop offset="68%" stop-color="#FF4F5E"/>
+            <stop offset="100%" stop-color="#B5007F"/>
+          </linearGradient>
+          <linearGradient id="${uid}fx2" x1="42" y1="14" x2="14" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFE15A"/>
+            <stop offset="55%" stop-color="#FF7A1A"/>
+            <stop offset="100%" stop-color="#E61E54"/>
+          </linearGradient>
+        </defs>
+        <circle cx="24.5" cy="25" r="13.5" fill="url(#${uid}gl)"/>
+        <path d="M41.8 17.6c-1-2.5-3.1-5.1-5.4-6.4 1.5 2.4 2.3 5 2.2 7.5-.1 1.6-.6 3.2-1.5 4.5-1.7-3.4-4.7-5.6-8.4-6.2-1.3-.2-2.7-.1-3.9.4-1.3-1.4-2.1-3.3-2-5.4.1-2.4 1.2-4.6 3.1-6.1-3.7.3-7.3 2-9.8 4.8-.9-1.7-.9-3.9-.2-5.8-4.5 2.3-8.1 6.3-9.8 11.1-1.9 5.5-1.3 11.8 1.9 16.9C11.4 42.3 17.6 45.8 24.4 45.8c10.7 0 19.6-8.3 20.1-19.1.2-3.2-.5-6.4-2.7-9.1ZM25.2 35.8c-5.9.2-10.8-4.4-10.9-10.2-.1-3.4 1.5-6.5 4.1-8.5-.4 2.1.3 4.4 2 5.9 1.6 1.4 3.9 1.8 6 1.3-1.5 1.8-1.4 4.5.3 6.2 1.7 1.7 4.5 1.9 6.6.6-1.7 2.8-4.7 4.6-8.1 4.7Z" fill="url(#${uid}fx1)"/>
+        <path d="M41.8 17.6c-.8-1.9-2.2-3.9-3.9-5.3 1.4 3.4 1.2 7.6-.8 11.1-2.1 3.7-5.9 6.4-10.3 6.9 3.6 1.2 7.8.4 10.7-2.2 2.9-2.6 4.7-6.5 4.3-10.5Z" fill="url(#${uid}fx2)"/>
+      </svg>`;
+    }
+    if (kind === "opera_gx") {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+        <defs>
+          <linearGradient id="${uid}gx1" x1="8" y1="4" x2="36" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FF3366"/>
+            <stop offset="50%" stop-color="#FA1E4E"/>
+            <stop offset="100%" stop-color="#A80B34"/>
+          </linearGradient>
+          <linearGradient id="${uid}gx2" x1="28" y1="6" x2="28" y2="42" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#7A0727"/>
+            <stop offset="48%" stop-color="#FA1E4E"/>
+            <stop offset="100%" stop-color="#FF477E"/>
+          </linearGradient>
+          <linearGradient id="${uid}gx3" x1="24" y1="9" x2="24" y2="39" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FF5C8D"/>
+            <stop offset="100%" stop-color="#C91042"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 3C12.3 3 3.5 12.2 3.5 24S12.3 45 24 45c5.4 0 10.3-2 13.9-5.4-2.5 1.5-5.3 2.3-8.4 2.3-4.9 0-9.3-2.4-12.1-6.2-2.2-2.9-3.6-6.9-3.7-11.2v-.9c.1-4.3 1.5-8.3 3.7-11.2 2.8-3.8 7.2-6.2 12.1-6.2 3.1 0 5.9.8 8.4 2.3C34.3 5 29.4 3 24 3Z" fill="url(#${uid}gx1)"/>
+        <path d="M17.4 12.3c2.3-2.6 5.4-4.2 8.9-4.2 7.5 0 13.7 7.1 13.7 15.9s-6.2 15.9-13.7 15.9c-3.5 0-6.6-1.6-8.9-4.2 2.8 3.8 7.2 6.2 12.1 6.2 3.1 0 5.9-.8 8.4-2.3 4.1-3.8 6.6-9.4 6.6-15.6s-2.5-11.8-6.6-15.6C35.4 6.9 32.6 6.1 29.5 6.1c-4.9 0-9.3 2.4-12.1 6.2Z" fill="url(#${uid}gx2)"/>
+        <ellipse cx="25.2" cy="24" rx="7.6" ry="12.6" fill="none" stroke="url(#${uid}gx3)" stroke-width="1.9" opacity="0.9"/>
+      </svg>`;
+    }
+    if (kind === "edge") {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+        <defs>
+          <linearGradient id="${uid}e1" x1="8" y1="30" x2="40" y2="38" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0C59A4"/>
+            <stop offset="100%" stop-color="#114A8B"/>
+          </linearGradient>
+          <radialGradient id="${uid}e2" cx="25%" cy="30%" r="72%">
+            <stop offset="0%" stop-color="#35C1F1"/>
+            <stop offset="60%" stop-color="#1B9DE2"/>
+            <stop offset="100%" stop-color="#0078D4"/>
+          </radialGradient>
+          <linearGradient id="${uid}e3" x1="12" y1="6" x2="42" y2="28" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#42E88E"/>
+            <stop offset="55%" stop-color="#35C1F1"/>
+            <stop offset="100%" stop-color="#1B9DE2"/>
+          </linearGradient>
+        </defs>
+        <path d="M42.2 33.4c-3.5 6.8-10.5 11.4-18.6 11.4-8.3 0-15.4-4.8-18.8-11.8 3.2 3.1 7.6 5 12.6 5 5.4 0 9.4-1.7 12.1-3.3 2.5-1.5 6.4-2.8 12.7-1.3Z" fill="url(#${uid}e1)"/>
+        <path d="M23.6 3.2C12.2 3.2 3 12.4 3 23.8c0 5.9 2.5 11.2 6.5 15-2-2.6-3.1-5.8-3.1-9.3 0-8.4 6.7-15.2 15.1-15.2 5.4 0 9.2 2.8 10.6 6.2-2.2-1.8-5.1-2.8-8.2-2.8-5.6 0-10.1 4.2-10.1 9.5 0 5.3 4.3 9.7 10.2 9.7 3.1 0 5.8-.9 8.1-2.4-2.8 3.4-7.1 5.4-11.9 5.4-8.6 0-15.4-6.7-15.4-15.4 0-10.2 8.2-18.8 18.8-21.3Z" fill="url(#${uid}e2)"/>
+        <path d="M24 3.2c11.4 0 20.6 9.1 20.6 20.4 0 4.5-1.5 8.1-4.8 10.4-3.1 2.2-7.4 2.4-11.3.9-2.8-1.1-4.4-3.4-4.4-6 0-3.2 2.4-5.7 5.7-5.7 2.2 0 4.2 1 5.3 2.4.7-1.2 1.1-2.6 1.1-4.1 0-6.5-5.3-11.8-12.2-11.8-6.4 0-11.9 4.3-13.5 10.2C12 10.4 17.5 3.2 24 3.2Z" fill="url(#${uid}e3)"/>
+      </svg>`;
+    }
+    if (kind === "brave") {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+        <defs>
+          <linearGradient id="${uid}br" x1="8" y1="6" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FF7624"/>
+            <stop offset="50%" stop-color="#FB542B"/>
+            <stop offset="100%" stop-color="#D92027"/>
+          </linearGradient>
+        </defs>
+        <path d="M38.5 11.2 35.4 6.5l-5.6 1.4L24 5.5l-5.8 2.4-5.6-1.4-3.1 4.7-3 5.2 2.7 13.7 4.2 8.6L24 44.5l10.6-5.8 4.2-8.6 2.7-13.7-3-5.2Z" fill="url(#${uid}br)"/>
+        <path d="M24 12.6 14.8 15.2l-2 5.4 4.8 2.2-1.8 3.6 3.5 4.8-3.4 1.6L24 37.8l8.1-5-3.4-1.6 3.5-4.8-1.8-3.6 4.8-2.2-2-5.4L24 12.6Zm0 4.1 5.1 1.6-1.9 2.4h-6.4l-1.9-2.4L24 16.7Zm-2.6 11.9L24 27.2l2.6 1.4-2.6 3.2-2.6-3.2Z" fill="#FFFFFF"/>
+      </svg>`;
+    }
+    // Classic Opera
+    return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" style="display:block;flex-shrink:0">
+      <defs>
+        <linearGradient id="${uid}op1" x1="12" y1="4" x2="30" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#FF1B2D"/>
+          <stop offset="65%" stop-color="#D4081A"/>
+          <stop offset="100%" stop-color="#A70014"/>
+        </linearGradient>
+        <linearGradient id="${uid}op2" x1="28" y1="7" x2="28" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#9C0000"/>
+          <stop offset="50%" stop-color="#FF4B4B"/>
+          <stop offset="100%" stop-color="#FF1B2D"/>
+        </linearGradient>
+      </defs>
+      <path d="M24 3C12.3 3 3.5 12.2 3.5 24S12.3 45 24 45c5.4 0 10.3-2 13.9-5.4-2.5 1.5-5.3 2.3-8.4 2.3-4.9 0-9.3-2.4-12.1-6.2-2.2-2.9-3.6-6.9-3.7-11.2v-.9c.1-4.3 1.5-8.3 3.7-11.2 2.8-3.8 7.2-6.2 12.1-6.2 3.1 0 5.9.8 8.4 2.3C34.3 5 29.4 3 24 3Z" fill="url(#${uid}op1)"/>
+      <path d="M17.4 12.3c2.3-2.6 5.4-4.2 8.9-4.2 7.5 0 13.7 7.1 13.7 15.9s-6.2 15.9-13.7 15.9c-3.5 0-6.6-1.6-8.9-4.2 2.8 3.8 7.2 6.2 12.1 6.2 3.1 0 5.9-.8 8.4-2.3 4.1-3.8 6.6-9.4 6.6-15.6s-2.5-11.8-6.6-15.6C35.4 6.9 32.6 6.1 29.5 6.1c-4.9 0-9.3 2.4-12.1 6.2Z" fill="url(#${uid}op2)"/>
+    </svg>`;
   }
 
   let state = null;
@@ -5375,6 +6434,13 @@
   let lastSettingsSection = null;
   let lastSettingsStructSig = "";
   let lastNewTabSig = "";
+  let lastNtDrawerSig = "";
+  let ntDrawerOpen = false;
+  let ntDrawerTab = "bg";
+  let ntClockTimer = null;
+  let ntRangeSendTimer = null;
+  let ntDragTileId = null;
+  let ntPendingOpenDrawer = false;
 
   // Keyed DOM maps (prevent full teardown so CSS transitions & FLIP work smoothly)
   const tabDataById = new Map();
@@ -5911,6 +6977,7 @@
     { url: "chromanion://settings#startup", title: "Paramètres · Navigation & Démarrage" },
     { url: "chromanion://settings#privacy", title: "Paramètres · Confidentialité & Moteur" },
     { url: "chromanion://settings#shortcuts", title: "Paramètres · Raccourcis clavier" },
+    { url: "chromanion://settings#import", title: "Paramètres · Importer depuis un navigateur" },
     { url: "chromanion://extensions", title: "Extensions Chromanion" },
     { url: "chromanion://bookmarks", title: "Favoris" },
     { url: "chromanion://history", title: "Historique de navigation" },
@@ -6444,11 +7511,18 @@
       const ntDotEl = document.getElementById("nt-ws-dot");
       ntDotEl.style.background = wsColor;
       const ntIconEl = document.getElementById("nt-ws-icon");
+      const ntClockDotEl = document.getElementById("nt-clock-ws-dot");
+      const ntClockIconEl = document.getElementById("nt-clock-ws-icon");
+      const ntClockLblEl = document.getElementById("nt-clock-ws-label");
+      if (ntClockDotEl) ntClockDotEl.style.background = wsColor;
       if (state.is_private) {
         ntDotEl.style.display = "";
         ntIconEl.innerHTML = "";
         ntIconEl.style.display = "none";
         document.getElementById("nt-ws-label").textContent = `Session InPrivate · ${ws.name}`;
+        if (ntClockDotEl) ntClockDotEl.style.display = "";
+        if (ntClockIconEl) { ntClockIconEl.innerHTML = ""; ntClockIconEl.style.display = "none"; }
+        if (ntClockLblEl) ntClockLblEl.textContent = `Session InPrivate · ${ws.name}`;
       } else {
         const isSvgIcon = String(ws.icon || "").startsWith("svg:");
         ntDotEl.style.display = isSvgIcon ? "none" : "";
@@ -6456,6 +7530,13 @@
         renderWorkspaceIcon(ntIconEl, ws.icon, "icon-xs");
         ntIconEl.style.color = isSvgIcon ? wsColor : "";
         document.getElementById("nt-ws-label").textContent = ws.name;
+        if (ntClockDotEl) ntClockDotEl.style.display = isSvgIcon ? "none" : "";
+        if (ntClockIconEl) {
+          ntClockIconEl.style.display = "";
+          renderWorkspaceIcon(ntClockIconEl, ws.icon, "icon-xs");
+          ntClockIconEl.style.color = isSvgIcon ? wsColor : "";
+        }
+        if (ntClockLblEl) ntClockLblEl.textContent = ws.name;
       }
     }
 
@@ -6579,7 +7660,19 @@
 
     renderDownloadsBadges();
 
-    if (isNewTabPage) renderNewTabPlaces();
+    if (isNewTabPage) {
+      if (ntPendingOpenDrawer && !state.is_private) {
+        ntPendingOpenDrawer = false;
+        ntDrawerOpen = true;
+      }
+      renderNewTabPlaces();
+    } else {
+      if (ntDrawerOpen) {
+        ntDrawerOpen = false;
+        newTabEl.classList.remove("nt-drawer-open");
+      }
+      stopNewTabClock();
+    }
     if (isSettingsPage) {
       syncSettingsSectionFromUrl(activeUrlLower);
       renderSettingsPage();
@@ -6623,7 +7716,10 @@
     renderTabs(ws);
     if (omniboxOpen) positionOmniboxDropdown();
     if (activeModal) {
-      const isFormModal = activeModal.type === "ws_create" || activeModal.type === "ws_edit";
+      const isFormModal = activeModal.type === "ws_create"
+        || activeModal.type === "ws_edit"
+        || activeModal.type === "nt_tile_add"
+        || activeModal.type === "nt_tile_edit";
       const modalCard = document.getElementById("modal-card");
       const activeEl = document.activeElement;
       const typingInModal = activeEl && modalCard.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA");
@@ -6698,14 +7794,730 @@
     bar.appendChild(allBtn);
   }
 
-  /* ================= NEW TAB PLACES ================= */
+  /* ================= NEW TAB CUSTOMIZATION & PLACES ================= */
+  const NEWTAB_GRADIENTS = [
+    { id: "aurora", label: "Aurore", tone: "dark", bg: "radial-gradient(110% 90% at 15% 15%, #1d4ed8 0%, transparent 56%), radial-gradient(95% 85% at 88% 18%, #0d9488 0%, transparent 55%), linear-gradient(155deg, #0b1020 0%, #111827 52%, #0f172a 100%)" },
+    { id: "ocean", label: "Océan", tone: "dark", bg: "radial-gradient(95% 80% at 80% 10%, #0284c7 0%, transparent 58%), radial-gradient(85% 75% at 15% 90%, #0f766e 0%, transparent 56%), linear-gradient(160deg, #06131f 0%, #0b2239 55%, #0a1929 100%)" },
+    { id: "slate", label: "Ardoise", tone: "dark", bg: "radial-gradient(90% 80% at 22% 18%, #334155 0%, transparent 60%), linear-gradient(145deg, #0f1218 0%, #181d27 52%, #11141c 100%)" },
+    { id: "dusk", label: "Crépuscule", tone: "dark", bg: "radial-gradient(100% 85% at 82% 20%, #9f1239 0%, transparent 58%), radial-gradient(90% 80% at 18% 82%, #4c1d95 0%, transparent 58%), linear-gradient(150deg, #160c1f 0%, #23142c 55%, #140f1d 100%)" },
+    { id: "forest", label: "Forêt", tone: "dark", bg: "radial-gradient(100% 85% at 20% 20%, #047857 0%, transparent 58%), radial-gradient(90% 75% at 85% 85%, #115e59 0%, transparent 56%), linear-gradient(155deg, #071512 0%, #0d231d 54%, #091815 100%)" },
+    { id: "amber", label: "Ambre", tone: "dark", bg: "radial-gradient(95% 80% at 78% 22%, #b45309 0%, transparent 56%), radial-gradient(90% 80% at 18% 84%, #7c2d12 0%, transparent 56%), linear-gradient(155deg, #17100c 0%, #261a12 52%, #140e0b 100%)" },
+    { id: "cobalt", label: "Cobalt", tone: "dark", bg: "radial-gradient(105% 90% at 75% 15%, #3730a3 0%, transparent 58%), radial-gradient(85% 80% at 20% 85%, #1d4ed8 0%, transparent 55%), linear-gradient(150deg, #090d1f 0%, #121a3b 52%, #0c1228 100%)" },
+    { id: "midnight", label: "Minuit", tone: "dark", bg: "radial-gradient(90% 80% at 50% 0%, #1e293b 0%, transparent 62%), linear-gradient(180deg, #090a0f 0%, #11131a 60%, #0a0b10 100%)" },
+    { id: "mist", label: "Brume", tone: "light", bg: "radial-gradient(100% 85% at 15% 15%, #dbeafe 0%, transparent 60%), radial-gradient(95% 85% at 85% 85%, #e0f2fe 0%, transparent 60%), linear-gradient(150deg, #f3f6fb 0%, #eaf0f8 55%, #f5f7fb 100%)" },
+    { id: "quartz", label: "Quartz", tone: "light", bg: "radial-gradient(100% 85% at 82% 18%, #fce7f3 0%, transparent 58%), radial-gradient(90% 80% at 18% 82%, #fef3c7 0%, transparent 60%), linear-gradient(150deg, #faf7f4 0%, #f5efe9 55%, #f9f6f2 100%)" },
+  ];
+
+  const NEWTAB_SOLID_SWATCHES = [
+    "#0f172a", "#1e293b", "#18181b", "#1c1917", "#064e3b", "#1e1b4b",
+    "#312e81", "#4c1d95", "#7f1d1d", "#f1f5f9", "#f5f0eb", "#e0f2fe",
+  ];
+
+  const NEWTAB_STARTER_TILES = [
+    { url: "https://www.wikipedia.org", title: "Wikipedia" },
+    { url: "https://github.com", title: "GitHub" },
+    { url: "https://www.rust-lang.org", title: "Rust" },
+    { url: "https://developer.mozilla.org", title: "MDN Web Docs" },
+  ];
+
+  function hexLuminance(hex) {
+    const clean = String(hex || "").replace(/^#/, "");
+    if (!/^[0-9a-f]{6}$/i.test(clean)) return 0.1;
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function pushNewTabCustomization(patch) {
+    send(Object.assign({ cmd: "set_new_tab_customization" }, patch));
+  }
+
+  function stopNewTabClock() {
+    if (ntClockTimer) {
+      clearInterval(ntClockTimer);
+      ntClockTimer = null;
+    }
+  }
+
+  function updateNewTabClock() {
+    if (!state) return;
+    const s = state.settings || {};
+    const timeEl = document.getElementById("nt-clock-time");
+    const subEl = document.getElementById("nt-clock-sub");
+    if (!timeEl || !subEl) return;
+    const now = new Date();
+    const use24h = s.newtab_clock_24h !== false;
+    try {
+      timeEl.textContent = now.toLocaleTimeString("fr-FR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: !use24h,
+      });
+    } catch (_) {
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      timeEl.textContent = `${hh}:${mm}`;
+    }
+    const hour = now.getHours();
+    const autoGreeting = hour < 5 ? "Bonne nuit" : hour < 12 ? "Bonjour" : hour < 18 ? "Bon après-midi" : "Bonsoir";
+    const greeting = (s.newtab_greeting || "").trim() || autoGreeting;
+    let dateStr = "";
+    try {
+      dateStr = now.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+      if (dateStr) dateStr = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+    } catch (_) {}
+    subEl.textContent = dateStr ? `${greeting} · ${dateStr}` : greeting;
+  }
+
+  function syncNewTabClockTimer(active) {
+    if (active) {
+      updateNewTabClock();
+      if (!ntClockTimer) {
+        ntClockTimer = setInterval(updateNewTabClock, 15000);
+      }
+    } else {
+      stopNewTabClock();
+    }
+  }
+
+  function applyNewTabBackgroundVisual(mode, preset, color, dim, blur, hasImage, imgVer, isPrivate) {
+    const view = document.getElementById("newtab-view");
+    const media = document.getElementById("nt-bg-media");
+    if (!view || !media) return;
+
+    const effectiveMode = isPrivate ? "none" : (mode || "none");
+    let hasBg = false;
+    let surface = "default";
+
+    if (effectiveMode === "solid") {
+      const c = /^#[0-9a-f]{6}$/i.test(color || "") ? color : "#1e293b";
+      media.style.backgroundImage = "none";
+      media.style.backgroundColor = c;
+      hasBg = true;
+      surface = hexLuminance(c) > 0.42 ? "on-light" : "on-dark";
+    } else if (effectiveMode === "gradient") {
+      const g = NEWTAB_GRADIENTS.find(item => item.id === preset) || NEWTAB_GRADIENTS[0];
+      media.style.backgroundColor = "";
+      media.style.backgroundImage = g.bg;
+      hasBg = true;
+      surface = g.tone === "light" ? "on-light" : "on-dark";
+    } else if (effectiveMode === "custom_image" && hasImage && imgVer > 0) {
+      media.style.backgroundColor = "#0f1117";
+      media.style.backgroundImage = `url("/newtab-wallpaper?v=${imgVer}")`;
+      hasBg = true;
+      surface = "on-dark";
+    } else {
+      media.style.backgroundImage = "none";
+      media.style.backgroundColor = "";
+    }
+
+    view.dataset.ntHasBg = hasBg ? "true" : "false";
+    view.dataset.ntSurface = surface;
+    const dimNum = Number.isFinite(dim) ? Math.max(0, Math.min(80, dim)) : 24;
+    const blurNum = Number.isFinite(blur) ? Math.max(0, Math.min(24, blur)) : 0;
+    view.style.setProperty("--nt-bg-dim", String(dimNum / 100));
+    view.style.setProperty("--nt-bg-blur", `${blurNum}px`);
+  }
+
+  function triggerNewTabWallpaperFile(file) {
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+      const body = document.getElementById("nt-drawer-body");
+      if (body) {
+        let note = body.querySelector(".nt-drawer-local-err");
+        if (!note) {
+          note = document.createElement("div");
+          note.className = "nt-drawer-status nt-drawer-local-err";
+          body.prepend(note);
+        }
+        note.textContent = "Image trop volumineuse (maximum 12 Mo).";
+      }
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        send({ cmd: "set_new_tab_wallpaper_image", data_base64: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function openNewTabWallpaperPicker() {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/png,image/jpeg,image/webp,image/gif,image/avif";
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      if (f) triggerNewTabWallpaperFile(f);
+    });
+    inp.click();
+  }
+
+  function setNewTabDrawerOpen(open) {
+    if (!state || state.is_private) open = false;
+    ntDrawerOpen = !!open;
+    const view = document.getElementById("newtab-view");
+    if (view) view.classList.toggle("nt-drawer-open", ntDrawerOpen);
+    if (ntDrawerOpen) {
+      lastNtDrawerSig = "";
+      renderNewTabCustomizeDrawer();
+    }
+  }
+
+  function describeNewTabSummary(s) {
+    const wpLabels = {
+      none: "Fond neutre",
+      solid: `Couleur ${s.newtab_wallpaper_color || "#1e293b"}`,
+      gradient: `Dégradé ${(NEWTAB_GRADIENTS.find(g => g.id === s.newtab_wallpaper_preset) || NEWTAB_GRADIENTS[0]).label}`,
+      custom_image: "Image personnalisée",
+    };
+    const styleLabels = { compact: "Compact", cards: "Cartes", icons: "Icônes" };
+    const headerLabels = { brand: "Logo", clock: "Horloge", minimal: "Discret", none: "Sans en-tête" };
+    return `${wpLabels[s.newtab_wallpaper_mode] || wpLabels.none} · Tuiles ${styleLabels[s.newtab_tile_style] || "Compact"} · ${headerLabels[s.newtab_header_mode] || "Logo"}`;
+  }
+
+  function renderNewTabCustomizeDrawer() {
+    if (!state || !ntDrawerOpen || state.is_private) return;
+    const s = state.settings || {};
+    const body = document.getElementById("nt-drawer-body");
+    if (!body) return;
+
+    // Avoid tearing down inputs/sliders while the user is actively interacting inside the drawer
+    const activeEl = document.activeElement;
+    if (activeEl && body.contains(activeEl) && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) {
+      return;
+    }
+
+    const drawerSig = [
+      ntDrawerTab,
+      state.newtab_status || "",
+      state.newtab_has_custom_wallpaper ? "1" : "0",
+      state.newtab_wallpaper_version || 0,
+      s.newtab_wallpaper_mode || "none",
+      s.newtab_wallpaper_preset || "aurora",
+      s.newtab_wallpaper_color || "#1e293b",
+      s.newtab_wallpaper_dim ?? 24,
+      s.newtab_wallpaper_blur ?? 0,
+      s.newtab_tiles_source || "auto",
+      s.newtab_tile_style || "compact",
+      s.newtab_tile_columns || 4,
+      s.newtab_header_mode || "brand",
+      s.newtab_clock_24h !== false ? "1" : "0",
+      s.newtab_greeting || "",
+      s.newtab_layout_align || "center",
+      s.newtab_show_search !== false ? "1" : "0",
+      s.newtab_show_shortcuts !== false ? "1" : "0",
+      s.newtab_show_recent !== false ? "1" : "0",
+      s.newtab_show_status !== false ? "1" : "0",
+      (state.bookmarks || []).length,
+      (s.newtab_tiles || []).map(t => `${t.id}:${t.title}:${t.url}:${t.icon || ""}:${t.color || ""}`).join(","),
+    ].join("|");
+    if (drawerSig === lastNtDrawerSig && body.childElementCount > 0) return;
+    lastNtDrawerSig = drawerSig;
+
+    document.querySelectorAll(".nt-drawer-tab").forEach(btn => {
+      const isAct = btn.dataset.ntTab === ntDrawerTab;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+
+    body.innerHTML = "";
+
+    if (state.newtab_status) {
+      const st = document.createElement("div");
+      st.className = "nt-drawer-status";
+      st.textContent = state.newtab_status;
+      body.appendChild(st);
+    }
+
+    if (ntDrawerTab === "bg") {
+      const wpMode = s.newtab_wallpaper_mode || "none";
+      const hasImg = !!state.newtab_has_custom_wallpaper;
+      const imgVer = state.newtab_wallpaper_version || 0;
+
+      // Mode selector
+      const modeGroup = document.createElement("div");
+      modeGroup.className = "nt-drawer-group";
+      modeGroup.innerHTML = `<div class="nt-drawer-label"><span>Arrière-plan</span></div>`;
+      const modeSeg = document.createElement("div");
+      modeSeg.className = "nt-seg";
+      [
+        { id: "none", label: "Défaut" },
+        { id: "solid", label: "Uni" },
+        { id: "gradient", label: "Dégradé" },
+        { id: "custom_image", label: "Image" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "nt-seg-btn" + (wpMode === opt.id ? " active" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => {
+          if (opt.id === "custom_image" && !hasImg) {
+            openNewTabWallpaperPicker();
+            return;
+          }
+          pushNewTabCustomization({ wallpaper_mode: opt.id });
+        });
+        modeSeg.appendChild(b);
+      });
+      modeGroup.appendChild(modeSeg);
+      body.appendChild(modeGroup);
+
+      if (wpMode === "gradient") {
+        const gGroup = document.createElement("div");
+        gGroup.className = "nt-drawer-group";
+        gGroup.innerHTML = `<div class="nt-drawer-label"><span>Ambiances</span></div>`;
+        const grid = document.createElement("div");
+        grid.className = "nt-grad-grid";
+        NEWTAB_GRADIENTS.forEach(g => {
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = "nt-grad-swatch" + (s.newtab_wallpaper_preset === g.id ? " active" : "");
+          sw.dataset.tone = g.tone;
+          sw.style.backgroundImage = g.bg;
+          sw.innerHTML = `<span class="nt-grad-name">${g.label}</span>`;
+          sw.addEventListener("click", () => {
+            pushNewTabCustomization({ wallpaper_mode: "gradient", wallpaper_preset: g.id });
+          });
+          grid.appendChild(sw);
+        });
+        gGroup.appendChild(grid);
+        body.appendChild(gGroup);
+      } else if (wpMode === "solid") {
+        const cGroup = document.createElement("div");
+        cGroup.className = "nt-drawer-group";
+        cGroup.innerHTML = `<div class="nt-drawer-label"><span>Couleur unie</span></div>`;
+        const grid = document.createElement("div");
+        grid.className = "nt-solid-grid";
+        const curColor = (s.newtab_wallpaper_color || "#1e293b").toLowerCase();
+        NEWTAB_SOLID_SWATCHES.forEach(hex => {
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = "nt-solid-swatch" + (curColor === hex ? " active" : "");
+          sw.style.background = hex;
+          sw.title = hex;
+          sw.setAttribute("aria-label", `Couleur ${hex}`);
+          sw.addEventListener("click", () => {
+            pushNewTabCustomization({ wallpaper_mode: "solid", wallpaper_color: hex });
+          });
+          grid.appendChild(sw);
+        });
+        cGroup.appendChild(grid);
+
+        const pickerRow = document.createElement("div");
+        pickerRow.className = "nt-color-picker-row";
+        const colorInp = document.createElement("input");
+        colorInp.type = "color";
+        colorInp.value = curColor;
+        const hexLbl = document.createElement("span");
+        hexLbl.className = "nt-color-hex";
+        hexLbl.textContent = curColor;
+        colorInp.addEventListener("input", () => {
+          hexLbl.textContent = colorInp.value.toLowerCase();
+          applyNewTabBackgroundVisual("solid", s.newtab_wallpaper_preset, colorInp.value, s.newtab_wallpaper_dim, s.newtab_wallpaper_blur, hasImg, imgVer, false);
+        });
+        colorInp.addEventListener("change", () => {
+          pushNewTabCustomization({ wallpaper_mode: "solid", wallpaper_color: colorInp.value });
+        });
+        pickerRow.append(colorInp, hexLbl);
+        cGroup.appendChild(pickerRow);
+        body.appendChild(cGroup);
+      } else if (wpMode === "custom_image" || hasImg) {
+        const imgGroup = document.createElement("div");
+        imgGroup.className = "nt-drawer-group";
+        imgGroup.innerHTML = `<div class="nt-drawer-label"><span>Image locale</span></div>`;
+        if (hasImg && imgVer > 0) {
+          const prev = document.createElement("div");
+          prev.className = "nt-wp-preview-card";
+          const img = document.createElement("img");
+          img.src = `/newtab-wallpaper?v=${imgVer}`;
+          img.alt = "Aperçu du fond d'écran";
+          prev.appendChild(img);
+          imgGroup.appendChild(prev);
+
+          const acts = document.createElement("div");
+          acts.className = "nt-wp-actions";
+          const changeBtn = document.createElement("button");
+          changeBtn.type = "button";
+          changeBtn.className = "btn-secondary";
+          changeBtn.textContent = "Changer";
+          changeBtn.addEventListener("click", openNewTabWallpaperPicker);
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-danger";
+          delBtn.textContent = "Supprimer";
+          delBtn.addEventListener("click", () => send({ cmd: "remove_new_tab_wallpaper_image" }));
+          acts.append(changeBtn, delBtn);
+          imgGroup.appendChild(acts);
+        }
+        body.appendChild(imgGroup);
+      }
+
+      // Always offer local image upload dropzone in Fond tab when not already showing preview
+      if (!hasImg || wpMode === "none") {
+        const dzGroup = document.createElement("div");
+        dzGroup.className = "nt-drawer-group";
+        const dz = document.createElement("div");
+        dz.className = "nt-dropzone";
+        dz.setAttribute("role", "button");
+        dz.tabIndex = 0;
+        dz.innerHTML = `
+          ${iconSvg("image")}
+          <div style="font-size:12px;font-weight:500;">Importer une image depuis l'ordinateur</div>
+          <div class="nt-dropzone-sub">Glisser-déposer ou cliquer · PNG, JPG, WebP, GIF, AVIF (max 12 Mo)</div>
+        `;
+        dz.addEventListener("click", openNewTabWallpaperPicker);
+        dz.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNewTabWallpaperPicker(); }
+        });
+        dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+        dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+        dz.addEventListener("drop", (e) => {
+          e.preventDefault();
+          dz.classList.remove("dragover");
+          const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) triggerNewTabWallpaperFile(f);
+        });
+        dzGroup.appendChild(dz);
+        body.appendChild(dzGroup);
+      }
+
+      // Dim & Blur sliders when a background is active
+      if (wpMode !== "none") {
+        const dimVal = Number.isFinite(s.newtab_wallpaper_dim) ? s.newtab_wallpaper_dim : 24;
+        const dimGroup = document.createElement("div");
+        dimGroup.className = "nt-drawer-group";
+        const dimLbl = document.createElement("div");
+        dimLbl.className = "nt-drawer-label";
+        dimLbl.innerHTML = `<span>Voile de contraste</span><span class="nt-drawer-label-val">${dimVal} %</span>`;
+        const dimRange = document.createElement("input");
+        dimRange.type = "range";
+        dimRange.className = "nt-range";
+        dimRange.min = "0";
+        dimRange.max = "80";
+        dimRange.value = String(dimVal);
+        dimRange.addEventListener("input", () => {
+          const v = Number(dimRange.value);
+          dimLbl.querySelector(".nt-drawer-label-val").textContent = `${v} %`;
+          document.getElementById("newtab-view").style.setProperty("--nt-bg-dim", String(v / 100));
+          clearTimeout(ntRangeSendTimer);
+          ntRangeSendTimer = setTimeout(() => pushNewTabCustomization({ wallpaper_dim: v }), 150);
+        });
+        dimGroup.append(dimLbl, dimRange);
+        body.appendChild(dimGroup);
+
+        const blurVal = Number.isFinite(s.newtab_wallpaper_blur) ? s.newtab_wallpaper_blur : 0;
+        const blurGroup = document.createElement("div");
+        blurGroup.className = "nt-drawer-group";
+        const blurLbl = document.createElement("div");
+        blurLbl.className = "nt-drawer-label";
+        blurLbl.innerHTML = `<span>Flou d'arrière-plan</span><span class="nt-drawer-label-val">${blurVal} px</span>`;
+        const blurRange = document.createElement("input");
+        blurRange.type = "range";
+        blurRange.className = "nt-range";
+        blurRange.min = "0";
+        blurRange.max = "24";
+        blurRange.value = String(blurVal);
+        blurRange.addEventListener("input", () => {
+          const v = Number(blurRange.value);
+          blurLbl.querySelector(".nt-drawer-label-val").textContent = `${v} px`;
+          document.getElementById("newtab-view").style.setProperty("--nt-bg-blur", `${v}px`);
+          clearTimeout(ntRangeSendTimer);
+          ntRangeSendTimer = setTimeout(() => pushNewTabCustomization({ wallpaper_blur: v }), 150);
+        });
+        blurGroup.append(blurLbl, blurRange);
+        body.appendChild(blurGroup);
+      }
+      return;
+    }
+
+    if (ntDrawerTab === "tiles") {
+      const src = s.newtab_tiles_source || "auto";
+      const isCustom = src === "custom" || (src === "auto" && (s.newtab_tiles || []).length > 0);
+      const tileStyle = s.newtab_tile_style || "compact";
+      const cols = s.newtab_tile_columns || 4;
+
+      // Source selector
+      const srcGroup = document.createElement("div");
+      srcGroup.className = "nt-drawer-group";
+      srcGroup.innerHTML = `<div class="nt-drawer-label"><span>Source des tuiles</span></div>`;
+      const srcSeg = document.createElement("div");
+      srcSeg.className = "nt-seg";
+      [
+        { id: "custom", label: "Personnalisées", active: isCustom },
+        { id: "bookmarks", label: "Favoris auto", active: !isCustom },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "nt-seg-btn" + (opt.active ? " active" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => pushNewTabCustomization({ tiles_source: opt.id }));
+        srcSeg.appendChild(b);
+      });
+      srcGroup.appendChild(srcSeg);
+      body.appendChild(srcGroup);
+
+      // Style selector
+      const stGroup = document.createElement("div");
+      stGroup.className = "nt-drawer-group";
+      stGroup.innerHTML = `<div class="nt-drawer-label"><span>Style des tuiles</span></div>`;
+      const stSeg = document.createElement("div");
+      stSeg.className = "nt-seg";
+      [
+        { id: "compact", label: "Compact" },
+        { id: "cards", label: "Cartes" },
+        { id: "icons", label: "Icônes" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "nt-seg-btn" + (tileStyle === opt.id ? " active" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => pushNewTabCustomization({ tile_style: opt.id }));
+        stSeg.appendChild(b);
+      });
+      stGroup.appendChild(stSeg);
+      body.appendChild(stGroup);
+
+      // Columns selector
+      const colGroup = document.createElement("div");
+      colGroup.className = "nt-drawer-group";
+      colGroup.innerHTML = `<div class="nt-drawer-label"><span>Colonnes par ligne</span></div>`;
+      const colSeg = document.createElement("div");
+      colSeg.className = "nt-seg";
+      [3, 4, 5, 6].forEach(n => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "nt-seg-btn" + (cols === n ? " active" : "");
+        b.textContent = String(n);
+        b.addEventListener("click", () => pushNewTabCustomization({ tile_columns: n }));
+        colSeg.appendChild(b);
+      });
+      colGroup.appendChild(colSeg);
+      body.appendChild(colGroup);
+
+      // Actions + custom tiles quick manager
+      const actsGroup = document.createElement("div");
+      actsGroup.className = "nt-drawer-group";
+      const actsRow = document.createElement("div");
+      actsRow.className = "nt-wp-actions";
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "btn-primary";
+      addBtn.textContent = "+ Ajouter une tuile";
+      addBtn.addEventListener("click", () => openModal({ type: "nt_tile_add" }));
+      actsRow.appendChild(addBtn);
+
+      if ((state.bookmarks || []).length > 0) {
+        const impBtn = document.createElement("button");
+        impBtn.type = "button";
+        impBtn.className = "btn-secondary";
+        impBtn.textContent = "Importer favoris";
+        impBtn.title = "Copier vos favoris dans les tuiles personnalisées";
+        impBtn.addEventListener("click", () => send({ cmd: "import_bookmarks_to_new_tab_tiles" }));
+        actsRow.appendChild(impBtn);
+      }
+      actsGroup.appendChild(actsRow);
+
+      const tiles = s.newtab_tiles || [];
+      if (isCustom && tiles.length > 0) {
+        const listLbl = document.createElement("div");
+        listLbl.className = "nt-drawer-label";
+        listLbl.innerHTML = `<span>Vos tuiles (${tiles.length}/24)</span><span class="nt-drawer-label-val">Glisser sur la grille</span>`;
+        actsGroup.appendChild(listLbl);
+
+        const list = document.createElement("div");
+        list.className = "nt-drawer-tile-list";
+        tiles.forEach(tile => {
+          const row = document.createElement("div");
+          row.className = "nt-drawer-tile-row";
+          const badge = document.createElement("span");
+          badge.className = "nt-link-mono";
+          if (tile.color) {
+            badge.classList.add("has-tint");
+            badge.style.setProperty("--tile-color", colorVar(tile.color));
+          }
+          if (tile.icon) {
+            badge.textContent = tile.icon;
+          } else {
+            applyFaviconToBadge(badge, lookupSiteFavicon(tile.url), urlHostLetter(tile.url, tile.title));
+          }
+          const info = document.createElement("div");
+          info.className = "nt-drawer-tile-info";
+          info.innerHTML = `<span class="nt-drawer-tile-name">${escapeHtml(tile.title)}</span><span class="nt-drawer-tile-url">${escapeHtml(cleanDisplayUrl(tile.url))}</span>`;
+          const btns = document.createElement("div");
+          btns.className = "nt-drawer-tile-acts";
+          const eBtn = document.createElement("button");
+          eBtn.type = "button";
+          eBtn.title = "Modifier";
+          eBtn.innerHTML = iconSvg("edit", "icon-xs");
+          eBtn.addEventListener("click", () => openModal({ type: "nt_tile_edit", tile }));
+          const dBtn = document.createElement("button");
+          dBtn.type = "button";
+          dBtn.title = "Supprimer";
+          dBtn.innerHTML = iconSvg("trash", "icon-xs");
+          dBtn.addEventListener("click", () => send({ cmd: "remove_new_tab_tile", id: tile.id }));
+          btns.append(eBtn, dBtn);
+          row.append(badge, info, btns);
+          list.appendChild(row);
+        });
+        actsGroup.appendChild(list);
+      } else if (!isCustom) {
+        const hint = document.createElement("div");
+        hint.className = "nt-drawer-status";
+        hint.textContent = "Ajoutez une tuile ou passez en mode Personnalisées pour modifier et réordonner vos raccourcis par glisser-déposer.";
+        actsGroup.appendChild(hint);
+      }
+      body.appendChild(actsGroup);
+      return;
+    }
+
+    // Tab 3: Layout & widgets ("Affichage")
+    const hm = s.newtab_header_mode || "brand";
+    const hGroup = document.createElement("div");
+    hGroup.className = "nt-drawer-group";
+    hGroup.innerHTML = `<div class="nt-drawer-label"><span>En-tête</span></div>`;
+    const hSeg = document.createElement("div");
+    hSeg.className = "nt-seg";
+    [
+      { id: "brand", label: "Logo" },
+      { id: "clock", label: "Horloge" },
+      { id: "minimal", label: "Discret" },
+      { id: "none", label: "Masqué" },
+    ].forEach(opt => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "nt-seg-btn" + (hm === opt.id ? " active" : "");
+      b.textContent = opt.label;
+      b.addEventListener("click", () => pushNewTabCustomization({ header_mode: opt.id }));
+      hSeg.appendChild(b);
+    });
+    hGroup.appendChild(hSeg);
+    body.appendChild(hGroup);
+
+    if (hm === "clock") {
+      const clockGroup = document.createElement("div");
+      clockGroup.className = "nt-drawer-group";
+      const r24 = document.createElement("div");
+      r24.className = "nt-drawer-toggle-row";
+      r24.innerHTML = `<div class="nt-drawer-toggle-copy"><span class="nt-drawer-toggle-title">Format 24 heures</span></div>`;
+      r24.appendChild(createToggleSwitch(s.newtab_clock_24h !== false, (v) => pushNewTabCustomization({ clock_24h: v })));
+      clockGroup.appendChild(r24);
+
+      const gLbl = document.createElement("div");
+      gLbl.className = "nt-drawer-label";
+      gLbl.innerHTML = `<span>Message d'accueil</span><span class="nt-drawer-label-val">Optionnel</span>`;
+      const gInp = document.createElement("input");
+      gInp.id = "nt-greeting-input";
+      gInp.className = "text-input";
+      gInp.maxLength = 60;
+      gInp.placeholder = "Ex. Bonjour Alex (auto si vide)";
+      gInp.value = s.newtab_greeting || "";
+      let grTimer = null;
+      gInp.addEventListener("input", () => {
+        clearTimeout(grTimer);
+        grTimer = setTimeout(() => pushNewTabCustomization({ greeting: gInp.value }), 280);
+      });
+      gInp.addEventListener("change", () => {
+        clearTimeout(grTimer);
+        pushNewTabCustomization({ greeting: gInp.value });
+      });
+      clockGroup.append(gLbl, gInp);
+      body.appendChild(clockGroup);
+    }
+
+    const alGroup = document.createElement("div");
+    alGroup.className = "nt-drawer-group";
+    alGroup.innerHTML = `<div class="nt-drawer-label"><span>Position du contenu</span></div>`;
+    const alSeg = document.createElement("div");
+    alSeg.className = "nt-seg";
+    [
+      { id: "center", label: "Centré" },
+      { id: "top", label: "En haut" },
+    ].forEach(opt => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "nt-seg-btn" + ((s.newtab_layout_align || "center") === opt.id ? " active" : "");
+      b.textContent = opt.label;
+      b.addEventListener("click", () => pushNewTabCustomization({ layout_align: opt.id }));
+      alSeg.appendChild(b);
+    });
+    alGroup.appendChild(alSeg);
+    body.appendChild(alGroup);
+
+    const blocksGroup = document.createElement("div");
+    blocksGroup.className = "nt-drawer-group";
+    blocksGroup.innerHTML = `<div class="nt-drawer-label"><span>Éléments visibles</span></div>`;
+    [
+      { prop: "show_search", val: s.newtab_show_search !== false, title: "Barre de recherche", hint: "Champ central de recherche et d'adresse" },
+      { prop: "show_shortcuts", val: s.newtab_show_shortcuts !== false, title: "Tuiles & accès rapides", hint: "Grille de raccourcis personnalisables" },
+      { prop: "show_recent", val: s.newtab_show_recent !== false, title: "Récemment visités", hint: "Dernières pages consultées" },
+      { prop: "show_status", val: s.newtab_show_status !== false, title: "Ligne d'état mémoire", hint: "Onglets actifs, en veille et RAM" },
+    ].forEach(item => {
+      const row = document.createElement("div");
+      row.className = "nt-drawer-toggle-row";
+      row.innerHTML = `
+        <div class="nt-drawer-toggle-copy">
+          <span class="nt-drawer-toggle-title">${item.title}</span>
+          <span class="nt-drawer-toggle-hint">${item.hint}</span>
+        </div>
+      `;
+      row.appendChild(createToggleSwitch(item.val, (v) => pushNewTabCustomization({ [item.prop]: v })));
+      blocksGroup.appendChild(row);
+    });
+    body.appendChild(blocksGroup);
+  }
+
   function renderNewTabPlaces() {
     if (!state) return;
     const s = state.settings || {};
+    const view = document.getElementById("newtab-view");
+    const isPrivate = !!state.is_private;
     const showSearch = s.newtab_show_search !== false;
     const showShortcuts = s.newtab_show_shortcuts !== false;
     const showRecent = s.newtab_show_recent !== false;
     const showStatus = s.newtab_show_status !== false;
+    const headerMode = isPrivate ? "brand" : (s.newtab_header_mode || "brand");
+    const layoutAlign = isPrivate ? "center" : (s.newtab_layout_align || "center");
+    const tileStyle = s.newtab_tile_style || "compact";
+    const tileCols = Math.max(3, Math.min(6, Number(s.newtab_tile_columns) || 4));
+    const tilesSource = s.newtab_tiles_source || "auto";
+    const customTiles = Array.isArray(s.newtab_tiles) ? s.newtab_tiles : [];
+
+    // Apply wallpaper, alignment, columns & drawer class
+    applyNewTabBackgroundVisual(
+      s.newtab_wallpaper_mode,
+      s.newtab_wallpaper_preset,
+      s.newtab_wallpaper_color,
+      s.newtab_wallpaper_dim,
+      s.newtab_wallpaper_blur,
+      !!state.newtab_has_custom_wallpaper,
+      state.newtab_wallpaper_version || 0,
+      isPrivate
+    );
+    if (view) {
+      view.dataset.ntAlign = layoutAlign;
+      view.dataset.ntCols = String(tileCols);
+      view.style.setProperty("--nt-cols", String(tileCols));
+      view.classList.toggle("nt-drawer-open", ntDrawerOpen && !isPrivate);
+    }
+
+    // Header modes: brand / clock / minimal / none
+    const headerSlot = document.getElementById("nt-header-slot");
+    const brandBlock = document.getElementById("nt-brand-block");
+    const clockBlock = document.getElementById("nt-clock-block");
+    const clockTimeEl = document.getElementById("nt-clock-time");
+    const clockSubEl = document.getElementById("nt-clock-sub");
+    if (headerSlot && brandBlock && clockBlock) {
+      headerSlot.classList.toggle("hidden", headerMode === "none");
+      brandBlock.style.display = headerMode === "brand" ? "flex" : "none";
+      clockBlock.style.display = (headerMode === "clock" || headerMode === "minimal") ? "flex" : "none";
+      if (clockTimeEl) clockTimeEl.style.display = headerMode === "clock" ? "" : "none";
+      if (clockSubEl) clockSubEl.style.display = headerMode === "clock" ? "" : "none";
+    }
+    syncNewTabClockTimer(headerMode === "clock");
 
     const searchFormEl = document.getElementById("nt-search-form");
     if (searchFormEl) searchFormEl.style.display = showSearch ? "" : "none";
@@ -6716,44 +8528,149 @@
 
     const shortcutsEl = document.getElementById("nt-shortcuts");
     const shortcutsLbl = document.getElementById("nt-shortcuts-lbl");
+    const addHeadBtn = document.getElementById("nt-add-tile-head");
     const bookmarks = state.bookmarks || [];
     const recent = state.recent_history || [];
-    const ntSig =
-      `${showSearch}|${showShortcuts}|${showRecent}|${showStatus}::` +
-      bookmarks.slice(0, 8).map(b => `${b.id}|${b.title}|${b.url}|${lookupSiteFavicon(b.url) || ""}`).join("\n") +
-      "::" +
-      recent.map(h => `${h.url}|${h.title}|${lookupSiteFavicon(h.url) || ""}`).join("\n");
-    if (ntSig === lastNewTabSig && shortcutsEl.childElementCount > 0) return;
-    lastNewTabSig = ntSig;
-    shortcutsEl.innerHTML = "";
 
-    const links = bookmarks.length > 0
-      ? bookmarks.slice(0, 8).map(b => ({ url: b.url, label: b.title }))
-      : [
-          { url: "https://www.wikipedia.org", label: "Wikipedia" },
-          { url: "https://github.com", label: "GitHub" },
-          { url: "https://www.rust-lang.org", label: "Rust" },
-          { url: "https://developer.mozilla.org", label: "MDN Web Docs" },
-        ];
+    const useCustom = tilesSource === "custom" || (tilesSource === "auto" && customTiles.length > 0);
+    const useBookmarks = !useCustom && (tilesSource === "bookmarks" || bookmarks.length > 0);
+    const maxBookmarkTiles = Math.max(8, tileCols * 2);
 
-    if (shortcutsLbl) {
-      shortcutsLbl.textContent = bookmarks.length > 0 ? "Favoris" : "Accès rapides";
+    const resolvedTiles = useCustom
+      ? customTiles.map(t => ({ id: t.id, url: t.url, label: t.title, icon: t.icon || null, color: t.color || null, editable: true }))
+      : useBookmarks
+        ? bookmarks.slice(0, maxBookmarkTiles).map(b => ({ id: null, url: b.url, label: b.title, icon: null, color: null, editable: false }))
+        : NEWTAB_STARTER_TILES.map(t => ({ id: null, url: t.url, label: t.title, icon: null, color: null, editable: false }));
+
+    if (addHeadBtn) {
+      addHeadBtn.style.display = (!isPrivate && tilesSource !== "bookmarks" && customTiles.length < 24) ? "" : "none";
     }
 
-    links.forEach(item => {
+    const ntSig =
+      `${showSearch}|${showShortcuts}|${showRecent}|${showStatus}|${tileStyle}|${tileCols}|${tilesSource}|${headerMode}|${layoutAlign}::` +
+      resolvedTiles.map(t => `${t.id || ""}|${t.label}|${t.url}|${t.icon || ""}|${t.color || ""}|${lookupSiteFavicon(t.url) || ""}`).join("\n") +
+      "::" +
+      recent.map(h => `${h.url}|${h.title}|${lookupSiteFavicon(h.url) || ""}`).join("\n");
+
+    if (ntDrawerOpen && !isPrivate) {
+      renderNewTabCustomizeDrawer();
+    }
+
+    if (ntSig === lastNewTabSig && (shortcutsEl.childElementCount > 0 || resolvedTiles.length === 0)) return;
+    lastNewTabSig = ntSig;
+    shortcutsEl.dataset.tileStyle = tileStyle;
+    shortcutsEl.innerHTML = "";
+
+    if (shortcutsLbl) {
+      shortcutsLbl.textContent = useCustom
+        ? "Mes tuiles"
+        : (useBookmarks ? "Favoris" : "Accès rapides");
+    }
+
+    resolvedTiles.forEach((item, idx) => {
+      const wrap = document.createElement("div");
+      wrap.className = "nt-tile-wrap";
+      if (item.editable && item.id != null) {
+        wrap.draggable = true;
+        wrap.dataset.tileId = String(item.id);
+        wrap.dataset.tileIndex = String(idx);
+        wrap.addEventListener("dragstart", (e) => {
+          ntDragTileId = item.id;
+          wrap.classList.add("dragging");
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(item.id));
+        });
+        wrap.addEventListener("dragend", () => {
+          ntDragTileId = null;
+          wrap.classList.remove("dragging");
+          shortcutsEl.querySelectorAll(".nt-tile-wrap.drop-target").forEach(el => el.classList.remove("drop-target"));
+        });
+        wrap.addEventListener("dragover", (e) => {
+          if (ntDragTileId == null || ntDragTileId === item.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          wrap.classList.add("drop-target");
+        });
+        wrap.addEventListener("dragleave", () => wrap.classList.remove("drop-target"));
+        wrap.addEventListener("drop", (e) => {
+          e.preventDefault();
+          wrap.classList.remove("drop-target");
+          if (ntDragTileId == null || ntDragTileId === item.id) return;
+          send({ cmd: "reorder_new_tab_tile", id: ntDragTileId, target_index: idx });
+          ntDragTileId = null;
+        });
+      }
+
       const a = document.createElement("a");
       a.className = "nt-link";
       a.href = item.url;
       a.title = `${item.label}\n${item.url}`;
       const mono = document.createElement("span");
       mono.className = "nt-link-mono";
-      applyFaviconToBadge(mono, lookupSiteFavicon(item.url), urlHostLetter(item.url, item.label));
+      if (item.color) {
+        mono.classList.add("has-tint");
+        mono.style.setProperty("--tile-color", colorVar(item.color));
+      }
+      if (item.icon) {
+        mono.textContent = item.icon;
+      } else {
+        applyFaviconToBadge(mono, lookupSiteFavicon(item.url), urlHostLetter(item.url, item.label));
+      }
       const lbl = document.createElement("span");
       lbl.className = "nt-link-label";
       lbl.textContent = item.label;
       a.append(mono, lbl);
-      shortcutsEl.appendChild(a);
+
+      a.addEventListener("contextmenu", (e) => {
+        if (!item.editable || item.id == null) return;
+        e.preventDefault();
+        openModal({
+          type: "nt_tile_menu",
+          tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color },
+          anchorRect: { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY },
+        });
+      });
+
+      wrap.appendChild(a);
+
+      if (item.editable && item.id != null) {
+        const menuBtn = document.createElement("button");
+        menuBtn.type = "button";
+        menuBtn.className = "nt-tile-menu-btn";
+        menuBtn.title = "Modifier la tuile";
+        menuBtn.setAttribute("aria-label", `Modifier ${item.label}`);
+        menuBtn.innerHTML = iconSvg("dots", "icon-xs");
+        menuBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openModal({
+            type: "nt_tile_menu",
+            tile: { id: item.id, title: item.label, url: item.url, icon: item.icon, color: item.color },
+            anchorRect: menuBtn.getBoundingClientRect(),
+          });
+        });
+        wrap.appendChild(menuBtn);
+      }
+
+      shortcutsEl.appendChild(wrap);
     });
+
+    // Subtle "+ Ajouter" tile in custom mode (or when custom tiles < 24 and not bookmarks-only)
+    if (!isPrivate && useCustom && customTiles.length < 24) {
+      const addWrap = document.createElement("div");
+      addWrap.className = "nt-tile-wrap";
+      const addTile = document.createElement("button");
+      addTile.type = "button";
+      addTile.className = "nt-link nt-tile-add";
+      addTile.title = "Ajouter un raccourci";
+      addTile.innerHTML = `
+        <span class="nt-link-mono">${iconSvg("plus", "icon-xs")}</span>
+        <span class="nt-link-label">Ajouter</span>
+      `;
+      addTile.addEventListener("click", () => openModal({ type: "nt_tile_add" }));
+      addWrap.appendChild(addTile);
+      shortcutsEl.appendChild(addWrap);
+    }
 
     // Recent history chips
     const recentWrap = document.getElementById("nt-recent-wrap");
@@ -6881,8 +8798,7 @@
     impBrowserBtn.title = "Importer directement depuis Chrome, Firefox ou Opera GX";
     impBrowserBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer d'un navigateur…</span>`;
     impBrowserBtn.addEventListener("click", () => {
-      pendingHighlightSettingId = "browser_import";
-      send({ cmd: "open_settings", section: "system" });
+      send({ cmd: "open_settings", section: "import" });
     });
 
     footer.append(addBmBtn, toggleBarBtn, impBrowserBtn, ioRow);
@@ -7282,6 +9198,7 @@
     { id: "privacy", label: "Confidentialité & Moteur", icon: "shield" },
     { id: "extensions", label: "Extensions", icon: "puzzle" },
     { id: "shortcuts", label: "Raccourcis clavier", icon: "keyboard" },
+    { id: "import", label: "Importer des données", icon: "upload" },
     { id: "system", label: "Profil & Système", icon: "hardDrive" },
   ];
 
@@ -7306,7 +9223,7 @@
     { id: "show_full_url", section: "appearance", title: "Afficher l'URL complète", hint: "Affiche toujours https:// et l'adresse complète dans la barre d'adresse.", keywords: "url complete https protocole adresse barre" },
     { id: "show_bookmarks_bar", section: "appearance", title: "Barre de favoris", hint: "Afficher la barre de favoris sous la barre d'adresse (Ctrl+Shift+B).", keywords: "favoris barre bookmarks" },
     { id: "default_zoom", section: "appearance", title: "Zoom par défaut des pages web", hint: "Facteur de zoom appliqué aux pages chargées (75 % à 150 %).", keywords: "zoom grossissement texte taille page lisibilite" },
-    { id: "newtab_prefs", section: "appearance", title: "Personnalisation du Nouvel onglet", hint: "Afficher ou masquer la recherche, les favoris, l'historique récent et le statut mémoire.", keywords: "nouvel onglet newtab accueil recherche raccourcis recent" },
+    { id: "newtab_prefs", section: "appearance", title: "Personnalisation du Nouvel onglet", hint: "Fond d'écran, dégradés, image locale, tuiles personnalisées, horloge et blocs visibles.", keywords: "nouvel onglet newtab accueil recherche raccourcis recent fond ecran wallpaper degrade image tuiles horloge" },
     // Navigation & Démarrage
     { id: "startup", section: "startup", title: "Au démarrage", hint: "Reprendre la session, ouvrir un Nouvel onglet ou des pages spécifiques.", keywords: "demarrage startup session reprendre pages specifiques accueil" },
     { id: "new_tab_position", section: "startup", title: "Position des nouveaux onglets", hint: "Ouvrir à la fin de l'espace ou juste à côté de l'onglet actif.", keywords: "nouvel onglet position ouvrir cote fin" },
@@ -7335,8 +9252,9 @@
     { id: "ext_local", section: "extensions", title: "Charger une extension locale", hint: "Charge un dossier décompressé contenant manifest.json.", keywords: "extension locale manifest developpeur dossier" },
     // Raccourcis clavier
     { id: "shortcuts_list", section: "shortcuts", title: "Raccourcis clavier", hint: "Navigation, gestion d'onglets, zoom, fenêtres, favoris et extensions.", keywords: "raccourcis clavier touches ctrl alt shortcuts" },
+    // Importer des données
+    { id: "browser_import", section: "import", title: "Importer depuis un autre navigateur", hint: "Importer directement favoris, historique, cookies, onglets et téléchargements depuis Chrome, Firefox ou Opera GX.", keywords: "importer navigateur chrome firefox opera gx edge brave cookies historique favoris onglets migration profil" },
     // Profil & Système
-    { id: "browser_import", section: "system", title: "Importer depuis un autre navigateur", hint: "Importer directement favoris, historique, cookies, onglets et téléchargements depuis Chrome, Firefox ou Opera GX.", keywords: "importer navigateur chrome firefox opera gx edge brave cookies historique favoris onglets migration profil" },
     { id: "default_browser", section: "system", title: "Navigateur par défaut Windows", hint: "Ouvre les paramètres Windows « Applications par défaut ».", keywords: "navigateur defaut windows applications par defaut association" },
     { id: "bookmarks_portability", section: "system", title: "Importer / Exporter les favoris (HTML)", hint: "Compatible avec Chrome, Edge, Firefox, Brave et Opera.", keywords: "importer exporter favoris bookmarks html chrome edge firefox" },
     { id: "settings_portability", section: "system", title: "Sauvegarder / Restaurer les paramètres (JSON)", hint: "Exporte ou importe la configuration complète de Chromanion.", keywords: "sauvegarder restaurer exporter importer parametres json backup" },
@@ -7658,7 +9576,7 @@
       return `res|en:${s.memory_saver_enabled}|to:${s.memory_saver_timeout_secs}|def:${state.deferred_tabs}|active:${state.active_tab_id}|excl:${exclSig}|st:${state.settings_status || ""}|tabs:${loadedSig}`;
     }
     if (settingsSection === "appearance") {
-      return `app|isTop:${s.layout === "top"}|acc:${s.accent_mode || "workspace"}|zoom:${s.default_zoom_percent || 100}|den:${s.ui_density || "default"}|hb:${!!s.show_home_button}|hu:${s.home_url || ""}|wcs:${s.web_color_scheme || "system"}`;
+      return `app|isTop:${s.layout === "top"}|acc:${s.accent_mode || "workspace"}|zoom:${s.default_zoom_percent || 100}|den:${s.ui_density || "default"}|hb:${!!s.show_home_button}|hu:${s.home_url || ""}|wcs:${s.web_color_scheme || "system"}|nt:${s.newtab_wallpaper_mode || "none"}:${s.newtab_wallpaper_preset || ""}:${s.newtab_wallpaper_color || ""}:${s.newtab_tile_style || "compact"}:${s.newtab_header_mode || "brand"}`;
     }
     if (settingsSection === "startup") {
       const urlsSig = (s.startup_urls || []).join(",");
@@ -7676,11 +9594,14 @@
     if (settingsSection === "shortcuts") {
       return `shortcuts|q:${shortcutSearchQuery}`;
     }
-    if (settingsSection === "system") {
+    if (settingsSection === "import") {
       const repSig = state.last_import_report
         ? `${state.last_import_report.browser_label}:${state.last_import_report.bookmarks_imported}:${state.last_import_report.history_imported}:${state.last_import_report.cookies_imported}:${state.last_import_report.tabs_imported}:${state.last_import_report.downloads_imported}:${(state.last_import_report.warnings || []).length}`
         : "";
-      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}|imp:${!!state.import_in_progress}|rep:${repSig}|bp:${browserProfiles.length}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}`;
+      return `imp|run:${!!state.import_in_progress}|rep:${repSig}|bp:${browserProfiles.length}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}|opt:${JSON.stringify(importDraft)}|msg:${state.settings_status || ""}`;
+    }
+    if (settingsSection === "system") {
+      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
     }
     return settingsSection;
   }
@@ -8649,13 +10570,33 @@
         <div class="pref-group-head">
           <div>
             <h2 class="pref-group-title">Page Nouvel onglet</h2>
-            <p class="pref-group-desc">Choisissez les blocs visibles sur <code>chromanion://newtab</code>.</p>
+            <p class="pref-group-desc">Fond d'écran, tuiles, horloge et blocs visibles sur <code>chromanion://newtab</code>.</p>
           </div>
         </div>
       `;
+      const rCust = document.createElement("div");
+      rCust.className = "pref-row";
+      rCust.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Fond d'écran, tuiles &amp; affichage</div>
+          <div class="pref-row-hint">${escapeHtml(describeNewTabSummary(s))}</div>
+        </div>
+      `;
+      const openCustBtn = document.createElement("button");
+      openCustBtn.type = "button";
+      openCustBtn.className = "btn-secondary";
+      openCustBtn.style.cssText = "height:30px;padding:0 12px;font-size:12px;gap:6px;";
+      openCustBtn.innerHTML = `${iconSvg("sliders", "icon-xs")}<span>Personnaliser</span>`;
+      openCustBtn.addEventListener("click", () => {
+        ntPendingOpenDrawer = true;
+        send({ cmd: "new_tab", url: "chromanion://newtab", background: false });
+      });
+      rCust.appendChild(openCustBtn);
+      ntGroup.appendChild(rCust);
+
       [
         { key: "newtab_show_search", prop: "show_search", val: s.newtab_show_search !== false, label: "Barre de recherche centrale", hint: "Champ de recherche et d'adresse centré." },
-        { key: "newtab_show_shortcuts", prop: "show_shortcuts", val: s.newtab_show_shortcuts !== false, label: "Favoris et accès rapides", hint: "Grille de raccourcis vers vos sites favoris." },
+        { key: "newtab_show_shortcuts", prop: "show_shortcuts", val: s.newtab_show_shortcuts !== false, label: "Tuiles et accès rapides", hint: "Grille de raccourcis personnalisables ou favoris." },
         { key: "newtab_show_recent", prop: "show_recent", val: s.newtab_show_recent !== false, label: "Récemment visités", hint: "Accès direct à vos dernières pages consultées." },
         { key: "newtab_show_status", prop: "show_status", val: s.newtab_show_status !== false, label: "Ligne d'état mémoire", hint: "Résumé discret des onglets actifs, en veille et RAM." },
       ].forEach(item => {
@@ -9617,277 +11558,486 @@
       return;
     }
 
-    /* -------- SECTION 7: PROFIL & SYSTÈME -------- */
-    if (settingsSection === "system") {
+    /* -------- SECTION 7: IMPORTER DES DONNÉES -------- */
+    if (settingsSection === "import") {
       if (!browserProfilesLoaded && !browserProfilesScanning && !state.is_private) {
         browserProfilesScanning = true;
         send({ cmd: "scan_browser_profiles" });
       }
       container.innerHTML = `
         <div class="page-header">
-          <h1 class="page-title">Profil &amp; Système</h1>
-          <p class="page-sub">Import direct depuis vos autres navigateurs, données locales et informations techniques Chromanion.</p>
+          <h1 class="page-title">Importer depuis un autre navigateur</h1>
+          <p class="page-sub">Transférez vos favoris, votre historique, vos cookies et vos onglets ouverts depuis Google Chrome, Mozilla Firefox ou Opera GX.</p>
         </div>
       `;
       appendSettingsStatus();
 
-      // Group 0: Direct Browser Import (Chrome, Firefox, Opera GX, etc.)
-      if (!state.is_private) {
-        const impGroup = document.createElement("div");
-        impGroup.className = "pref-group";
-        impGroup.dataset.settingId = "browser_import";
-
-        const impHead = document.createElement("div");
-        impHead.className = "pref-group-head";
-        impHead.innerHTML = `<h2 class="pref-group-title">Importer depuis un autre navigateur</h2>`;
-        const rescanBtn = document.createElement("button");
-        rescanBtn.className = "btn-ghost btn-sm";
-        rescanBtn.disabled = browserProfilesScanning || !!state.import_in_progress;
-        rescanBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>${browserProfilesScanning ? "Recherche…" : "Actualiser"}</span>`;
-        rescanBtn.addEventListener("click", () => {
-          browserProfilesScanning = true;
-          renderSettingsPage(true);
-          send({ cmd: "scan_browser_profiles" });
-        });
-        impHead.appendChild(rescanBtn);
-        impGroup.appendChild(impHead);
-
-        const rSource = document.createElement("div");
-        rSource.className = "pref-row stack";
-        rSource.innerHTML = `
-          <div class="pref-row-copy">
-            <div class="pref-row-label">Navigateur et profil source</div>
-            <div class="pref-row-hint">Détection automatique sur Windows : Google Chrome, Mozilla Firefox, Opera GX (ainsi qu'Edge, Brave et Opera si installés). Fermez le navigateur source avant l'import pour lire ses cookies sans verrou.</div>
+      if (state.is_private) {
+        const privGroup = document.createElement("div");
+        privGroup.className = "pref-group";
+        privGroup.innerHTML = `
+          <div class="empty-state">
+            ${iconSvg("shield")}
+            <div>L'import de données est désactivé en navigation privée.</div>
+            <div class="empty-state-sub">Ouvrez une fenêtre Chromanion normale pour importer vos favoris, votre historique, vos cookies et vos onglets.</div>
           </div>
         `;
-
-        if (browserProfilesScanning && !browserProfilesLoaded) {
-          const loading = document.createElement("div");
-          loading.className = "pref-row-hint";
-          loading.textContent = "Recherche des profils Chrome, Firefox et Opera GX sur cet ordinateur…";
-          rSource.appendChild(loading);
-        } else if (browserProfiles.length > 0) {
-          const grid = document.createElement("div");
-          grid.className = "import-profiles-grid";
-          const shortCode = (kind) => ({
-            chrome: "Cr",
-            firefox: "Fx",
-            opera_gx: "GX",
-            edge: "Ed",
-            brave: "Br",
-            opera: "Op",
-          }[kind] || "Br");
-
-          browserProfiles.forEach((prof) => {
-            const card = document.createElement("button");
-            card.type = "button";
-            const isSel = !importCustomOpen && selectedImportProfileId === prof.id;
-            card.className = "import-profile-card" + (isSel ? " selected" : "");
-            const chips = [];
-            if (prof.has_bookmarks) chips.push("Favoris");
-            if (prof.has_history) chips.push("Historique");
-            if (prof.has_cookies) chips.push("Cookies");
-            if (prof.has_open_tabs) chips.push("Onglets");
-            if (prof.has_downloads) chips.push("Téléch.");
-            card.innerHTML = `
-              <div class="import-profile-head">
-                <span class="import-browser-dot ${escapeHtml(prof.browser)}">${shortCode(prof.browser)}</span>
-                <div class="import-profile-titles">
-                  <div class="import-profile-browser">${escapeHtml(prof.browser_label)}</div>
-                  <div class="import-profile-name">${escapeHtml(prof.profile_name)}</div>
-                </div>
-              </div>
-              <div class="import-chips">${chips.map(c => `<span class="import-chip">${c}</span>`).join("")}</div>
-            `;
-            card.addEventListener("click", () => {
-              importCustomOpen = false;
-              selectedImportProfileId = prof.id;
-              renderSettingsPage(true);
-            });
-            grid.appendChild(card);
-          });
-          rSource.appendChild(grid);
-        } else {
-          const empty = document.createElement("div");
-          empty.className = "pref-row-hint";
-          empty.textContent = "Aucun profil Chrome, Firefox ou Opera GX détecté automatiquement. Utilisez un dossier de profil personnalisé ci-dessous.";
-          rSource.appendChild(empty);
-        }
-
-        // Custom profile directory toggle
-        const customToggle = document.createElement("button");
-        customToggle.type = "button";
-        customToggle.className = "btn-ghost btn-sm";
-        customToggle.style.alignSelf = "flex-start";
-        customToggle.innerHTML = `${iconSvg("folder", "icon-xs")}<span>${importCustomOpen ? "Utiliser un profil détecté" : "Choisir un dossier de profil personnalisé…"}</span>`;
-        customToggle.addEventListener("click", () => {
-          importCustomOpen = !importCustomOpen;
-          renderSettingsPage(true);
-        });
-        rSource.appendChild(customToggle);
-
-        if (importCustomOpen) {
-          const cRow = document.createElement("div");
-          cRow.className = "import-custom-row";
-          const sel = document.createElement("select");
-          [
-            ["chrome", "Google Chrome"],
-            ["firefox", "Mozilla Firefox"],
-            ["opera_gx", "Opera GX"],
-            ["edge", "Microsoft Edge"],
-            ["brave", "Brave"],
-            ["opera", "Opera"],
-          ].forEach(([val, lbl]) => {
-            const opt = document.createElement("option");
-            opt.value = val;
-            opt.textContent = lbl;
-            opt.selected = importCustomBrowser === val;
-            sel.appendChild(opt);
-          });
-          sel.addEventListener("change", () => {
-            importCustomBrowser = sel.value;
-          });
-          const inp = document.createElement("input");
-          inp.type = "text";
-          inp.placeholder = "Chemin du dossier de profil (ex. C:\\Users\\...\\Default)";
-          inp.value = importCustomPath;
-          inp.addEventListener("input", () => {
-            importCustomPath = inp.value;
-            const btn = impGroup.querySelector("[data-action='run-browser-import']");
-            if (btn) btn.disabled = !!state.import_in_progress || importCustomPath.trim().length === 0;
-          });
-          cRow.append(sel, inp);
-          rSource.appendChild(cRow);
-        }
-        impGroup.appendChild(rSource);
-
-        // Data kinds checkboxes
-        const rOpts = document.createElement("div");
-        rOpts.className = "pref-row stack";
-        rOpts.innerHTML = `
-          <div class="pref-row-copy">
-            <div class="pref-row-label">Données à importer</div>
-          </div>
-        `;
-        const optGrid = document.createElement("div");
-        optGrid.className = "import-options-grid";
-        const optDefs = [
-          ["bookmarks", "Favoris & dossiers", "Conserve la barre de favoris, les dossiers et le Speed Dial Opera GX."],
-          ["history", "Historique de navigation", "Fusionne les visites récentes et alimente la barre d'adresse."],
-          ["cookies", "Cookies & sessions", "Injecte les cookies actifs directement dans le moteur WebView2."],
-          ["open_tabs", "Onglets ouverts (mode différé)", "Importe vos onglets ouverts et épinglés à 0 Mo RAM jusqu'au clic."],
-          ["downloads", "Historique des téléchargements", "Ajoute la liste des fichiers téléchargés récemment."],
-          ["search_engine", "Moteur de recherche par défaut", "Applique le moteur configuré dans le navigateur source (Chromium/Opera)."],
-        ];
-        optDefs.forEach(([key, label, sub]) => {
-          const lbl = document.createElement("label");
-          lbl.className = "import-check-row";
-          const cb = document.createElement("input");
-          cb.type = "checkbox";
-          cb.checked = !!importDraft[key];
-          cb.disabled = !!state.import_in_progress;
-          cb.addEventListener("change", () => {
-            importDraft[key] = cb.checked;
-            if (key === "open_tabs") {
-              wsSubCb.disabled = !cb.checked || !!state.import_in_progress;
-            }
-          });
-          const copy = document.createElement("div");
-          copy.className = "import-check-copy";
-          copy.innerHTML = `<span>${label}</span><span class="import-check-sub">${sub}</span>`;
-          lbl.append(cb, copy);
-          optGrid.appendChild(lbl);
-        });
-        rOpts.appendChild(optGrid);
-
-        // Dedicated workspace option for imported tabs
-        const wsSubLbl = document.createElement("label");
-        wsSubLbl.className = "import-check-row";
-        wsSubLbl.style.marginTop = "4px";
-        const wsSubCb = document.createElement("input");
-        wsSubCb.type = "checkbox";
-        wsSubCb.checked = !!importDraft.tabs_in_new_workspace;
-        wsSubCb.disabled = !importDraft.open_tabs || !!state.import_in_progress;
-        wsSubCb.addEventListener("change", () => {
-          importDraft.tabs_in_new_workspace = wsSubCb.checked;
-        });
-        const wsSubCopy = document.createElement("div");
-        wsSubCopy.className = "import-check-copy";
-        wsSubCopy.innerHTML = `<span>Placer les onglets importés dans un nouvel espace dédié</span><span class="import-check-sub">Ex. « Import Chrome », « Import Firefox » ou « Import Opera GX » (sinon ajoutés à l'espace actif).</span>`;
-        wsSubLbl.append(wsSubCb, wsSubCopy);
-        rOpts.appendChild(wsSubLbl);
-
-        // Action row
-        const actBar = document.createElement("div");
-        actBar.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap;";
-        const runBtn = document.createElement("button");
-        runBtn.type = "button";
-        runBtn.className = "btn-primary";
-        runBtn.dataset.action = "run-browser-import";
-        const hasSource = importCustomOpen
-          ? importCustomPath.trim().length > 0
-          : !!selectedImportProfileId && browserProfiles.some(p => p.id === selectedImportProfileId);
-        runBtn.disabled = !!state.import_in_progress || !hasSource;
-        runBtn.innerHTML = `${iconSvg("upload", "icon-sm")}<span>${state.import_in_progress ? "Import en cours…" : "Importer maintenant"}</span>`;
-        runBtn.addEventListener("click", () => {
-          const anySelected =
-            importDraft.bookmarks ||
-            importDraft.history ||
-            importDraft.cookies ||
-            importDraft.open_tabs ||
-            importDraft.downloads ||
-            importDraft.search_engine;
-          if (!anySelected) return;
-          send({
-            cmd: "import_from_browser",
-            profile_id: importCustomOpen ? "" : (selectedImportProfileId || ""),
-            custom_browser: importCustomOpen ? importCustomBrowser : null,
-            custom_path: importCustomOpen ? importCustomPath.trim() : null,
-            options: { ...importDraft },
-          });
-        });
-        const noteSpan = document.createElement("span");
-        noteSpan.className = "pref-row-hint";
-        noteSpan.textContent = "Lecture seule : aucun fichier de votre autre navigateur n'est modifié.";
-        actBar.append(runBtn, noteSpan);
-        rOpts.appendChild(actBar);
-
-        // Last import report card
-        if (state.last_import_report) {
-          const rep = state.last_import_report;
-          const box = document.createElement("div");
-          box.className = "import-report-box";
-          const statChips = [
-            `${rep.bookmarks_imported || 0} favori(s)`,
-            `${rep.history_imported || 0} historique`,
-            `${rep.cookies_imported || 0} cookie(s)`,
-            `${rep.tabs_imported || 0} onglet(s) différé(s)`,
-          ];
-          if (rep.downloads_imported > 0) statChips.push(`${rep.downloads_imported} téléchargement(s)`);
-          if (rep.workspace_created) statChips.push(`Espace « ${rep.workspace_created} »`);
-          if (rep.search_engine_updated) statChips.push("Moteur de recherche mis à jour");
-          const warnsHtml = (rep.warnings || []).length > 0
-            ? `<div class="import-report-warn">${(rep.warnings || []).map(w => `• ${escapeHtml(w)}`).join("<br>")}</div>`
-            : "";
-          box.innerHTML = `
-            <div class="import-report-head">
-              ${iconSvg("check", "icon-sm")}
-              <span>Dernier import : ${escapeHtml(rep.browser_label)} (${escapeHtml(rep.profile_name)})</span>
-            </div>
-            <div class="import-report-stats">${statChips.map(s => `<span class="import-chip">${escapeHtml(s)}</span>`).join("")}</div>
-            ${warnsHtml}
-          `;
-          rOpts.appendChild(box);
-        }
-
-        impGroup.appendChild(rOpts);
-        container.appendChild(impGroup);
+        container.appendChild(privGroup);
+        applyPendingSettingHighlight(container);
+        return;
       }
+
+      const selectedProf = !importCustomOpen
+        ? browserProfiles.find(p => p.id === selectedImportProfileId) || null
+        : null;
+      const activeBrowserKind = importCustomOpen
+        ? importCustomBrowser
+        : (selectedProf ? selectedProf.browser : null);
+      const activeBrowserLabel = importCustomOpen
+        ? browserDisplayLabel(importCustomBrowser)
+        : (selectedProf ? selectedProf.browser_label : "Aucun navigateur sélectionné");
+      const activeProfileSub = importCustomOpen
+        ? (importCustomPath.trim() ? importCustomPath.trim() : "Dossier de profil personnalisé")
+        : (selectedProf ? `Profil · ${selectedProf.profile_name}` : "Sélectionnez un profil ci-dessous");
+
+      // Visual transfer summary strip: [Source Browser Logo] ──→ [Chromanion Logo]
+      const transferBar = document.createElement("div");
+      transferBar.className = "import-transfer-bar";
+      transferBar.dataset.settingId = "browser_import";
+
+      const srcLogoHtml = activeBrowserKind
+        ? `<span class="import-logo-frame">${browserLogoSvg(activeBrowserKind, 26)}</span>`
+        : `<div class="import-supported-strip">
+             <span class="import-logo-frame xs">${browserLogoSvg("chrome", 18)}</span>
+             <span class="import-logo-frame xs">${browserLogoSvg("firefox", 18)}</span>
+             <span class="import-logo-frame xs">${browserLogoSvg("opera_gx", 18)}</span>
+           </div>`;
+
+      transferBar.innerHTML = `
+        <div class="import-transfer-endpoint">
+          ${srcLogoHtml}
+          <div class="import-transfer-meta">
+            <div class="import-transfer-title">${escapeHtml(activeBrowserLabel)}</div>
+            <div class="import-transfer-sub">${escapeHtml(activeProfileSub)}</div>
+          </div>
+        </div>
+        <div class="import-transfer-bridge" aria-hidden="true">
+          <span class="import-transfer-line"></span>
+          ${iconSvg("arrowRight", "icon-sm")}
+          <span class="import-transfer-line"></span>
+        </div>
+        <div class="import-transfer-endpoint target">
+          <div class="import-transfer-meta">
+            <div class="import-transfer-title">Chromanion</div>
+            <div class="import-transfer-sub">Profil local · Lecture seule</div>
+          </div>
+          <span class="import-logo-frame"><img src="/logo.png" alt="Chromanion" /></span>
+        </div>
+      `;
+      container.appendChild(transferBar);
+
+      // Post-import report (shown prominently right under transfer strip when present)
+      if (state.last_import_report) {
+        const rep = state.last_import_report;
+        const repKind = browserKindFromLabel(rep.browser_label);
+        const repGroup = document.createElement("div");
+        repGroup.className = "pref-group";
+
+        const repHead = document.createElement("div");
+        repHead.className = "pref-group-head";
+        repHead.innerHTML = `
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="import-logo-frame xs">${browserLogoSvg(repKind, 18)}</span>
+            <div>
+              <h2 class="pref-group-title">Import terminé · ${escapeHtml(rep.browser_label)} (${escapeHtml(rep.profile_name)})</h2>
+              ${rep.workspace_created ? `<p class="pref-group-desc">Onglets placés en mode différé dans l'espace « ${escapeHtml(rep.workspace_created)} ».</p>` : ""}
+            </div>
+          </div>
+        `;
+        const repActs = document.createElement("div");
+        repActs.className = "item-actions";
+        if (rep.bookmarks_imported > 0) {
+          const goBm = document.createElement("button");
+          goBm.className = "btn-ghost btn-sm";
+          goBm.textContent = "Favoris";
+          goBm.addEventListener("click", () => send({ cmd: "open_bookmarks" }));
+          repActs.appendChild(goBm);
+        }
+        if (rep.history_imported > 0) {
+          const goHist = document.createElement("button");
+          goHist.className = "btn-ghost btn-sm";
+          goHist.textContent = "Historique";
+          goHist.addEventListener("click", () => send({ cmd: "open_history" }));
+          repActs.appendChild(goHist);
+        }
+        repHead.appendChild(repActs);
+        repGroup.appendChild(repHead);
+
+        const metrics = document.createElement("div");
+        metrics.className = "import-report-metrics";
+        const metricItems = [
+          [rep.bookmarks_imported || 0, "Favoris"],
+          [rep.history_imported || 0, "Historique"],
+          [rep.cookies_imported || 0, "Cookies WebView2"],
+          [rep.tabs_imported || 0, "Onglets différés"],
+        ];
+        if (rep.downloads_imported > 0) {
+          metricItems.push([rep.downloads_imported, "Téléchargements"]);
+        }
+        metrics.innerHTML = metricItems
+          .map(([val, lbl]) => `
+            <div class="import-report-metric">
+              <div class="import-report-val">${val}</div>
+              <div class="import-report-lbl">${lbl}</div>
+            </div>
+          `)
+          .join("");
+        repGroup.appendChild(metrics);
+
+        if ((rep.warnings || []).length > 0) {
+          const warn = document.createElement("div");
+          warn.className = "import-report-warn";
+          warn.innerHTML = rep.warnings.map(w => `• ${escapeHtml(w)}`).join("<br>");
+          repGroup.appendChild(warn);
+        }
+        container.appendChild(repGroup);
+      }
+
+      // Group 1: Detected Browsers & Profiles (clean hairline radio list with real logos)
+      const srcGroup = document.createElement("div");
+      srcGroup.className = "pref-group";
+
+      const srcHead = document.createElement("div");
+      srcHead.className = "pref-group-head";
+      srcHead.innerHTML = `
+        <div>
+          <h2 class="pref-group-title">Navigateur et profil source</h2>
+          <p class="pref-group-desc">Profils détectés automatiquement sur cet ordinateur (Chrome, Firefox, Opera GX, Edge, Brave, Opera).</p>
+        </div>
+      `;
+      const rescanBtn = document.createElement("button");
+      rescanBtn.className = "btn-secondary btn-sm";
+      rescanBtn.disabled = browserProfilesScanning || !!state.import_in_progress;
+      rescanBtn.innerHTML = `${iconSvg("refresh", "icon-xs" + (browserProfilesScanning ? " import-spin" : ""))}<span>${browserProfilesScanning ? "Recherche…" : "Actualiser"}</span>`;
+      rescanBtn.addEventListener("click", () => {
+        browserProfilesScanning = true;
+        renderSettingsPage(true);
+        send({ cmd: "scan_browser_profiles" });
+      });
+      srcHead.appendChild(rescanBtn);
+      srcGroup.appendChild(srcHead);
+
+      if (browserProfilesScanning && !browserProfilesLoaded) {
+        const loading = document.createElement("div");
+        loading.className = "empty-state";
+        loading.innerHTML = `
+          <div class="import-empty-logos">
+            ${browserLogoSvg("chrome", 26)}
+            ${browserLogoSvg("firefox", 26)}
+            ${browserLogoSvg("opera_gx", 26)}
+          </div>
+          <div>Recherche des profils installés sur Windows…</div>
+        `;
+        srcGroup.appendChild(loading);
+      } else if (browserProfiles.length > 0) {
+        browserProfiles.forEach((prof) => {
+          const isSel = !importCustomOpen && selectedImportProfileId === prof.id;
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "import-source-row" + (isSel ? " selected" : "");
+          row.setAttribute("role", "radio");
+          row.setAttribute("aria-checked", isSel ? "true" : "false");
+
+          const avail = [];
+          if (prof.has_bookmarks) avail.push("Favoris");
+          if (prof.has_history) avail.push("Historique");
+          if (prof.has_cookies) avail.push("Cookies");
+          if (prof.has_open_tabs) avail.push("Onglets ouverts");
+          if (prof.has_downloads) avail.push("Téléchargements");
+
+          row.innerHTML = `
+            <span class="import-radio" aria-hidden="true"><span class="import-radio-dot"></span></span>
+            <span class="import-logo-frame sm">${browserLogoSvg(prof.browser, 22)}</span>
+            <div class="import-source-info">
+              <div class="import-source-name-line">
+                <span class="import-source-browser">${escapeHtml(prof.browser_label)}</span>
+                <span class="import-source-profile">${escapeHtml(prof.profile_name)}</span>
+              </div>
+              <div class="import-source-avail">${escapeHtml(avail.join(" · "))}</div>
+            </div>
+            ${isSel ? `<span class="import-source-check">${iconSvg("check", "icon-xs")}<span>Sélectionné</span></span>` : ""}
+          `;
+          row.addEventListener("click", () => {
+            importCustomOpen = false;
+            selectedImportProfileId = prof.id;
+            renderSettingsPage(true);
+          });
+          srcGroup.appendChild(row);
+        });
+      } else {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.innerHTML = `
+          <div class="import-empty-logos">
+            ${browserLogoSvg("chrome", 28)}
+            ${browserLogoSvg("firefox", 28)}
+            ${browserLogoSvg("opera_gx", 28)}
+          </div>
+          <div>Aucun profil Chrome, Firefox ou Opera GX détecté automatiquement.</div>
+          <div class="empty-state-sub">Si votre navigateur est en version portable ou dans un emplacement personnalisé, indiquez son dossier ci-dessous.</div>
+        `;
+        srcGroup.appendChild(empty);
+      }
+
+      // Custom profile row inside source group
+      const rCustom = document.createElement("div");
+      rCustom.className = importCustomOpen ? "pref-row stack" : "pref-row";
+      const customHead = document.createElement("div");
+      customHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;";
+      customHead.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Dossier de profil personnalisé</div>
+          <div class="pref-row-hint">Pour les installations portables ou profils stockés hors AppData.</div>
+        </div>
+      `;
+      const customBtn = document.createElement("button");
+      customBtn.type = "button";
+      customBtn.className = importCustomOpen ? "btn-secondary btn-sm" : "btn-ghost btn-sm";
+      customBtn.innerHTML = `${iconSvg("folder", "icon-xs")}<span>${importCustomOpen ? "Fermer" : "Choisir un dossier…"}</span>`;
+      customBtn.addEventListener("click", () => {
+        importCustomOpen = !importCustomOpen;
+        renderSettingsPage(true);
+      });
+      customHead.appendChild(customBtn);
+      rCustom.appendChild(customHead);
+
+      if (importCustomOpen) {
+        const cRow = document.createElement("div");
+        cRow.className = "import-custom-row";
+        const logoSlot = document.createElement("span");
+        logoSlot.className = "import-logo-frame sm";
+        logoSlot.innerHTML = browserLogoSvg(importCustomBrowser, 22);
+
+        const sel = document.createElement("select");
+        sel.className = "import-custom-select";
+        [
+          ["chrome", "Google Chrome"],
+          ["firefox", "Mozilla Firefox"],
+          ["opera_gx", "Opera GX"],
+          ["edge", "Microsoft Edge"],
+          ["brave", "Brave"],
+          ["opera", "Opera"],
+        ].forEach(([val, lbl]) => {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = lbl;
+          opt.selected = importCustomBrowser === val;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener("change", () => {
+          importCustomBrowser = sel.value;
+          logoSlot.innerHTML = browserLogoSvg(importCustomBrowser, 22);
+          renderSettingsPage(true);
+        });
+
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "import-custom-input";
+        inp.placeholder = "C:\\Users\\...\\User Data\\Default";
+        inp.value = importCustomPath;
+        inp.addEventListener("input", () => {
+          importCustomPath = inp.value;
+          const btn = container.querySelector("[data-action='run-browser-import']");
+          if (btn) btn.disabled = !!state.import_in_progress || !anyDataSelected() || importCustomPath.trim().length === 0;
+        });
+        cRow.append(logoSlot, sel, inp);
+        rCustom.appendChild(cRow);
+      }
+      srcGroup.appendChild(rCustom);
+      container.appendChild(srcGroup);
+
+      // Group 2: Data selection using native Chromanion toggle rows
+      const anyDataSelected = () => (
+        importDraft.bookmarks ||
+        importDraft.history ||
+        importDraft.cookies ||
+        importDraft.open_tabs ||
+        importDraft.downloads ||
+        importDraft.search_engine
+      );
+
+      const dataGroup = document.createElement("div");
+      dataGroup.className = "pref-group";
+      dataGroup.innerHTML = `
+        <div class="pref-group-head">
+          <div>
+            <h2 class="pref-group-title">Données à importer</h2>
+            <p class="pref-group-desc">Choisissez précisément les éléments à transférer vers votre profil Chromanion.</p>
+          </div>
+        </div>
+      `;
+
+      const targetWsLabel = activeBrowserKind ? browserWorkspaceLabel(activeBrowserKind) : "Import";
+      const dataRows = [
+        {
+          key: "bookmarks",
+          icon: "star",
+          label: "Favoris et dossiers",
+          hint: "Conserve la barre de favoris, les sous-dossiers et le Speed Dial Opera GX.",
+          available: selectedProf ? selectedProf.has_bookmarks : true,
+        },
+        {
+          key: "history",
+          icon: "clock",
+          label: "Historique de navigation",
+          hint: "Fusionne vos visites récentes et enrichit les suggestions de la barre d'adresse.",
+          available: selectedProf ? selectedProf.has_history : true,
+        },
+        {
+          key: "cookies",
+          icon: "lock",
+          label: "Cookies et sessions connectées",
+          hint: "Injecte les cookies actifs dans WebView2. Fermez le navigateur source avant l'import pour éviter les verrous Windows.",
+          available: selectedProf ? selectedProf.has_cookies : true,
+        },
+        {
+          key: "open_tabs",
+          icon: "layers",
+          label: "Onglets ouverts",
+          hint: "Importe vos onglets ouverts et épinglés en mode différé (0 Mo RAM et 0 requête jusqu'au premier clic).",
+          available: selectedProf ? selectedProf.has_open_tabs : true,
+        },
+        {
+          key: "downloads",
+          icon: "download",
+          label: "Historique des téléchargements",
+          hint: "Reprend la liste des fichiers téléchargés récemment.",
+          available: selectedProf ? selectedProf.has_downloads : true,
+        },
+        {
+          key: "search_engine",
+          icon: "search",
+          label: "Moteur de recherche par défaut",
+          hint: "Remplace votre moteur Chromanion par celui du navigateur source (Chrome, Opera GX, Edge, Brave).",
+          available: selectedProf ? selectedProf.has_search_engine : !importCustomOpen || importCustomBrowser !== "firefox",
+        },
+      ];
+
+      dataRows.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "pref-row";
+        const missingTag = !item.available
+          ? `<span class="import-opt-missing">Non détecté sur ce profil</span>`
+          : "";
+        row.innerHTML = `
+          <div class="import-opt-lead">
+            <span class="import-opt-icon">${iconSvg(item.icon, "icon-sm")}</span>
+            <div class="pref-row-copy">
+              <div class="pref-row-label">${item.label}${missingTag}</div>
+              <div class="pref-row-hint">${item.hint}</div>
+            </div>
+          </div>
+        `;
+        const sw = createToggleSwitch(!!importDraft[item.key], (checked) => {
+          importDraft[item.key] = checked;
+          renderSettingsPage(true);
+        });
+        if (state.import_in_progress) sw.disabled = true;
+        row.appendChild(sw);
+        dataGroup.appendChild(row);
+
+        // Indented sub-option for dedicated workspace right under Open Tabs
+        if (item.key === "open_tabs" && importDraft.open_tabs) {
+          const subRow = document.createElement("div");
+          subRow.className = "pref-row import-sub-row";
+          subRow.innerHTML = `
+            <div class="import-opt-lead" style="gap:10px;">
+              <span style="color:var(--text-faint);display:inline-flex;align-items:center;flex-shrink:0;">${iconSvg("cornerDownRight", "icon-xs")}</span>
+              <div class="pref-row-copy">
+                <div class="pref-row-label">Placer dans un nouvel espace dédié (« ${escapeHtml(targetWsLabel)} »)</div>
+                <div class="pref-row-hint">Désactivez pour ajouter les onglets différés à votre espace actif.</div>
+              </div>
+            </div>
+          `;
+          const wsSw = createToggleSwitch(!!importDraft.tabs_in_new_workspace, (checked) => {
+            importDraft.tabs_in_new_workspace = checked;
+          });
+          if (state.import_in_progress) wsSw.disabled = true;
+          subRow.appendChild(wsSw);
+          dataGroup.appendChild(subRow);
+        }
+      });
+
+      // Action bar inside Group 2 footer
+      const actBar = document.createElement("div");
+      actBar.className = "import-action-bar";
+
+      const note = document.createElement("div");
+      note.className = "import-action-note";
+      note.innerHTML = `${iconSvg("shield", "icon-sm")}<span>Lecture seule : aucun fichier de votre autre navigateur n'est modifié.</span>`;
+
+      const runBtn = document.createElement("button");
+      runBtn.type = "button";
+      runBtn.className = "btn-primary";
+      runBtn.dataset.action = "run-browser-import";
+      const hasSource = importCustomOpen
+        ? importCustomPath.trim().length > 0
+        : !!selectedProf;
+      runBtn.disabled = !!state.import_in_progress || !hasSource || !anyDataSelected();
+      const ctaLabel = state.import_in_progress
+        ? "Import en cours…"
+        : (activeBrowserKind ? `Importer depuis ${activeBrowserLabel}` : "Importer maintenant");
+      runBtn.innerHTML = `${iconSvg("upload", "icon-sm")}<span>${escapeHtml(ctaLabel)}</span>`;
+      runBtn.addEventListener("click", () => {
+        if (!anyDataSelected()) return;
+        send({
+          cmd: "import_from_browser",
+          profile_id: importCustomOpen ? "" : (selectedImportProfileId || ""),
+          custom_browser: importCustomOpen ? importCustomBrowser : null,
+          custom_path: importCustomOpen ? importCustomPath.trim() : null,
+          options: { ...importDraft },
+        });
+      });
+
+      actBar.append(note, runBtn);
+      dataGroup.appendChild(actBar);
+      container.appendChild(dataGroup);
+
+      applyPendingSettingHighlight(container);
+      return;
+    }
+
+    /* -------- SECTION 8: PROFIL & SYSTÈME -------- */
+    if (settingsSection === "system") {
+      container.innerHTML = `
+        <div class="page-header">
+          <h1 class="page-title">Profil &amp; Système</h1>
+          <p class="page-sub">Données locales, réinitialisation des réglages et informations techniques Chromanion.</p>
+        </div>
+      `;
+      appendSettingsStatus();
 
       // Group 1: Windows Integration & Data Portability
       const portGroup = document.createElement("div");
       portGroup.className = "pref-group";
       portGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Intégration Windows &amp; Portabilité</h2></div>`;
+
+      if (!state.is_private) {
+        const rDirectImp = document.createElement("div");
+        rDirectImp.className = "pref-row";
+        rDirectImp.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">Importer depuis un autre navigateur</div>
+            <div class="pref-row-hint">Favoris, historique, cookies et onglets depuis Chrome, Firefox ou Opera GX.</div>
+          </div>
+        `;
+        const goImpBtn = document.createElement("button");
+        goImpBtn.className = "btn-secondary";
+        goImpBtn.innerHTML = `${iconSvg("upload", "icon-sm")}<span>Ouvrir l'import</span>`;
+        goImpBtn.addEventListener("click", () => jumpToSetting("import", "browser_import"));
+        rDirectImp.appendChild(goImpBtn);
+        portGroup.appendChild(rDirectImp);
+      }
 
       const rDefBrowser = document.createElement("div");
       rDefBrowser.className = "pref-row";
@@ -12216,6 +14366,172 @@
       return;
     }
 
+    if (activeModal.type === "nt_tile_menu") {
+      const tile = activeModal.tile;
+      if (!tile) { closeModal(true); return; }
+      card.style.maxWidth = "240px";
+      const list = document.createElement("div");
+      list.className = "menu-list";
+      addMenuRow(list, {
+        icon: "arrowUpRight",
+        label: "Ouvrir",
+        onClick: () => {
+          closeModal(true);
+          openUrlWithDisposition(tile.url, "current");
+        },
+      });
+      addMenuRow(list, {
+        icon: "plus",
+        label: "Ouvrir dans un nouvel onglet",
+        onClick: () => {
+          closeModal(true);
+          openUrlWithDisposition(tile.url, "background");
+        },
+      });
+      const sep = document.createElement("div");
+      sep.className = "ws-divider";
+      list.appendChild(sep);
+      addMenuRow(list, {
+        icon: "edit",
+        label: "Modifier la tuile…",
+        onClick: () => openModal({ type: "nt_tile_edit", tile }),
+      });
+      addMenuRow(list, {
+        icon: "trash",
+        label: "Supprimer la tuile",
+        danger: true,
+        onClick: () => {
+          send({ cmd: "remove_new_tab_tile", id: tile.id });
+          closeModal();
+        },
+      });
+      card.appendChild(list);
+      return;
+    }
+
+    if (activeModal.type === "nt_tile_add" || activeModal.type === "nt_tile_edit") {
+      const isEdit = activeModal.type === "nt_tile_edit";
+      const existing = isEdit ? activeModal.tile : null;
+      card.style.maxWidth = "440px";
+      card.appendChild(header(isEdit ? "Modifier la tuile" : "Nouvelle tuile"));
+
+      const form = document.createElement("div");
+      form.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+
+      const titleDiv = document.createElement("div");
+      titleDiv.innerHTML = `<span class="field-label">Nom</span>`;
+      const titleInp = document.createElement("input");
+      titleInp.className = "text-input";
+      titleInp.placeholder = "Ex. GitHub, YouTube, Mail…";
+      titleInp.maxLength = 60;
+      titleInp.value = existing ? (existing.title || "") : "";
+      titleDiv.appendChild(titleInp);
+
+      const urlDiv = document.createElement("div");
+      urlDiv.innerHTML = `<span class="field-label">Adresse (URL)</span>`;
+      const urlInp = document.createElement("input");
+      urlInp.className = "text-input";
+      urlInp.placeholder = "https://exemple.com";
+      urlInp.value = existing ? (existing.url || "") : "";
+      urlDiv.appendChild(urlInp);
+
+      const iconDiv = document.createElement("div");
+      iconDiv.innerHTML = `<span class="field-label">Icône ou emoji (optionnel — favicon par défaut)</span>`;
+      const iconInp = document.createElement("input");
+      iconInp.className = "text-input";
+      iconInp.placeholder = "Laisser vide pour le favicon du site, ou saisir un emoji (ex. ⚡)";
+      iconInp.maxLength = 8;
+      iconInp.value = existing && existing.icon ? existing.icon : "";
+      iconDiv.appendChild(iconInp);
+
+      const colDiv = document.createElement("div");
+      colDiv.innerHTML = `<span class="field-label">Teinte d'accent (optionnel)</span>`;
+      const colRow = document.createElement("div");
+      colRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
+      let selectedColor = existing && existing.color ? existing.color : "";
+
+      const renderColorButtons = () => {
+        colRow.innerHTML = "";
+        const noneBtn = document.createElement("button");
+        noneBtn.type = "button";
+        noneBtn.className = "btn-secondary";
+        noneBtn.style.cssText = `height:24px;padding:0 8px;font-size:11px;${selectedColor === "" ? "border-color:var(--accent);color:var(--text);" : ""}`;
+        noneBtn.textContent = "Auto";
+        noneBtn.addEventListener("click", () => { selectedColor = ""; renderColorButtons(); });
+        colRow.appendChild(noneBtn);
+        ["blue", "indigo", "purple", "rose", "orange", "amber", "emerald", "teal", "cyan", "slate"].forEach(cid => {
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.style.cssText = `width:22px;height:22px;border-radius:6px;background:${colorVar(cid)};border:1px solid rgba(255,255,255,0.18);${selectedColor === cid ? "box-shadow:0 0 0 2px var(--bg-elevated),0 0 0 4px var(--accent);" : ""}`;
+          sw.title = cid;
+          sw.addEventListener("click", () => { selectedColor = cid; renderColorButtons(); });
+          colRow.appendChild(sw);
+        });
+      };
+      renderColorButtons();
+      colDiv.appendChild(colRow);
+
+      const errEl = document.createElement("div");
+      errEl.style.cssText = "display:none;font-size:12px;color:var(--ws-red);";
+
+      form.append(titleDiv, urlDiv, iconDiv, colDiv, errEl);
+      card.appendChild(form);
+
+      const submit = () => {
+        const u = urlInp.value.trim();
+        if (!u) {
+          errEl.textContent = "Saisissez une adresse URL valide.";
+          errEl.style.display = "block";
+          urlInp.focus();
+          return;
+        }
+        const t = titleInp.value.trim();
+        const ic = iconInp.value.trim() || null;
+        const col = selectedColor || null;
+        if (isEdit && existing) {
+          send({ cmd: "update_new_tab_tile", id: existing.id, title: t, url: u, icon: ic, color: col });
+        } else {
+          send({ cmd: "add_new_tab_tile", title: t, url: u, icon: ic, color: col });
+        }
+        closeModal();
+      };
+
+      [titleInp, urlInp, iconInp].forEach(inp => {
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); submit(); }
+        });
+      });
+
+      const foot = document.createElement("div");
+      foot.className = "modal-footer";
+      if (isEdit && existing) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn-danger";
+        del.style.marginRight = "auto";
+        del.textContent = "Supprimer";
+        del.addEventListener("click", () => {
+          send({ cmd: "remove_new_tab_tile", id: existing.id });
+          closeModal();
+        });
+        foot.appendChild(del);
+      }
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "btn-secondary";
+      cancel.textContent = "Annuler";
+      cancel.addEventListener("click", closeModal);
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "btn-primary";
+      ok.textContent = isEdit ? "Enregistrer" : "Ajouter";
+      ok.addEventListener("click", submit);
+      foot.append(cancel, ok);
+      card.appendChild(foot);
+      setTimeout(() => (isEdit ? titleInp : urlInp).focus(), 0);
+      return;
+    }
+
     if (activeModal.type === "confirm_close_window") {
       card.style.maxWidth = "400px";
       card.appendChild(header("Fermer la fenêtre ?"));
@@ -12599,10 +14915,22 @@
     send({ cmd: "open_window_system_menu" });
   });
 
-  // New Tab quiet links
+  // New Tab quiet links & customizer drawer wiring
+  document.getElementById("nt-add-tile-head").addEventListener("click", () => openModal({ type: "nt_tile_add" }));
   document.getElementById("nt-open-bookmarks").addEventListener("click", () => send({ cmd: "open_bookmarks" }));
   document.getElementById("nt-open-history").addEventListener("click", () => send({ cmd: "open_history" }));
   document.getElementById("nt-open-resources").addEventListener("click", () => send({ cmd: "open_settings", section: "resources" }));
+  document.getElementById("nt-customize-btn").addEventListener("click", () => setNewTabDrawerOpen(true));
+  document.getElementById("nt-drawer-close").addEventListener("click", () => setNewTabDrawerOpen(false));
+  document.getElementById("nt-drawer-done").addEventListener("click", () => setNewTabDrawerOpen(false));
+  document.getElementById("nt-drawer-reset").addEventListener("click", () => send({ cmd: "reset_new_tab_customization" }));
+  document.querySelectorAll(".nt-drawer-tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      ntDrawerTab = btn.dataset.ntTab || "bg";
+      lastNtDrawerSig = "";
+      renderNewTabCustomizeDrawer();
+    });
+  });
 
   // Double-click empty sidebar tab area opens a new tab (like Chrome)
   const sbTabsEl = document.getElementById("sidebar-tabs");
@@ -12918,6 +15246,7 @@
       if (omniboxOpen) { omniboxInput.blur(); closeOmniboxDropdown(true); return; }
       if (state && state.active_popup_ext) { send({ cmd: "close_extension_popup" }); return; }
       if (activeModal) { closeModal(); return; }
+      if (ntDrawerOpen) { setNewTabDrawerOpen(false); return; }
       if (inlineWsOpen) { inlineWsOpen = false; renderInlineWorkspaces(); return; }
     }
     if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
@@ -13078,7 +15407,7 @@
     if (!selectedImportProfileId || !browserProfiles.some(p => p.id === selectedImportProfileId)) {
       selectedImportProfileId = browserProfiles.length > 0 ? browserProfiles[0].id : null;
     }
-    if (settingsSection === "system") {
+    if (settingsSection === "import") {
       lastSettingsStructSig = "";
       renderSettingsPage(true);
     }

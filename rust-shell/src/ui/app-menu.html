@@ -564,7 +564,7 @@
     });
     if (!state.is_private) {
       addRow({ icon: "puzzle", label: "Extensions", onClick: () => closeAndSend({ cmd: "open_settings", section: "extensions" }) });
-      addRow({ icon: "upload", label: "Importer d'un navigateur…", onClick: () => closeAndSend({ cmd: "open_settings", section: "system" }) });
+      addRow({ icon: "upload", label: "Importer d'un navigateur…", onClick: () => closeAndSend({ cmd: "open_settings", section: "import" }) });
     }
 
     addDivider();
