@@ -786,6 +786,8 @@ pub struct BrowserSettings {
     pub clear_on_exit_cookies: bool,
     #[serde(default)]
     pub clear_on_exit_cache: bool,
+    #[serde(default = "default_true")]
+    pub auto_update_extensions: bool,
 }
 
 fn default_true() -> bool {
@@ -897,6 +899,7 @@ impl Default for BrowserSettings {
             clear_on_exit_history: false,
             clear_on_exit_cookies: false,
             clear_on_exit_cache: false,
+            auto_update_extensions: true,
         }
     }
 }
@@ -1725,7 +1728,47 @@ impl SessionState {
         }
     }
 
-    /// Imports open tabs from an external browser strictly in `TabLoadState::Deferred` mode
+    /// Creates a new workspace pre-populated with a single tab navigating to `url`
+    /// (used by the native right-click menu "Ouvrir le lien dans un espace → Nouvel espace").
+    pub fn create_workspace_with_url(
+        &mut self,
+        win_id: u64,
+        url: String,
+    ) -> Option<(u64, u64, String, String, StateMutation)> {
+        let ws_count = self.window(win_id)?.workspaces.len();
+        let is_private = self.is_window_private(win_id);
+        let ws_id = self.alloc_id();
+        let tab_id = self.alloc_id();
+
+        let clean_name = format!("Espace {}", ws_count + 1);
+        let clean_icon = default_workspace_icon();
+        let clean_color = WORKSPACE_COLORS[ws_count % WORKSPACE_COLORS.len()].to_string();
+
+        if let Some(win) = self.window_mut(win_id) {
+            win.stamp_active_tab_now();
+            win.workspaces.push(Workspace {
+                id: ws_id,
+                name: clean_name.clone(),
+                icon: clean_icon,
+                color: clean_color.clone(),
+                tabs: vec![Tab::from_url(tab_id, url, false)],
+                active_tab_id: Some(tab_id),
+            });
+            win.active_workspace_id = ws_id;
+        }
+
+        Some((
+            ws_id,
+            tab_id,
+            clean_name,
+            clean_color,
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        ))
+    }
     /// (zero WebViews, zero HTTP requests, zero RAM until individually activated).
     ///
     /// When `new_workspace` is `Some((name, icon, color))`, creates a dedicated background
@@ -3028,13 +3071,87 @@ pub fn resolve_address(input: &str, search_template: &str) -> String {
         }
     }
 
-    let encoded = percent_encode_query(trimmed);
+    build_search_url(trimmed, search_template)
+}
+
+/// Always builds a search URL using the configured search engine template (even if the query
+/// contains dots or URL-like text, e.g. from right-click "Search with ...").
+pub fn build_search_url(query: &str, search_template: &str) -> String {
+    let encoded = percent_encode_query(query.trim());
     let template = if search_template.contains("{}") {
         search_template
     } else {
         DEFAULT_SEARCH_TEMPLATE
     };
     template.replace("{}", &encoded)
+}
+
+/// Returns a clean human-readable display name for the configured search engine template
+/// (e.g. `"Google"`, `"DuckDuckGo"`, `"Qwant"`, `"Startpage"`, `"Brave"`, `"Ecosia"`, or host).
+pub fn search_engine_display_name(search_template: &str) -> String {
+    let trimmed = search_template.trim();
+    let effective = if trimmed.contains("{}") {
+        trimmed
+    } else {
+        DEFAULT_SEARCH_TEMPLATE
+    };
+    let lower = effective.to_ascii_lowercase();
+    let host = lower
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(lower.as_str())
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    let bare = host.strip_prefix("www.").unwrap_or(host);
+
+    if bare == "google.com" || bare.starts_with("google.") || bare.ends_with(".google.com") {
+        return "Google".to_string();
+    }
+    if bare == "duckduckgo.com" || bare.ends_with(".duckduckgo.com") {
+        return "DuckDuckGo".to_string();
+    }
+    if bare == "qwant.com" || bare.ends_with(".qwant.com") {
+        return "Qwant".to_string();
+    }
+    if bare == "startpage.com" || bare.ends_with(".startpage.com") {
+        return "Startpage".to_string();
+    }
+    if bare == "search.brave.com" || bare == "brave.com" || bare.ends_with(".brave.com") {
+        return "Brave".to_string();
+    }
+    if bare == "ecosia.org" || bare.ends_with(".ecosia.org") {
+        return "Ecosia".to_string();
+    }
+    if bare == "bing.com" || bare.ends_with(".bing.com") {
+        return "Bing".to_string();
+    }
+    if bare == "kagi.com" || bare.ends_with(".kagi.com") {
+        return "Kagi".to_string();
+    }
+    if bare == "perplexity.ai" || bare.ends_with(".perplexity.ai") {
+        return "Perplexity".to_string();
+    }
+    if bare == "yahoo.com" || bare.ends_with(".yahoo.com") {
+        return "Yahoo".to_string();
+    }
+    if bare.contains("wikipedia.org") {
+        return "Wikipédia".to_string();
+    }
+    if bare == "yandex.com" || bare == "yandex.ru" || bare.ends_with(".yandex.com") {
+        return "Yandex".to_string();
+    }
+
+    if !bare.is_empty() {
+        let mut chars = bare.chars();
+        if let Some(first) = chars.next() {
+            return format!("{}{}", first.to_uppercase(), chars.as_str());
+        }
+    }
+    "Google".to_string()
 }
 
 fn percent_encode_query(input: &str) -> String {
@@ -3847,5 +3964,54 @@ mod tests {
         assert_eq!(s.newtab_tiles_source, NewTabTilesSource::Auto);
         assert!(s.newtab_tiles.is_empty());
         assert!(s.newtab_greeting.is_empty());
+    }
+
+    #[test]
+    fn search_engine_display_name_and_build_search_url_work() {
+        assert_eq!(
+            search_engine_display_name("https://www.google.com/search?q={}"),
+            "Google"
+        );
+        assert_eq!(
+            search_engine_display_name("https://duckduckgo.com/?q={}"),
+            "DuckDuckGo"
+        );
+        assert_eq!(
+            search_engine_display_name("https://www.qwant.com/?q={}"),
+            "Qwant"
+        );
+        assert_eq!(
+            search_engine_display_name("https://search.brave.com/search?q={}"),
+            "Brave"
+        );
+        assert_eq!(
+            search_engine_display_name("https://searx.example.org/search?q={}"),
+            "Searx.example.org"
+        );
+        assert_eq!(
+            build_search_url("rust-lang.org", "https://duckduckgo.com/?q={}"),
+            "https://duckduckgo.com/?q=rust-lang.org"
+        );
+        assert_eq!(
+            build_search_url("hello world", "https://www.qwant.com/?q={}"),
+            "https://www.qwant.com/?q=hello+world"
+        );
+    }
+
+    #[test]
+    fn create_workspace_with_url_opens_link_directly_without_empty_newtab() {
+        let mut state = SessionState::new_default();
+        let win_id = state.active_window_id;
+        let (ws_id, tab_id, name, _color, mutation) = state
+            .create_workspace_with_url(win_id, "https://rust-lang.org".to_string())
+            .unwrap();
+        assert!(mutation.active_tab_changed);
+        assert_eq!(name, "Espace 2");
+        let win = state.window(win_id).unwrap();
+        assert_eq!(win.active_workspace_id, ws_id);
+        let ws = win.workspaces.iter().find(|w| w.id == ws_id).unwrap();
+        assert_eq!(ws.tabs.len(), 1);
+        assert_eq!(ws.tabs[0].id, tab_id);
+        assert_eq!(ws.tabs[0].url, "https://rust-lang.org");
     }
 }

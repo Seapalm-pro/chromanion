@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inspecteur de site — Chromanion</title>
+<style>
+  :root {
+    --bg-elevated: #ffffff;
+    --bg-subtle: #f1f3f6;
+    --bg-card: #f7f8fa;
+    --bg-hover: rgba(20, 22, 26, 0.055);
+    --bg-active: rgba(20, 22, 26, 0.095);
+    --border: rgba(20, 22, 26, 0.09);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #6b7080;
+    --accent: #2563eb;
+    --ok: #15803d;
+    --ok-bg: rgba(22, 163, 74, 0.11);
+    --ok-border: rgba(22, 163, 74, 0.28);
+    --warn: #b45309;
+    --warn-bg: rgba(217, 119, 6, 0.11);
+    --warn-border: rgba(217, 119, 6, 0.30);
+    --danger: #dc2626;
+    --danger-bg: rgba(220, 38, 38, 0.10);
+    --danger-border: rgba(220, 38, 38, 0.28);
+    --radius-xs: 5px;
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-elevated: #1e2026;
+    --bg-subtle: #17191e;
+    --bg-card: #242730;
+    --bg-hover: rgba(244, 245, 248, 0.065);
+    --bg-active: rgba(244, 245, 248, 0.11);
+    --border: rgba(244, 245, 248, 0.085);
+    --border-strong: rgba(244, 245, 248, 0.16);
+    --text: #ededf0;
+    --text-muted: #9da1ae;
+    --text-faint: #818694;
+    --accent: #60a5fa;
+    --ok: #4ade80;
+    --ok-bg: rgba(74, 222, 128, 0.12);
+    --ok-border: rgba(74, 222, 128, 0.28);
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.12);
+    --warn-border: rgba(251, 191, 36, 0.30);
+    --danger: #f87171;
+    --danger-bg: rgba(248, 113, 113, 0.12);
+    --danger-border: rgba(248, 113, 113, 0.30);
+  }
+
+  html[data-private="true"] {
+    --bg-elevated: #1f1c2b;
+    --bg-subtle: #181522;
+    --bg-card: #272336;
+    --bg-hover: rgba(214, 206, 250, 0.075);
+    --bg-active: rgba(214, 206, 250, 0.13);
+    --border: rgba(214, 206, 250, 0.10);
+    --border-strong: rgba(214, 206, 250, 0.20);
+    --text: #efedf7;
+    --text-muted: #a8a0c4;
+    --text-faint: #8c83ab;
+    --accent: #9d86f5;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #surface {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    overflow: hidden;
+  }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 100ms var(--ease-out), color 100ms var(--ease-out), border-color 100ms var(--ease-out);
+  }
+  button:hover:not(:disabled) { background: var(--bg-hover); }
+  button:active:not(:disabled) { background: var(--bg-active); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: -1px;
+  }
+
+  svg.icon {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.icon-sm { width: 13.5px; height: 13.5px; }
+  svg.icon-xs { width: 12px; height: 12px; }
+
+  .si-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 12px 9px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .si-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+  }
+  .si-badge.secure {
+    color: var(--ok);
+    background: var(--ok-bg);
+    border-color: var(--ok-border);
+  }
+  .si-badge.insecure {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: var(--warn-border);
+  }
+  .si-badge.broken {
+    color: var(--danger);
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
+  .si-badge.internal {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  .si-head-copy {
+    flex: 1;
+    min-width: 0;
+  }
+  .si-domain {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .si-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .si-sub.secure { color: var(--ok); }
+  .si-sub.insecure { color: var(--warn); }
+  .si-sub.broken { color: var(--danger); }
+
+  .si-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .si-icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    color: var(--text-muted);
+  }
+  .si-icon-btn:hover { color: var(--text); }
+
+  .si-popup-alert {
+    margin: 8px 10px 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .si-popup-alert-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--warn);
+  }
+  .si-popup-alert-url {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .si-popup-alert-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .si-tabs {
+    display: flex;
+    gap: 3px;
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .si-tab {
+    flex: 1;
+    height: 28px;
+    padding: 0 8px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: transparent;
+    white-space: nowrap;
+  }
+  .si-tab:hover { color: var(--text); }
+  .si-tab.active {
+    background: var(--bg-subtle);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .si-tab-pill {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 0 5px;
+    min-width: 16px;
+    height: 15px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-hover);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .si-tab.active .si-tab-pill {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+  }
+
+  .si-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .si-status {
+    padding: 6px 9px;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--text);
+    font-size: 11.5px;
+  }
+
+  /* Permissions list */
+  .perm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .perm-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+  }
+  .perm-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .perm-ico {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .perm-ico.allow {
+    color: var(--ok);
+    background: var(--ok-bg);
+  }
+  .perm-ico.deny {
+    color: var(--danger);
+    background: var(--danger-bg);
+  }
+  .perm-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .perm-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .perm-hint {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .perm-seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .perm-btn {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    border-radius: 4px;
+  }
+  .perm-btn:hover { color: var(--text); background: var(--bg-hover); }
+  .perm-btn.active {
+    background: var(--bg-elevated);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  }
+  .perm-btn.active.allow {
+    background: var(--ok-bg);
+    color: var(--ok);
+    box-shadow: inset 0 0 0 1px var(--ok-border);
+  }
+  .perm-btn.active.deny {
+    background: var(--danger-bg);
+    color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger-border);
+  }
+
+  .si-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+    margin-top: 2px;
+  }
+
+  .btn-pill {
+    height: 26px;
+    padding: 0 10px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    font-size: 11.5px;
+    font-weight: 500;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text);
+  }
+  .btn-pill:hover:not(:disabled) { background: var(--bg-hover); }
+  .btn-pill.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  html[data-theme="dark"] .btn-pill.primary { color: #0c1222; }
+  .btn-pill.primary:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn-pill.danger {
+    color: var(--danger);
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+  }
+  .btn-pill.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 0 6px;
+  }
+  .btn-pill.ghost:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+
+  /* Certificate tab */
+  .cert-banner {
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cert-banner.secure {
+    background: var(--ok-bg);
+    border-color: var(--ok-border);
+  }
+  .cert-banner.insecure {
+    background: var(--warn-bg);
+    border-color: var(--warn-border);
+  }
+  .cert-banner.broken {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
+  .cert-banner-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .cert-banner.secure .cert-banner-title { color: var(--ok); }
+  .cert-banner.insecure .cert-banner-title { color: var(--warn); }
+  .cert-banner.broken .cert-banner-title { color: var(--danger); }
+  .cert-banner-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .cert-card {
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .cert-kv {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .cert-k {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+  }
+  .cert-v {
+    font-size: 11.5px;
+    color: var(--text);
+    user-select: text;
+    -webkit-user-select: text;
+    word-break: break-word;
+  }
+  .cert-v.mono {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+  .cert-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .san-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .san-chip {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .chain-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .chain-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .chain-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    flex-shrink: 0;
+  }
+
+  /* Cookies tab */
+  .cookie-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cookie-search {
+    flex: 1;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11.5px;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .cookie-search:focus {
+    border-color: var(--accent);
+  }
+  .cookie-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cookie-item {
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    overflow: hidden;
+  }
+  .cookie-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+  }
+  .cookie-head:hover { background: var(--bg-hover); }
+  .cookie-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .cookie-name {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cookie-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--text-faint);
+  }
+  .ck-tag {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 9.5px;
+  }
+  .ck-tag.secure { color: var(--ok); border-color: var(--ok-border); }
+  .cookie-del {
+    width: 24px;
+    height: 24px;
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+  .cookie-del:hover {
+    color: var(--danger);
+    background: var(--danger-bg);
+  }
+  .cookie-detail {
+    padding: 6px 8px 8px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 10.5px;
+  }
+  .cookie-val {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 6px;
+    max-height: 70px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .empty-state {
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px dashed var(--border-strong);
+  }
+</style>
+</head>
+<body>
+  <div id="surface"></div>
+<script>
+(() => {
+  const ICONS = {
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
+    alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    shield: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>',
+    shieldCheck: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+    mapPin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+    popup: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M14 14h4v-4"/><path d="m11 17 7-7"/>',
+    cookie: '<path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><circle cx="8.5" cy="10.5" r="1"/><circle cx="10.5" cy="15.5" r="1"/><circle cx="15" cy="14" r="1"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+  };
+
+  function iconSvg(name, cls = "icon-sm") {
+    return `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  }
+
+  function send(payload) {
+    try {
+      const msg = JSON.stringify(payload);
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        window.ipc.postMessage(msg);
+      } else if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === "function") {
+        window.chrome.webview.postMessage(msg);
+      }
+    } catch (_) {}
+  }
+
+  const PERM_META = {
+    camera: { label: "Caméra", icon: "camera", defaultHint: "Demander avant l'accès" },
+    microphone: { label: "Microphone", icon: "mic", defaultHint: "Demander avant l'accès" },
+    geolocation: { label: "Géolocalisation", icon: "mapPin", defaultHint: "Demander avant l'accès" },
+    notifications: { label: "Notifications", icon: "bell", defaultHint: "Demander avant l'envoi" },
+    clipboard: { label: "Presse-papiers", icon: "clipboard", defaultHint: "Demander avant la lecture" },
+    popups: { label: "Pop-ups & redirections", icon: "popup", defaultHint: "" },
+  };
+
+  let state = null;
+  let activeTab = "permissions";
+  let cookieQuery = "";
+  let expandedCookieKey = null;
+  let copiedPem = false;
+  let lastReportedHeight = 0;
+
+  function fmtDate(unixSecs) {
+    if (unixSecs == null || !isFinite(unixSecs) || unixSecs <= 0) return "—";
+    try {
+      return new Date(unixSecs * 1000).toLocaleDateString("fr-FR", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    } catch (_) {
+      return String(unixSecs);
+    }
+  }
+
+  function fmtDateTime(unixSecs) {
+    if (unixSecs == null || !isFinite(unixSecs) || unixSecs <= 0) return "Session";
+    try {
+      return new Date(unixSecs * 1000).toLocaleString("fr-FR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch (_) {
+      return String(unixSecs);
+    }
+  }
+
+  function daysRemainingLabel(validTo) {
+    if (validTo == null || !isFinite(validTo)) return "";
+    const diffDays = Math.ceil((validTo * 1000 - Date.now()) / 86400000);
+    if (diffDays < 0) return `Expiré depuis ${Math.abs(diffDays)} j`;
+    if (diffDays === 0) return "Expire aujourd'hui";
+    return `${diffDays} j restants`;
+  }
+
+  function measureAndResize() {
+    requestAnimationFrame(() => {
+      const surface = document.getElementById("surface");
+      if (!surface) return;
+      const body = surface.querySelector(".si-body");
+      const head = surface.querySelector(".si-head");
+      const alertEl = surface.querySelector(".si-popup-alert");
+      const tabsEl = surface.querySelector(".si-tabs");
+      let total = 4;
+      if (head) total += head.offsetHeight;
+      if (alertEl) total += alertEl.offsetHeight + 8;
+      if (tabsEl) total += tabsEl.offsetHeight;
+      if (body) total += body.scrollHeight;
+      const clamped = Math.max(200, Math.min(540, Math.ceil(total)));
+      if (Math.abs(clamped - lastReportedHeight) > 2) {
+        lastReportedHeight = clamped;
+        send({ cmd: "resize_site_info", height: clamped });
+      }
+    });
+  }
+
+  function render() {
+    if (!state) return;
+    const html = document.documentElement;
+    html.setAttribute("data-theme", state.effective_theme || "dark");
+    html.setAttribute("data-private", state.is_private ? "true" : "false");
+    if (state.accent_color && !state.is_private) {
+      html.style.setProperty("--accent", state.accent_color);
+    } else {
+      html.style.removeProperty("--accent");
+    }
+
+    const root = document.getElementById("surface");
+    root.innerHTML = "";
+
+    const sec = state.security || { scheme: "other", security_state: "neutral" };
+    const isSecure = sec.security_state === "secure";
+    const isBroken = sec.security_state === "insecure_broken" || !!sec.certificate_error;
+    const isInsecure = sec.scheme === "http" || sec.security_state === "insecure";
+    const isInternal = !!state.is_internal || sec.scheme === "chromanion";
+
+    // 1. Header
+    const head = document.createElement("div");
+    head.className = "si-head";
+
+    const badge = document.createElement("div");
+    badge.className = "si-badge " + (
+      isInternal ? "internal"
+        : isBroken ? "broken"
+        : isSecure ? "secure"
+        : isInsecure ? "insecure"
+        : ""
+    );
+    badge.innerHTML = iconSvg(
+      isInternal ? "shield"
+        : isBroken ? "alert"
+        : isSecure ? "lock"
+        : isInsecure ? "unlock"
+        : "shield",
+      "icon"
+    );
+
+    const copy = document.createElement("div");
+    copy.className = "si-head-copy";
+    const domEl = document.createElement("div");
+    domEl.className = "si-domain";
+    domEl.textContent = isInternal ? "Page interne Chromanion" : (state.domain || state.url || "Site");
+    const subEl = document.createElement("div");
+    subEl.className = "si-sub " + (
+      isBroken ? "broken"
+        : isSecure ? "secure"
+        : isInsecure ? "insecure"
+        : ""
+    );
+    if (isInternal) {
+      subEl.textContent = state.url || "chromanion://";
+    } else if (isBroken) {
+      subEl.textContent = "Certificat non valide · Connexion à risque";
+    } else if (isSecure) {
+      const proto = sec.protocol ? ` · ${sec.protocol}` : "";
+      subEl.textContent = `Connexion sécurisée (HTTPS)${proto}`;
+    } else if (isInsecure) {
+      subEl.textContent = "Connexion non sécurisée (HTTP)";
+    } else {
+      subEl.textContent = state.url || "";
+    }
+    copy.append(domEl, subEl);
+
+    const headActions = document.createElement("div");
+    headActions.className = "si-head-actions";
+    if (!isInternal) {
+      const refBtn = document.createElement("button");
+      refBtn.className = "si-icon-btn";
+      refBtn.title = "Actualiser l'inspection";
+      refBtn.innerHTML = iconSvg("refresh", "icon-xs");
+      refBtn.addEventListener("click", () => send({ cmd: "refresh_site_info" }));
+      headActions.appendChild(refBtn);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "si-icon-btn";
+    closeBtn.title = "Fermer (Échap)";
+    closeBtn.innerHTML = iconSvg("x", "icon-xs");
+    closeBtn.addEventListener("click", () => send({ cmd: "close_site_info", from_blur: false }));
+    headActions.appendChild(closeBtn);
+
+    head.append(badge, copy, headActions);
+    root.appendChild(head);
+
+    // Internal page compact view
+    if (isInternal) {
+      const body = document.createElement("div");
+      body.className = "si-body";
+      const card = document.createElement("div");
+      card.className = "cert-banner";
+      card.innerHTML = `
+        <div class="cert-banner-title">${iconSvg("shieldCheck", "icon-xs")} Interface locale sécurisée</div>
+        <div class="cert-banner-desc">Cette page est servie localement par Chromanion sans connexion réseau externe ni cookie tiers.</div>
+      `;
+      body.appendChild(card);
+      if (!state.is_private) {
+        const foot = document.createElement("div");
+        foot.className = "si-footer-row";
+        const manageBtn = document.createElement("button");
+        manageBtn.className = "btn-pill ghost";
+        manageBtn.innerHTML = `${iconSvg("sliders", "icon-xs")} Gérer les permissions par site`;
+        manageBtn.addEventListener("click", () => {
+          send({ cmd: "close_site_info", from_blur: false });
+          send({ cmd: "open_settings", section: "privacy" });
+        });
+        foot.appendChild(manageBtn);
+        body.appendChild(foot);
+      }
+      root.appendChild(body);
+      measureAndResize();
+      return;
+    }
+
+    // 2. Blocked pop-up alert banner (when applicable)
+    if (state.blocked_popup_url) {
+      const alertBox = document.createElement("div");
+      alertBox.className = "si-popup-alert";
+      const t = document.createElement("div");
+      t.className = "si-popup-alert-title";
+      t.innerHTML = `${iconSvg("popup", "icon-xs")} Pop-up bloqué sur ce site`;
+      const u = document.createElement("div");
+      u.className = "si-popup-alert-url";
+      u.textContent = state.blocked_popup_url;
+      u.title = state.blocked_popup_url;
+      const acts = document.createElement("div");
+      acts.className = "si-popup-alert-actions";
+      const openOnce = document.createElement("button");
+      openOnce.className = "btn-pill";
+      openOnce.textContent = "Ouvrir cette fois";
+      openOnce.addEventListener("click", () => {
+        send({ cmd: "close_site_info", from_blur: false });
+        send({ cmd: "allow_blocked_popup" });
+      });
+      const allowDomain = document.createElement("button");
+      allowDomain.className = "btn-pill primary";
+      allowDomain.textContent = "Toujours autoriser ici";
+      allowDomain.addEventListener("click", () => {
+        send({ cmd: "close_site_info", from_blur: false });
+        send({ cmd: "allow_blocked_popup_for_domain" });
+      });
+      acts.append(openOnce, allowDomain);
+      alertBox.append(t, u, acts);
+      root.appendChild(alertBox);
+    }
+
+    // 3. Tabs bar
+    const perms = Array.isArray(state.permissions) ? state.permissions : [];
+    const customPermCount = perms.filter(p => p.effective_state && p.effective_state !== "default").length;
+    const cookies = Array.isArray(state.cookies) ? state.cookies : [];
+
+    const tabsBar = document.createElement("div");
+    tabsBar.className = "si-tabs";
+    [
+      { id: "permissions", label: "Permissions", count: customPermCount > 0 ? customPermCount : null },
+      { id: "certificate", label: "Certificat", count: null },
+      { id: "cookies", label: "Cookies", count: state.cookies_loading ? "…" : cookies.length },
+    ].forEach(t => {
+      const b = document.createElement("button");
+      b.className = "si-tab" + (activeTab === t.id ? " active" : "");
+      b.innerHTML = `<span>${t.label}</span>` + (t.count !== null ? `<span class="si-tab-pill">${t.count}</span>` : "");
+      b.addEventListener("click", () => {
+        activeTab = t.id;
+        render();
+      });
+      tabsBar.appendChild(b);
+    });
+    root.appendChild(tabsBar);
+
+    // 4. Body
+    const body = document.createElement("div");
+    body.className = "si-body";
+
+    if (state.status_message) {
+      const st = document.createElement("div");
+      st.className = "si-status";
+      st.textContent = state.status_message;
+      body.appendChild(st);
+    }
+
+    if (activeTab === "permissions") {
+      renderPermissionsTab(body, perms);
+    } else if (activeTab === "certificate") {
+      renderCertificateTab(body, sec, isSecure, isBroken, isInsecure);
+    } else {
+      renderCookiesTab(body, cookies);
+    }
+
+    root.appendChild(body);
+    measureAndResize();
+  }
+
+  function renderPermissionsTab(body, perms) {
+    if (!state.domain) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Permissions par domaine disponibles uniquement sur les sites HTTP/HTTPS.";
+      body.appendChild(empty);
+      return;
+    }
+
+    const list = document.createElement("div");
+    list.className = "perm-list";
+
+    perms.forEach(item => {
+      const meta = PERM_META[item.kind] || { label: item.kind, icon: "shield", defaultHint: "" };
+      const eff = item.effective_state || "default";
+      const isNativeOnly = item.state === "default" && item.webview_profile_state && item.webview_profile_state !== "default";
+
+      const row = document.createElement("div");
+      row.className = "perm-row";
+
+      const info = document.createElement("div");
+      info.className = "perm-info";
+
+      const ico = document.createElement("div");
+      ico.className = "perm-ico " + (eff === "allow" ? "allow" : eff === "deny" ? "deny" : "");
+      ico.innerHTML = iconSvg(meta.icon, "icon-xs");
+
+      const copy = document.createElement("div");
+      copy.className = "perm-copy";
+      const lbl = document.createElement("div");
+      lbl.className = "perm-label";
+      lbl.textContent = meta.label;
+      const hint = document.createElement("div");
+      hint.className = "perm-hint";
+      if (item.kind === "popups") {
+        if (eff === "allow") {
+          hint.textContent = state.global_block_popups
+            ? "Exception : autorisés pour ce domaine"
+            : "Autorisés pour ce domaine";
+        } else if (eff === "deny") {
+          hint.textContent = "Bloqués pour ce domaine";
+        } else {
+          hint.textContent = state.global_block_popups
+            ? "Défaut global : bloqués"
+            : "Défaut global : autorisés";
+        }
+      } else if (isNativeOnly) {
+        hint.textContent = eff === "allow"
+          ? "Autorisé via invite navigateur"
+          : "Bloqué via invite navigateur";
+      } else if (eff === "allow") {
+        hint.textContent = "Autorisé pour ce domaine";
+      } else if (eff === "deny") {
+        hint.textContent = "Bloqué pour ce domaine";
+      } else {
+        hint.textContent = meta.defaultHint;
+      }
+      copy.append(lbl, hint);
+      info.append(ico, copy);
+
+      const seg = document.createElement("div");
+      seg.className = "perm-seg";
+      [
+        { id: "default", label: "Défaut" },
+        { id: "allow", label: "Autoriser" },
+        { id: "deny", label: "Bloquer" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "perm-btn"
+          + (eff === opt.id ? " active" : "")
+          + (opt.id === "allow" ? " allow" : opt.id === "deny" ? " deny" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => {
+          send({
+            cmd: "set_site_permission",
+            domain: state.domain,
+            origin: state.origin || null,
+            kind: item.kind,
+            decision: opt.id,
+          });
+        });
+        seg.appendChild(b);
+      });
+
+      row.append(info, seg);
+      list.appendChild(row);
+    });
+
+    body.appendChild(list);
+
+    const hasAnyOverride = perms.some(p => p.effective_state && p.effective_state !== "default");
+    const foot = document.createElement("div");
+    foot.className = "si-footer-row";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.className = "btn-pill" + (hasAnyOverride ? " danger" : "");
+    resetBtn.disabled = !hasAnyOverride;
+    resetBtn.textContent = "Tout révoquer";
+    resetBtn.title = "Réinitialise toutes les permissions enregistrées pour ce domaine";
+    resetBtn.addEventListener("click", () => {
+      send({
+        cmd: "clear_site_permissions",
+        domain: state.domain,
+        origin: state.origin || null,
+      });
+    });
+    foot.appendChild(resetBtn);
+
+    if (!state.is_private) {
+      const settingsBtn = document.createElement("button");
+      settingsBtn.className = "btn-pill ghost";
+      settingsBtn.innerHTML = `${iconSvg("sliders", "icon-xs")} Tous les sites`;
+      settingsBtn.addEventListener("click", () => {
+        send({ cmd: "close_site_info", from_blur: false });
+        send({ cmd: "open_settings", section: "privacy" });
+      });
+      foot.appendChild(settingsBtn);
+    }
+
+    body.appendChild(foot);
+  }
+
+  function renderCertificateTab(body, sec, isSecure, isBroken, isInsecure) {
+    if (sec.scheme === "http" || (isInsecure && sec.scheme !== "https")) {
+      const warn = document.createElement("div");
+      warn.className = "cert-banner insecure";
+      warn.innerHTML = `
+        <div class="cert-banner-title">${iconSvg("unlock", "icon-xs")} Connexion non chiffrée (HTTP)</div>
+        <div class="cert-banner-desc">Ce site n'utilise pas de certificat HTTPS. Évitez d'y saisir des mots de passe ou des données bancaires.</div>
+      `;
+      body.appendChild(warn);
+
+      if (state.url && state.url.toLowerCase().startsWith("http://")) {
+        const httpsUrl = "https://" + state.url.slice(7);
+        const btn = document.createElement("button");
+        btn.className = "btn-pill primary";
+        btn.innerHTML = `${iconSvg("lock", "icon-xs")} Basculer vers HTTPS`;
+        btn.addEventListener("click", () => {
+          send({ cmd: "close_site_info", from_blur: false });
+          send({ cmd: "navigate", input: httpsUrl });
+        });
+        body.appendChild(btn);
+      }
+      return;
+    }
+
+    if (sec.loading) {
+      const ld = document.createElement("div");
+      ld.className = "empty-state";
+      ld.textContent = "Inspection du certificat TLS en cours…";
+      body.appendChild(ld);
+      return;
+    }
+
+    // Status banner
+    const banner = document.createElement("div");
+    banner.className = "cert-banner " + (isBroken ? "broken" : isSecure ? "secure" : "insecure");
+    const tlsSummary = [sec.protocol, sec.cipher, sec.key_exchange].filter(Boolean).join(" · ");
+    banner.innerHTML = `
+      <div class="cert-banner-title">
+        ${iconSvg(isBroken ? "alert" : "shieldCheck", "icon-xs")}
+        ${isBroken ? "Certificat invalide ou non approuvé" : "Certificat HTTPS valide"}
+      </div>
+      <div class="cert-banner-desc">${
+        sec.certificate_error
+          ? `Erreur : ${sec.certificate_error}`
+          : (tlsSummary || "Connexion chiffrée TLS vérifiée par Windows / WebView2.")
+      }</div>
+    `;
+    body.appendChild(banner);
+
+    const card = document.createElement("div");
+    card.className = "cert-card";
+
+    const addKv = (parent, label, value, mono = false) => {
+      if (!value) return;
+      const box = document.createElement("div");
+      box.className = "cert-kv";
+      const k = document.createElement("div");
+      k.className = "cert-k";
+      k.textContent = label;
+      const v = document.createElement("div");
+      v.className = "cert-v" + (mono ? " mono" : "");
+      v.textContent = value;
+      box.append(k, v);
+      parent.appendChild(box);
+    };
+
+    const subjectLabel = sec.organization && sec.subject_name
+      ? `${sec.subject_name} (${sec.organization})`
+      : (sec.subject_name || state.domain || "—");
+    addKv(card, "Délivré à (Sujet)", subjectLabel);
+    addKv(card, "Émis par (Autorité de certification)", sec.issuer || "—");
+
+    if (sec.valid_from || sec.valid_to) {
+      const grid = document.createElement("div");
+      grid.className = "cert-grid-2";
+      addKv(grid, "Valide à partir du", fmtDate(sec.valid_from));
+      const rem = daysRemainingLabel(sec.valid_to);
+      addKv(grid, "Expire le", rem ? `${fmtDate(sec.valid_to)} (${rem})` : fmtDate(sec.valid_to));
+      card.appendChild(grid);
+    }
+
+    if (sec.signature_algorithm || sec.key_algorithm) {
+      const grid = document.createElement("div");
+      grid.className = "cert-grid-2";
+      addKv(grid, "Algorithme de signature", sec.signature_algorithm || "—");
+      addKv(grid, "Clé publique", sec.key_algorithm || "—");
+      card.appendChild(grid);
+    }
+
+    addKv(card, "Numéro de série", sec.serial_hex, true);
+    addKv(card, "Empreinte SHA-256", sec.sha256_fingerprint, true);
+
+    if (Array.isArray(sec.san_dns) && sec.san_dns.length > 0) {
+      const box = document.createElement("div");
+      box.className = "cert-kv";
+      const k = document.createElement("div");
+      k.className = "cert-k";
+      k.textContent = `Domaines couverts (SAN · ${sec.san_dns.length})`;
+      const chips = document.createElement("div");
+      chips.className = "san-list";
+      sec.san_dns.slice(0, 12).forEach(d => {
+        const c = document.createElement("span");
+        c.className = "san-chip";
+        c.textContent = d;
+        chips.appendChild(c);
+      });
+      if (sec.san_dns.length > 12) {
+        const more = document.createElement("span");
+        more.className = "san-chip";
+        more.textContent = `+${sec.san_dns.length - 12} autres`;
+        chips.appendChild(more);
+      }
+      box.append(k, chips);
+      card.appendChild(box);
+    }
+
+    if (Array.isArray(sec.chain) && sec.chain.length > 1) {
+      const box = document.createElement("div");
+      box.className = "cert-kv";
+      const k = document.createElement("div");
+      k.className = "cert-k";
+      k.textContent = "Chaîne de certification";
+      const list = document.createElement("div");
+      list.className = "chain-list";
+      sec.chain.forEach((c, idx) => {
+        const row = document.createElement("div");
+        row.className = "chain-item";
+        row.style.paddingLeft = `${idx * 10}px`;
+        row.innerHTML = `<span class="chain-dot"></span><span>${escapeHtml(c.subject || c.issuer || "Certificat")}</span>`;
+        list.appendChild(row);
+      });
+      box.append(k, list);
+      card.appendChild(box);
+    }
+
+    body.appendChild(card);
+
+    if (sec.leaf_pem) {
+      const foot = document.createElement("div");
+      foot.className = "si-footer-row";
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "btn-pill";
+      copyBtn.innerHTML = `${iconSvg("copy", "icon-xs")} ${copiedPem ? "Certificat PEM copié !" : "Copier le certificat (PEM)"}`;
+      copyBtn.addEventListener("click", () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(sec.leaf_pem).then(() => {
+            copiedPem = true;
+            render();
+            setTimeout(() => { copiedPem = false; render(); }, 1800);
+          }).catch(() => {});
+        }
+      });
+      foot.appendChild(copyBtn);
+      body.appendChild(foot);
+    }
+  }
+
+  function renderCookiesTab(body, cookies) {
+    if (state.cookies_loading) {
+      const ld = document.createElement("div");
+      ld.className = "empty-state";
+      ld.textContent = "Lecture des cookies du site…";
+      body.appendChild(ld);
+      return;
+    }
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "cookie-toolbar";
+
+    if (cookies.length > 4) {
+      const search = document.createElement("input");
+      search.className = "cookie-search";
+      search.type = "text";
+      search.placeholder = `Filtrer ${cookies.length} cookies…`;
+      search.value = cookieQuery;
+      search.addEventListener("input", (e) => {
+        cookieQuery = e.target.value || "";
+        render();
+        const nextInput = document.querySelector(".cookie-search");
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
+        }
+      });
+      toolbar.appendChild(search);
+    } else {
+      const lbl = document.createElement("div");
+      lbl.style.flex = "1";
+      lbl.style.fontSize = "11.5px";
+      lbl.style.color = "var(--text-muted)";
+      lbl.textContent = cookies.length === 0
+        ? "0 cookie actif"
+        : `${cookies.length} cookie${cookies.length > 1 ? "s" : ""} pour ce site`;
+      toolbar.appendChild(lbl);
+    }
+
+    const clearBtn = document.createElement("button");
+    clearBtn.className = "btn-pill" + (cookies.length > 0 ? " danger" : "");
+    clearBtn.disabled = cookies.length === 0;
+    clearBtn.innerHTML = `${iconSvg("trash", "icon-xs")} Tout effacer`;
+    clearBtn.addEventListener("click", () => send({ cmd: "clear_site_cookies" }));
+    toolbar.appendChild(clearBtn);
+    body.appendChild(toolbar);
+
+    const q = cookieQuery.trim().toLowerCase();
+    const filtered = q
+      ? cookies.filter(c =>
+          (c.name || "").toLowerCase().includes(q)
+          || (c.domain || "").toLowerCase().includes(q)
+        )
+      : cookies;
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = cookies.length === 0
+        ? "Aucun cookie enregistré pour ce site."
+        : "Aucun cookie ne correspond au filtre.";
+      body.appendChild(empty);
+      return;
+    }
+
+    const list = document.createElement("div");
+    list.className = "cookie-list";
+
+    filtered.forEach(ck => {
+      const key = `${ck.name}\0${ck.domain}\0${ck.path}`;
+      const isOpen = expandedCookieKey === key;
+
+      const item = document.createElement("div");
+      item.className = "cookie-item";
+
+      const head = document.createElement("div");
+      head.className = "cookie-head";
+      head.addEventListener("click", () => {
+        expandedCookieKey = isOpen ? null : key;
+        render();
+      });
+
+      const main = document.createElement("div");
+      main.className = "cookie-main";
+      const nameEl = document.createElement("div");
+      nameEl.className = "cookie-name";
+      nameEl.textContent = ck.name || "(sans nom)";
+      nameEl.title = ck.name;
+
+      const meta = document.createElement("div");
+      meta.className = "cookie-meta";
+      const domSpan = document.createElement("span");
+      domSpan.textContent = ck.domain || state.domain || "";
+      meta.appendChild(domSpan);
+      if (ck.is_secure) {
+        const t = document.createElement("span");
+        t.className = "ck-tag secure";
+        t.textContent = "Secure";
+        meta.appendChild(t);
+      }
+      if (ck.is_http_only) {
+        const t = document.createElement("span");
+        t.className = "ck-tag";
+        t.textContent = "HttpOnly";
+        meta.appendChild(t);
+      }
+      if (ck.is_session) {
+        const t = document.createElement("span");
+        t.className = "ck-tag";
+        t.textContent = "Session";
+        meta.appendChild(t);
+      }
+      main.append(nameEl, meta);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "cookie-del";
+      delBtn.title = "Supprimer ce cookie";
+      delBtn.innerHTML = iconSvg("trash", "icon-xs");
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        send({
+          cmd: "delete_site_cookie",
+          name: ck.name,
+          domain: ck.domain,
+          path: ck.path,
+        });
+      });
+
+      head.append(main, delBtn);
+      item.appendChild(head);
+
+      if (isOpen) {
+        const det = document.createElement("div");
+        det.className = "cookie-detail";
+        det.innerHTML = `
+          <div><strong>Domaine :</strong> ${escapeHtml(ck.domain)} &nbsp;·&nbsp; <strong>Chemin :</strong> ${escapeHtml(ck.path || "/")}</div>
+          <div><strong>SameSite :</strong> ${escapeHtml(ck.same_site || "Lax")} &nbsp;·&nbsp; <strong>Expiration :</strong> ${escapeHtml(ck.is_session ? "Fin de session" : fmtDateTime(ck.expires_unix_secs))}</div>
+        `;
+        const val = document.createElement("div");
+        val.className = "cookie-val";
+        val.textContent = ck.value || "(vide)";
+        det.appendChild(val);
+        item.appendChild(det);
+      }
+
+      list.appendChild(item);
+    });
+
+    body.appendChild(list);
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  window.__chromanionSiteInfoRender = (snapshot) => {
+    const prevUrl = state ? state.url : null;
+    state = snapshot;
+    if (prevUrl !== snapshot.url) {
+      cookieQuery = "";
+      expandedCookieKey = null;
+      copiedPem = false;
+    }
+    render();
+  };
+
+  window.addEventListener("blur", () => {
+    send({ cmd: "close_site_info", from_blur: true });
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_site_info", from_blur: false });
+    }
+  });
+
+  send({ cmd: "site_info_ready" });
+})();
+</script>
+</body>
+</html>

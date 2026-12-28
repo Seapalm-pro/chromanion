@@ -15,6 +15,8 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(8);
 #[derive(Debug, Clone, Deserialize)]
 pub struct ExtensionRpcRequest {
     pub ext_key: String,
+    #[serde(default)]
+    pub wv2_id: Option<String>,
     pub method: String,
     #[serde(default)]
     pub args: Vec<Value>,

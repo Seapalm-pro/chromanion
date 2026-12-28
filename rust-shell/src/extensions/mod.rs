@@ -3,14 +3,167 @@ pub mod webview2_loader;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
 const SHIM_TEMPLATE: &str = include_str!("shim.js");
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtensionCommand {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub default_shortcut: String,
+    /// `None` = use `default_shortcut`; `Some("")` = explicitly unbound; `Some("Ctrl+Shift+K")` = custom.
+    #[serde(default)]
+    pub custom_shortcut: Option<String>,
+}
+
+impl ExtensionCommand {
+    pub fn effective_shortcut(&self) -> &str {
+        match self.custom_shortcut.as_deref() {
+            Some(s) => s,
+            None => &self.default_shortcut,
+        }
+    }
+
+    pub fn is_custom(&self) -> bool {
+        self.custom_shortcut.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ShortcutChord {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub key: String,
+}
+
+impl ShortcutChord {
+    pub fn canonical_string(&self) -> String {
+        let mut parts: Vec<&str> = Vec::with_capacity(4);
+        if self.ctrl {
+            parts.push("Ctrl");
+        }
+        if self.alt {
+            parts.push("Alt");
+        }
+        if self.shift {
+            parts.push("Shift");
+        }
+        parts.push(&self.key);
+        parts.join("+")
+    }
+}
+
+/// Parses a Chrome command shortcut (e.g. `"Ctrl+Shift+L"`, `"Alt+Shift+P"`, `"Command+Shift+Y"`)
+/// into a normalized `ShortcutChord`. Rejects incomplete/modifier-only or invalid chords.
+pub fn parse_shortcut_chord(raw: &str) -> Option<ShortcutChord> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut ctrl = false;
+    let mut shift = false;
+    let mut alt = false;
+    let mut key: Option<String> = None;
+
+    for token in trimmed.split('+').map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        let lower = token.to_ascii_lowercase();
+        match lower.as_str() {
+            "ctrl" | "control" | "command" | "macctrl" | "meta" => ctrl = true,
+            "shift" => shift = true,
+            "alt" | "option" => alt = true,
+            _ => {
+                if key.is_some() {
+                    return None;
+                }
+                key = normalize_shortcut_key_token(token);
+                key.as_ref()?;
+            }
+        }
+    }
+
+    let key = key?;
+    // Function keys F1..F12 can stand alone or with modifiers; all other keys require Ctrl or Alt
+    let is_fn_key = key.starts_with('F')
+        && key.len() >= 2
+        && key[1..].parse::<u8>().map(|n| (1..=12).contains(&n)).unwrap_or(false);
+    if !is_fn_key && !ctrl && !alt {
+        return None;
+    }
+    // Avoid Ctrl+Alt on Windows (AltGr conflict) unless Shift is also pressed or user explicitly only uses Ctrl/Alt
+    Some(ShortcutChord {
+        ctrl,
+        shift,
+        alt,
+        key,
+    })
+}
+
+pub fn normalize_command_shortcut(raw: &str) -> Option<String> {
+    parse_shortcut_chord(raw).map(|c| c.canonical_string())
+}
+
+fn normalize_shortcut_key_token(token: &str) -> Option<String> {
+    let upper = token.trim().to_ascii_uppercase();
+    if upper.len() == 1 {
+        let b = upper.as_bytes()[0];
+        if b.is_ascii_uppercase() || b.is_ascii_digit() {
+            return Some(upper);
+        }
+    }
+    match upper.as_str() {
+        "COMMA" | "," => Some("Comma".to_string()),
+        "PERIOD" | "." => Some("Period".to_string()),
+        "SPACE" | " " => Some("Space".to_string()),
+        "UP" | "ARROWUP" => Some("Up".to_string()),
+        "DOWN" | "ARROWDOWN" => Some("Down".to_string()),
+        "LEFT" | "ARROWLEFT" => Some("Left".to_string()),
+        "RIGHT" | "ARROWRIGHT" => Some("Right".to_string()),
+        "HOME" => Some("Home".to_string()),
+        "END" => Some("End".to_string()),
+        "PAGEUP" | "PRIOR" => Some("PageUp".to_string()),
+        "PAGEDOWN" | "NEXT" => Some("PageDown".to_string()),
+        "INSERT" => Some("Insert".to_string()),
+        "DELETE" | "DEL" => Some("Delete".to_string()),
+        "TAB" => Some("Tab".to_string()),
+        "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12" => {
+            Some(upper)
+        }
+        _ => None,
+    }
+}
+
+/// Converts a Windows Virtual-Key code to a normalized Chrome command key name.
+pub fn vk_to_shortcut_key(vk: u16) -> Option<String> {
+    match vk {
+        0x41..=0x5A => Some(((vk as u8) as char).to_string()), // A-Z
+        0x30..=0x39 => Some(((vk as u8) as char).to_string()), // 0-9
+        0x70..=0x7B => Some(format!("F{}", vk - 0x6F)),        // F1-F12
+        0xBC => Some("Comma".to_string()),
+        0xBE => Some("Period".to_string()),
+        0x20 => Some("Space".to_string()),
+        0x26 => Some("Up".to_string()),
+        0x28 => Some("Down".to_string()),
+        0x25 => Some("Left".to_string()),
+        0x27 => Some("Right".to_string()),
+        0x24 => Some("Home".to_string()),
+        0x23 => Some("End".to_string()),
+        0x21 => Some("PageUp".to_string()),
+        0x22 => Some("PageDown".to_string()),
+        0x2D => Some("Insert".to_string()),
+        0x2E => Some("Delete".to_string()),
+        0x09 => Some("Tab".to_string()),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledExtension {
@@ -22,13 +175,21 @@ pub struct InstalledExtension {
     pub description: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub pinned: bool,
+    #[serde(default)]
+    pub allow_in_private: bool,
     pub default_popup: Option<String>,
     #[serde(default)]
     pub runtime_popup: Option<String>,
+    #[serde(default)]
+    pub default_side_panel: Option<String>,
     pub options_page: Option<String>,
     pub icon_path: Option<String>,
     #[serde(default)]
     pub permissions: Vec<String>,
+    #[serde(default)]
+    pub commands: Vec<ExtensionCommand>,
     #[serde(default)]
     pub source: String,
     #[serde(default)]
@@ -37,6 +198,8 @@ pub struct InstalledExtension {
     pub badge_color: String,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub last_updated_at: u64,
 }
 
 fn default_true() -> bool {
@@ -60,13 +223,40 @@ impl InstalledExtension {
     }
 
     pub fn popup_url_for(&self, custom_popup: Option<&str>) -> Option<String> {
-        let wv2_id = self.wv2_id.as_deref()?;
+        self.popup_url_for_wv2(None, custom_popup)
+    }
+
+    pub fn popup_url_for_wv2(
+        &self,
+        wv2_id_override: Option<&str>,
+        custom_popup: Option<&str>,
+    ) -> Option<String> {
+        let wv2_id = wv2_id_override.or(self.wv2_id.as_deref())?;
         let popup = match custom_popup {
             Some("") => return None,
             Some(p) => p,
             None => self.effective_popup()?,
         };
-        let clean = popup.trim_start_matches('/');
+        let clean = popup.trim_start_matches('/').trim_start_matches("./");
+        if clean.is_empty() {
+            None
+        } else {
+            Some(format!("chrome-extension://{wv2_id}/{clean}"))
+        }
+    }
+
+    pub fn side_panel_url_for_wv2(
+        &self,
+        wv2_id_override: Option<&str>,
+        custom_path: Option<&str>,
+    ) -> Option<String> {
+        let wv2_id = wv2_id_override.or(self.wv2_id.as_deref())?;
+        let path = match custom_path {
+            Some("") => return None,
+            Some(p) => p,
+            None => self.default_side_panel.as_deref()?,
+        };
+        let clean = path.trim_start_matches('/').trim_start_matches("./");
         if clean.is_empty() {
             None
         } else {
@@ -75,9 +265,21 @@ impl InstalledExtension {
     }
 
     pub fn options_url(&self) -> Option<String> {
-        let wv2_id = self.wv2_id.as_deref()?;
-        let page = self.options_page.as_deref()?.trim_start_matches('/');
-        Some(format!("chrome-extension://{wv2_id}/{page}"))
+        self.options_url_for_wv2(None)
+    }
+
+    pub fn options_url_for_wv2(&self, wv2_id_override: Option<&str>) -> Option<String> {
+        let wv2_id = wv2_id_override.or(self.wv2_id.as_deref())?;
+        let page = self
+            .options_page
+            .as_deref()?
+            .trim_start_matches('/')
+            .trim_start_matches("./");
+        if page.is_empty() {
+            None
+        } else {
+            Some(format!("chrome-extension://{wv2_id}/{page}"))
+        }
     }
 
     pub fn display_title(&self) -> &str {
@@ -92,12 +294,23 @@ impl InstalledExtension {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct ExtensionRegistryFile {
     extensions: Vec<InstalledExtension>,
+    #[serde(default)]
+    last_update_check: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoreUpdateOutcome {
+    pub key: String,
+    #[allow(dead_code)]
+    pub old_version: String,
+    pub new_ext: InstalledExtension,
 }
 
 pub struct ExtensionManager {
     pub extensions_dir: PathBuf,
     registry_path: PathBuf,
     pub extensions: Vec<InstalledExtension>,
+    pub last_update_check: u64,
 }
 
 impl ExtensionManager {
@@ -106,25 +319,41 @@ impl ExtensionManager {
         let registry_path = data_dir.join("extensions.json");
         let _ = fs::create_dir_all(&extensions_dir);
 
-        let mut extensions = fs::read_to_string(&registry_path)
+        let reg = fs::read_to_string(&registry_path)
             .ok()
             .and_then(|raw| serde_json::from_str::<ExtensionRegistryFile>(&raw).ok())
-            .map(|r| r.extensions)
             .unwrap_or_default();
+        let mut extensions = reg.extensions;
+        let last_update_check = reg.last_update_check;
 
         // Keep only entries whose staged folder still exists on disk
         extensions.retain(|ext| extensions_dir.join(&ext.key).join("manifest.json").exists());
 
-        Self {
+        // Hydrate manifest-derived metadata (commands, default_side_panel) for older registry entries
+        let mut hydrated = false;
+        for ext in &mut extensions {
+            let dir = extensions_dir.join(&ext.key);
+            if hydrate_manifest_extras(&dir, ext) {
+                hydrated = true;
+            }
+        }
+
+        let mgr = Self {
             extensions_dir,
             registry_path,
             extensions,
+            last_update_check,
+        };
+        if hydrated {
+            mgr.save();
         }
+        mgr
     }
 
     pub fn save(&self) {
         let payload = ExtensionRegistryFile {
             extensions: self.extensions.clone(),
+            last_update_check: self.last_update_check,
         };
         if let Ok(json) = serde_json::to_string_pretty(&payload) {
             let tmp = self.registry_path.with_extension("json.tmp");
@@ -162,13 +391,239 @@ impl ExtensionManager {
     }
 
     pub fn register_or_update(&mut self, mut ext: InstalledExtension) {
+        let now = now_unix_secs();
+        ext.last_updated_at = now;
         if let Some(existing) = self.extensions.iter_mut().find(|e| e.key == ext.key) {
             ext.enabled = existing.enabled;
+            ext.pinned = existing.pinned;
+            ext.allow_in_private = existing.allow_in_private;
+            // Preserve per-command user shortcut overrides across updates
+            let old_customs: HashMap<String, Option<String>> = existing
+                .commands
+                .iter()
+                .map(|c| (c.name.clone(), c.custom_shortcut.clone()))
+                .collect();
+            for cmd in &mut ext.commands {
+                if let Some(custom) = old_customs.get(&cmd.name) {
+                    cmd.custom_shortcut = custom.clone();
+                }
+            }
             *existing = ext;
         } else {
             self.extensions.push(ext);
         }
         self.save();
+    }
+
+    pub fn set_command_shortcut(
+        &mut self,
+        key: &str,
+        command_name: &str,
+        raw_shortcut: Option<&str>,
+    ) -> Result<String, String> {
+        let ext = self
+            .find_mut(key)
+            .ok_or_else(|| "Extension introuvable.".to_string())?;
+        let cmd = ext
+            .commands
+            .iter_mut()
+            .find(|c| c.name == command_name)
+            .ok_or_else(|| "Commande introuvable.".to_string())?;
+
+        let applied = match raw_shortcut {
+            None => {
+                cmd.custom_shortcut = None;
+                cmd.default_shortcut.clone()
+            }
+            Some(s) if s.trim().is_empty() => {
+                cmd.custom_shortcut = Some(String::new());
+                String::new()
+            }
+            Some(s) => {
+                let normalized = normalize_command_shortcut(s).ok_or_else(|| {
+                    "Raccourci invalide (utilisez Ctrl/Alt + touche, ou F1–F12).".to_string()
+                })?;
+                if normalized == cmd.default_shortcut {
+                    cmd.custom_shortcut = None;
+                } else {
+                    cmd.custom_shortcut = Some(normalized.clone());
+                }
+                normalized
+            }
+        };
+        self.save();
+        Ok(applied)
+    }
+
+    /// Checks Chrome Web Store extensions for newer versions via the Omaha update2 XML endpoint
+    /// (or `CHROMANION_EXT_UPDATE_URL` in automated tests) and safely stages any available updates.
+    pub fn check_and_stage_store_updates(
+        &self,
+        bridge_url: &str,
+        bridge_token: &str,
+    ) -> Result<(usize, Vec<StoreUpdateOutcome>), String> {
+        let store_exts: Vec<(String, String)> = self
+            .extensions
+            .iter()
+            .filter(|e| e.source == "store" && is_valid_store_id(&e.key))
+            .map(|e| (e.key.clone(), e.version.clone()))
+            .collect();
+
+        if store_exts.is_empty() {
+            return Ok((0, Vec::new()));
+        }
+
+        let agent = build_http_agent(25);
+        let override_base = std::env::var("CHROMANION_EXT_UPDATE_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let mut checked = 0usize;
+        let mut updates = Vec::new();
+
+        for (ext_id, current_version) in store_exts {
+            let check_url = match override_base.as_deref() {
+                Some(base) => {
+                    let sep = if base.contains('?') { '&' } else { '?' };
+                    format!("{base}{sep}id={ext_id}&v={current_version}")
+                }
+                None => format!(
+                    "https://clients2.google.com/service/update2/crx?prodversion=135.0.0.0&acceptformat=crx3&x=id%3D{ext_id}%26v%3D{current_version}%26uc"
+                ),
+            };
+
+            let resp_res = agent
+                .get(&check_url)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+                )
+                .call();
+
+            let mut resp = match resp_res {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            checked += 1;
+
+            let xml = match resp
+                .body_mut()
+                .with_config()
+                .limit(2 * 1024 * 1024)
+                .read_to_string()
+            {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+
+            let parsed = parse_omaha_update_xml(&xml);
+            let Some((_, remote_version, codebase)) = parsed
+                .into_iter()
+                .find(|(aid, _, _)| aid.eq_ignore_ascii_case(&ext_id))
+            else {
+                continue;
+            };
+
+            if codebase.is_empty() || !is_version_newer(&remote_version, &current_version) {
+                continue;
+            }
+
+            if let Ok(new_ext) = self.download_and_stage_crx_safely(
+                &agent,
+                &ext_id,
+                &codebase,
+                bridge_url,
+                bridge_token,
+            ) {
+                updates.push(StoreUpdateOutcome {
+                    key: ext_id,
+                    old_version: current_version,
+                    new_ext,
+                });
+            }
+        }
+
+        Ok((checked, updates))
+    }
+
+    fn download_and_stage_crx_safely(
+        &self,
+        agent: &ureq::Agent,
+        ext_id: &str,
+        crx_url: &str,
+        bridge_url: &str,
+        bridge_token: &str,
+    ) -> Result<InstalledExtension, String> {
+        let mut response = agent
+            .get(crx_url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+            )
+            .call()
+            .map_err(|e| format!("Échec du téléchargement de la mise à jour : {e}"))?;
+
+        let crx_bytes = response
+            .body_mut()
+            .with_config()
+            .limit(80 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|e| format!("Échec lecture paquet de mise à jour : {e}"))?;
+
+        if crx_bytes.is_empty() {
+            return Err("Paquet de mise à jour vide.".into());
+        }
+
+        let zip_offset = parse_crx_zip_offset(&crx_bytes)?;
+        let temp_dir = self.extensions_dir.join(format!("{ext_id}.updating"));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        fs::create_dir_all(&temp_dir)
+            .map_err(|e| format!("Impossible de préparer le dossier de mise à jour : {e}"))?;
+
+        if let Err(err) = extract_zip_safely(&crx_bytes[zip_offset..], &temp_dir) {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(err);
+        }
+
+        let ext = match patch_and_inspect_staged_extension(
+            &temp_dir,
+            ext_id,
+            "store",
+            bridge_url,
+            bridge_token,
+        ) {
+            Ok(e) => e,
+            Err(err) => {
+                let _ = fs::remove_dir_all(&temp_dir);
+                return Err(err);
+            }
+        };
+
+        let dest_dir = self.staged_dir(ext_id);
+        let backup_dir = self.extensions_dir.join(format!("{ext_id}.backup"));
+        if backup_dir.exists() {
+            let _ = fs::remove_dir_all(&backup_dir);
+        }
+
+        if dest_dir.exists() {
+            if let Err(e) = fs::rename(&dest_dir, &backup_dir) {
+                let _ = fs::remove_dir_all(&temp_dir);
+                return Err(format!("Impossible de remplacer l'ancienne version : {e}"));
+            }
+        }
+        if let Err(e) = fs::rename(&temp_dir, &dest_dir) {
+            // Rollback cleanly
+            if backup_dir.exists() {
+                let _ = fs::rename(&backup_dir, &dest_dir);
+            }
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!("Impossible d'installer la nouvelle version : {e}"));
+        }
+        let _ = fs::remove_dir_all(&backup_dir);
+        Ok(ext)
     }
 
     pub fn set_wv2_id(&mut self, key: &str, wv2_id: String, wv2_name: Option<String>) {
@@ -266,15 +721,7 @@ impl ExtensionManager {
             "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=135.0.0.0&acceptformat=crx3&x=id%3D{ext_id}%26installsource%3Dondemand%26uc"
         );
 
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::NativeTls)
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .new_agent();
+        let agent = build_http_agent(30);
 
         let mut response = agent
             .get(&crx_url)
@@ -782,6 +1229,9 @@ fn patch_and_inspect_staged_extension(
         .map(|s| s.trim_start_matches('/').trim_start_matches("./").to_string())
         .filter(|s| !s.is_empty());
 
+    let default_side_panel = parse_side_panel_path(&manifest);
+    let commands = parse_manifest_commands(&manifest, staged_dir, default_locale.as_deref());
+
     let permissions: Vec<String> = manifest
         .get("permissions")
         .and_then(|v| v.as_array())
@@ -920,16 +1370,287 @@ fn patch_and_inspect_staged_extension(
         version,
         description,
         enabled: true,
+        pinned: true,
+        allow_in_private: false,
         default_popup,
         runtime_popup: None,
+        default_side_panel,
         options_page,
         icon_path,
         permissions,
+        commands,
         source: source.to_string(),
         badge_text: String::new(),
         badge_color: String::new(),
         title: action_title,
+        last_updated_at: now_unix_secs(),
     })
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn build_http_agent(timeout_secs: u64) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_global(Some(Duration::from_secs(timeout_secs)))
+        .build()
+        .new_agent()
+}
+
+fn parse_side_panel_path(manifest: &Value) -> Option<String> {
+    manifest
+        .get("side_panel")
+        .and_then(|sp| sp.get("default_path"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim_start_matches('/').trim_start_matches("./").to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn parse_manifest_commands(
+    manifest: &Value,
+    staged_dir: &Path,
+    default_locale: Option<&str>,
+) -> Vec<ExtensionCommand> {
+    let Some(cmds) = manifest.get("commands").and_then(|c| c.as_object()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(cmds.len());
+    for (name, cfg) in cmds {
+        let raw_desc = cfg
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let description = if raw_desc.is_empty() && name == "_execute_action" {
+            "Activer l'extension".to_string()
+        } else {
+            resolve_i18n_message(staged_dir, raw_desc, default_locale)
+        };
+        let raw_sk = cfg.get("suggested_key").and_then(|sk| {
+            sk.as_str().or_else(|| {
+                sk.get("windows")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| sk.get("default").and_then(|v| v.as_str()))
+            })
+        });
+        let default_shortcut = raw_sk
+            .and_then(normalize_command_shortcut)
+            .unwrap_or_default();
+        out.push(ExtensionCommand {
+            name: name.clone(),
+            description,
+            default_shortcut,
+            custom_shortcut: None,
+        });
+    }
+    out.sort_by(|a, b| {
+        let a_exec = a.name == "_execute_action" || a.name == "_execute_browser_action";
+        let b_exec = b.name == "_execute_action" || b.name == "_execute_browser_action";
+        b_exec.cmp(&a_exec).then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+fn hydrate_manifest_extras(staged_dir: &Path, ext: &mut InstalledExtension) -> bool {
+    let manifest_path = staged_dir.join("manifest.json");
+    let Ok(raw) = fs::read_to_string(&manifest_path) else {
+        return false;
+    };
+    let Ok(manifest) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
+        return false;
+    };
+    let mut changed = false;
+    if ext.default_side_panel.is_none() {
+        if let Some(sp) = parse_side_panel_path(&manifest) {
+            ext.default_side_panel = Some(sp);
+            changed = true;
+        }
+    }
+    let default_locale = manifest
+        .get("default_locale")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let parsed_cmds = parse_manifest_commands(&manifest, staged_dir, default_locale.as_deref());
+    if ext.commands.is_empty() && !parsed_cmds.is_empty() {
+        ext.commands = parsed_cmds;
+        changed = true;
+    }
+    changed
+}
+
+/// Compares dotted numeric extension versions (`"2026.12.1"` > `"2026.11.2"`).
+pub fn is_version_newer(remote: &str, local: &str) -> bool {
+    let parse_parts = |s: &str| -> Vec<u64> {
+        s.trim()
+            .split('.')
+            .map(|seg| {
+                seg.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse::<u64>()
+                    .unwrap_or(0)
+            })
+            .collect()
+    };
+    let r = parse_parts(remote);
+    let l = parse_parts(local);
+    let len = r.len().max(l.len());
+    for i in 0..len {
+        let rv = *r.get(i).unwrap_or(&0);
+        let lv = *l.get(i).unwrap_or(&0);
+        if rv != lv {
+            return rv > lv;
+        }
+    }
+    false
+}
+
+/// Extracts `(appid, version, codebase)` entries from an Omaha `<gupdate>` XML response.
+pub fn parse_omaha_update_xml(xml: &str) -> Vec<(String, String, String)> {
+    let mut results = Vec::new();
+    let mut rest = xml;
+    while let Some(app_idx) = rest.find("<app ") {
+        let after_app = &rest[app_idx..];
+        let app_block_end = after_app
+            .find("</app>")
+            .map(|i| i + 6)
+            .unwrap_or(after_app.len());
+        let block = &after_app[..app_block_end];
+        if let Some(appid) = extract_xml_attr(block, "appid") {
+            if let Some(uc_idx) = block.find("<updatecheck") {
+                let uc_slice = &block[uc_idx..];
+                let uc_end = uc_slice.find('>').map(|i| i + 1).unwrap_or(uc_slice.len());
+                let uc_tag = &uc_slice[..uc_end];
+                let status = extract_xml_attr(uc_tag, "status").unwrap_or_default();
+                if status.is_empty() || status.eq_ignore_ascii_case("ok") {
+                    let version = extract_xml_attr(uc_tag, "version").unwrap_or_default();
+                    let codebase = extract_xml_attr(uc_tag, "codebase")
+                        .map(|u| decode_xml_entities(&u))
+                        .unwrap_or_default();
+                    if !version.is_empty() && !codebase.is_empty() {
+                        results.push((appid, version, codebase));
+                    }
+                }
+            }
+        }
+        rest = &after_app[app_block_end..];
+    }
+    results
+}
+
+fn extract_xml_attr(tag: &str, attr_name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = format!("{attr_name}={quote}");
+        if let Some(idx) = tag.find(&needle) {
+            let val_start = idx + needle.len();
+            if let Some(end) = tag[val_start..].find(quote) {
+                return Some(tag[val_start..val_start + end].to_string());
+            }
+        }
+    }
+    None
+}
+
+fn decode_xml_entities(raw: &str) -> String {
+    raw.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+/// Evaluates a Chrome extension match pattern (e.g. `<all_urls>`, `https://*.example.com/*`)
+/// against a concrete URL.
+#[allow(dead_code)]
+pub fn match_chrome_url_pattern(pattern: &str, url: &str) -> bool {
+    let pat = pattern.trim();
+    if pat == "<all_urls>" || pat == "*" {
+        return true;
+    }
+    if url.is_empty() {
+        return false;
+    }
+    let Some((pat_scheme, pat_rest)) = pat.split_once("://") else {
+        return wildcard_match(pat, url);
+    };
+    let Some((url_scheme, url_rest)) = url.split_once("://") else {
+        return false;
+    };
+    if pat_scheme == "*" {
+        if !url_scheme.eq_ignore_ascii_case("http") && !url_scheme.eq_ignore_ascii_case("https") {
+            return false;
+        }
+    } else if !pat_scheme.eq_ignore_ascii_case(url_scheme) {
+        return false;
+    }
+
+    let (pat_host, pat_path) = match pat_rest.find('/') {
+        Some(i) => (&pat_rest[..i], &pat_rest[i..]),
+        None => (pat_rest, "/*"),
+    };
+    let (url_auth, url_path) = match url_rest.find('/') {
+        Some(i) => (&url_rest[..i], &url_rest[i..]),
+        None => (url_rest, "/"),
+    };
+    let url_host = url_auth
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(url_auth)
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let pat_host_lower = pat_host.to_ascii_lowercase();
+
+    let host_ok = if pat_host_lower == "*" {
+        true
+    } else if let Some(suffix) = pat_host_lower.strip_prefix("*.") {
+        url_host == suffix
+            || (url_host.len() > suffix.len()
+                && url_host.ends_with(suffix)
+                && url_host.as_bytes()[url_host.len() - suffix.len() - 1] == b'.')
+    } else {
+        url_host == pat_host_lower
+    };
+
+    host_ok && wildcard_match(pat_path, url_path)
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_pi: Option<usize> = None;
+    let mut star_ti = 0usize;
+
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star_pi = Some(pi);
+            pi += 1;
+            star_ti = ti;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 fn exclude_shell_origin_in_manifest(manifest: &mut Value) -> bool {
@@ -1105,15 +1826,20 @@ mod tests {
             version: "1.0".into(),
             description: String::new(),
             enabled: true,
+            pinned: true,
+            allow_in_private: false,
             default_popup: Some("popup.html".into()),
             runtime_popup: None,
+            default_side_panel: None,
             options_page: None,
             icon_path: None,
             permissions: Vec::new(),
+            commands: Vec::new(),
             source: "local".into(),
             badge_text: String::new(),
             badge_color: String::new(),
             title: String::new(),
+            last_updated_at: 0,
         };
         assert_eq!(ext.effective_popup(), Some("popup.html"));
         ext.runtime_popup = Some(String::new());
@@ -1194,5 +1920,116 @@ mod tests {
             .any(|v| v == "*://chromanion-ui.localhost/*"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn parses_shortcuts_commands_side_panel_and_preserves_prefs_on_update() {
+        assert_eq!(
+            normalize_command_shortcut("command+shift+l").as_deref(),
+            Some("Ctrl+Shift+L")
+        );
+        assert_eq!(
+            normalize_command_shortcut("alt+shift+p").as_deref(),
+            Some("Alt+Shift+P")
+        );
+        assert_eq!(normalize_command_shortcut("F9").as_deref(), Some("F9"));
+        assert_eq!(normalize_command_shortcut("A"), None); // bare letter without modifier rejected
+        assert_eq!(normalize_command_shortcut("Ctrl+Shift"), None); // modifier-only rejected
+
+        let tmp = std::env::temp_dir().join("chromanion_ext_bridge_v3_test");
+        let _ = fs::remove_dir_all(&tmp);
+        let src = tmp.join("panel_ext");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("manifest.json"),
+            r#"{
+                "manifest_version": 3,
+                "name": "Panel & Cmds",
+                "version": "1.0.0",
+                "side_panel": { "default_path": "panel.html" },
+                "commands": {
+                    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y" } },
+                    "quick_note": { "suggested_key": { "windows": "Alt+Shift+N" }, "description": "Open note" }
+                }
+            }"#,
+        )
+        .unwrap();
+        fs::write(src.join("panel.html"), "<html><body>Panel</body></html>").unwrap();
+
+        let mut mgr = ExtensionManager::load(&tmp.join("data"));
+        let ext = mgr
+            .stage_local_folder(&src, "http://127.0.0.1:9999", "tok")
+            .unwrap();
+        assert_eq!(ext.default_side_panel.as_deref(), Some("panel.html"));
+        assert_eq!(ext.commands.len(), 2);
+        assert!(ext.pinned);
+        assert!(!ext.allow_in_private);
+
+        mgr.register_or_update(ext.clone());
+        {
+            let e = mgr.find_mut(&ext.key).unwrap();
+            e.pinned = false;
+            e.allow_in_private = true;
+        }
+        let applied = mgr
+            .set_command_shortcut(&ext.key, "quick_note", Some("ctrl+shift+k"))
+            .unwrap();
+        assert_eq!(applied, "Ctrl+Shift+K");
+
+        // Simulating an extension update must preserve pinned, allow_in_private, and custom shortcuts!
+        let mut updated = ext.clone();
+        updated.version = "1.1.0".to_string();
+        mgr.register_or_update(updated);
+
+        let after = mgr.find(&ext.key).unwrap();
+        assert_eq!(after.version, "1.1.0");
+        assert!(!after.pinned);
+        assert!(after.allow_in_private);
+        let qn = after.commands.iter().find(|c| c.name == "quick_note").unwrap();
+        assert_eq!(qn.effective_shortcut(), "Ctrl+Shift+K");
+        assert!(qn.is_custom());
+
+        // Reset restores manifest default
+        mgr.set_command_shortcut(&ext.key, "quick_note", None)
+            .unwrap();
+        let qn2 = mgr
+            .find(&ext.key)
+            .unwrap()
+            .commands
+            .iter()
+            .find(|c| c.name == "quick_note")
+            .unwrap();
+        assert_eq!(qn2.effective_shortcut(), "Alt+Shift+N");
+        assert!(!qn2.is_custom());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn parses_omaha_update_xml_and_compares_versions() {
+        assert!(is_version_newer("2026.12.0", "2026.11.2"));
+        assert!(is_version_newer("1.2.10", "1.2.9"));
+        assert!(is_version_newer("2.0", "1.9.9"));
+        assert!(!is_version_newer("1.2.0", "1.2.0"));
+        assert!(!is_version_newer("1.1.9", "1.2.0"));
+
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
+          <app appid="nngceckbapebfimnlniiiahkandclblb" status="ok">
+            <updatecheck codebase="https://clients2.googleusercontent.com/crx/blobs/test.crx?a=1&amp;b=2" version="2026.12.1" status="ok"/>
+          </app>
+          <app appid="ddkjiahejlhfcafbddmgiahcphecmpfh" status="ok">
+            <updatecheck status="noupdate"/>
+          </app>
+        </gupdate>"#;
+
+        let parsed = parse_omaha_update_xml(xml);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].0, "nngceckbapebfimnlniiiahkandclblb");
+        assert_eq!(parsed[0].1, "2026.12.1");
+        assert_eq!(
+            parsed[0].2,
+            "https://clients2.googleusercontent.com/crx/blobs/test.crx?a=1&b=2"
+        );
     }
 }

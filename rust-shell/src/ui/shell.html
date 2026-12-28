@@ -1832,11 +1832,126 @@
     box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 16%, transparent);
   }
 
-  .omnibox-leading {
+  .omnibox-leading,
+  .omnibox-site-btn {
     color: var(--text-faint);
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     flex-shrink: 0;
+  }
+  .omnibox-site-btn {
+    position: relative;
+    height: 22px;
+    min-width: 22px;
+    padding: 0 4px;
+    margin-left: -4px;
+    border-radius: var(--radius-xs);
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    transition: background 110ms var(--ease-out), color 110ms var(--ease-out);
+  }
+  .omnibox-site-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .omnibox-site-btn.active {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .omnibox-site-btn.is-https {
+    color: var(--ws-emerald);
+  }
+  .omnibox-site-btn.is-https:hover,
+  .omnibox-site-btn.is-https.active {
+    color: var(--ws-emerald);
+    background: color-mix(in srgb, var(--ws-emerald) 12%, transparent);
+  }
+  .omnibox-site-btn.is-http {
+    color: var(--ws-amber);
+    padding: 0 6px;
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+  }
+  .omnibox-site-btn.is-http:hover,
+  .omnibox-site-btn.is-http.active {
+    color: var(--ws-amber);
+    background: color-mix(in srgb, var(--ws-amber) 17%, transparent);
+  }
+  .omnibox-site-btn.has-perms::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--input-bg);
+  }
+  .site-perm-domain-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .site-perm-domain-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .site-perm-domain-host {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .site-perm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .site-perm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
+    font-size: 11px;
+    font-weight: 500;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+  }
+  .site-perm-chip.allow {
+    color: var(--ws-emerald);
+    border-color: color-mix(in srgb, var(--ws-emerald) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-emerald) 10%, transparent);
+  }
+  .site-perm-chip.deny {
+    color: var(--ws-red);
+    border-color: color-mix(in srgb, var(--ws-red) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-red) 10%, transparent);
+  }
+  .site-perm-chip-x {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    font-size: 12px;
+    line-height: 1;
+    color: currentColor;
+    opacity: 0.72;
+  }
+  .site-perm-chip-x:hover {
+    opacity: 1;
+    background: var(--bg-hover);
   }
 
   .omnibox-input {
@@ -2030,9 +2145,6 @@
   html[data-private="true"] .private-pill {
     display: inline-flex;
   }
-  html[data-private="true"] #ext-strip {
-    display: none;
-  }
 
   .win-chip {
     display: none;
@@ -2143,6 +2255,188 @@
     font-weight: 700;
     line-height: 13px;
     text-align: center;
+  }
+  .ext-puzzle-btn {
+    display: none;
+    position: relative;
+  }
+  .ext-puzzle-btn.visible {
+    display: inline-flex;
+  }
+  .ext-puzzle-btn.active {
+    background: var(--bg-active);
+    color: var(--accent);
+  }
+  .ext-pin-btn {
+    color: var(--text-faint);
+  }
+  .ext-pin-btn.pinned {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .ext-puzzle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    transition: background var(--dur-fast) var(--ease-std);
+  }
+  .ext-puzzle-row:hover {
+    background: var(--bg-hover);
+  }
+  .ext-puzzle-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    text-align: left;
+    color: var(--text);
+    padding: 2px 0;
+  }
+  .ext-puzzle-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ext-puzzle-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  /* Extension extra rows (private toggle + configurable shortcuts) */
+  .ext-sub-panel {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .ext-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .ext-cmd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 4px;
+  }
+  .ext-cmd-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .ext-cmd-desc {
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+  }
+  .ext-cmd-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .ext-cmd-kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: var(--radius-xs);
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    min-height: 22px;
+  }
+  .ext-cmd-kbd.empty {
+    color: var(--text-faint);
+    border-style: dashed;
+    font-family: inherit;
+  }
+  .ext-cmd-kbd.recording {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    font-family: inherit;
+  }
+
+  /* Docked Extension Side Panel Header Shell */
+  #sidepanel-shell {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--sidepanel-w, 360px);
+    display: none;
+    flex-direction: column;
+    background: var(--bg-elevated);
+    border-left: 1px solid var(--border);
+    z-index: 4;
+    pointer-events: auto;
+  }
+  #sidepanel-shell.visible {
+    display: flex;
+  }
+  .sidepanel-header {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .sidepanel-header img {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .sidepanel-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sidepanel-resizer {
+    position: absolute;
+    top: 0;
+    left: -3px;
+    bottom: 0;
+    width: 6px;
+    cursor: ew-resize;
+    z-index: 5;
+  }
+  .sidepanel-resizer:hover,
+  .sidepanel-resizer.dragging {
+    background: color-mix(in srgb, var(--accent) 36%, transparent);
   }
 
   /* ================= BOOKMARKS BAR ================= */
@@ -6984,9 +7278,9 @@
 
     <div class="omnibox-wrap" data-drag-region="true">
       <form id="omnibox-form" class="omnibox-form">
-        <span class="omnibox-leading" aria-hidden="true">
+        <button id="btn-site-info" type="button" class="omnibox-site-btn" title="Informations sur le site, certificat HTTPS, cookies et permissions" aria-label="Informations sur le site">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        </span>
+        </button>
         <input id="omnibox-input" class="omnibox-input" type="text" autocomplete="off" spellcheck="false"
                placeholder="Rechercher ou saisir une adresse…" aria-label="Barre d'adresse" />
         <button id="btn-popup-blocked" type="button" class="omnibox-pill-btn warn" title="Pop-up bloqué — cliquer pour l'ouvrir dans un onglet">
@@ -7014,6 +7308,9 @@
         <span id="win-count-label">1</span>
       </button>
       <div id="ext-strip" class="ext-strip"></div>
+      <button id="btn-ext-puzzle" class="icon-btn ext-puzzle-btn" title="Extensions (épingler / ouvrir)" aria-label="Extensions">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+      </button>
       <button id="btn-downloads-toolbar" class="icon-btn" title="Téléchargements (Ctrl+J)" aria-label="Téléchargements">
         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
         <span id="tb-dl-badge" class="dl-badge"></span>
@@ -7185,6 +7482,18 @@
         <div id="settings-container" class="page-container"></div>
       </div>
     </section>
+
+    <!-- DOCKED EXTENSION SIDE PANEL SHELL -->
+    <aside id="sidepanel-shell" aria-label="Panneau latéral d'extension">
+      <div id="sidepanel-resizer" class="sidepanel-resizer" title="Redimensionner le panneau latéral"></div>
+      <div class="sidepanel-header">
+        <span id="sidepanel-icon-slot"></span>
+        <span id="sidepanel-title" class="sidepanel-title">Panneau latéral</span>
+        <button id="sidepanel-close-btn" type="button" class="icon-btn" title="Fermer le panneau latéral" aria-label="Fermer le panneau latéral">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </aside>
   </main>
 </div>
 
@@ -7424,6 +7733,7 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>',
     layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    panelRight: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
     hardDrive: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
@@ -8854,13 +9164,42 @@
       }
     }
 
+    // Omnibox leading site security / inspector padlock button
+    const siteBtn = document.getElementById("btn-site-info");
+    if (siteBtn) {
+      const urlLower = (state.active_url || "").toLowerCase();
+      const isNewTabUrl = !urlLower || urlLower === "chromanion://newtab" || urlLower === "about:blank";
+      const isHttps = !state.active_is_internal && urlLower.startsWith("https://");
+      const isHttp = !state.active_is_internal && urlLower.startsWith("http://");
+      const permCount = Number(state.active_site_permissions_count || 0);
+      siteBtn.classList.toggle("is-https", isHttps);
+      siteBtn.classList.toggle("is-http", isHttp);
+      siteBtn.classList.toggle("active", !!state.site_info_open);
+      siteBtn.classList.toggle("has-perms", !state.active_is_internal && permCount > 0);
+      if (isNewTabUrl) {
+        siteBtn.innerHTML = `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
+        siteBtn.title = "Rechercher ou saisir une adresse (Ctrl+L)";
+      } else if (isHttps) {
+        siteBtn.innerHTML = `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+        siteBtn.title = permCount > 0
+          ? `Connexion sécurisée (HTTPS) · ${permCount} permission${permCount > 1 ? "s" : ""} personnalisée${permCount > 1 ? "s" : ""}\nCliquer pour voir le certificat, les cookies et les permissions`
+          : "Connexion sécurisée (HTTPS)\nCliquer pour voir le certificat, les cookies et les permissions";
+      } else if (isHttp) {
+        siteBtn.innerHTML = `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg><span>Non sécurisé</span>`;
+        siteBtn.title = "Connexion non sécurisée (HTTP)\nCliquer pour voir les cookies et gérer les permissions";
+      } else {
+        siteBtn.innerHTML = `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>`;
+        siteBtn.title = "Page interne Chromanion — cliquer pour les informations";
+      }
+    }
+
     // Blocked pop-up indicator pill
     const popupPill = document.getElementById("btn-popup-blocked");
     if (popupPill) {
       const blocked = state.blocked_popup_url || "";
       popupPill.classList.toggle("visible", !!blocked && !state.active_is_internal);
       if (blocked) {
-        popupPill.title = `Pop-up bloqué : ${blocked}\nCliquer pour l'ouvrir dans un nouvel onglet`;
+        popupPill.title = `Pop-up bloqué : ${blocked}\nCliquer pour l'ouvrir ou autoriser les pop-ups sur ce domaine`;
       }
     }
 
@@ -8995,6 +9334,7 @@
 
     renderBookmarksBar();
     renderExtensionStrip();
+    renderSidePanelShell();
     renderWorkspaceRail();
     renderInlineWorkspaces();
     renderTabs(ws);
@@ -12268,7 +12608,8 @@
     // Confidentialité & Moteur
     { id: "tracking_prevention", section: "privacy", title: "Protection contre le pistage", hint: "Niveau natif WebView2 : Désactivée, Basique, Équilibrée ou Stricte.", keywords: "pistage trackers cookies confidentialite securite anti-pistage" },
     { id: "https_only_mode", section: "privacy", title: "Mode HTTPS uniquement", hint: "Met automatiquement à niveau les adresses http:// vers https:// (hors réseau local).", keywords: "https securite chiffrement ssl upgrade http" },
-    { id: "block_popups", section: "privacy", title: "Bloquer les fenêtres pop-up", hint: "Empêche l'ouverture automatique d'onglets pop-up (avec possibilité d'autoriser en un clic).", keywords: "popup fenetres bloquer publicite bloqueur" },
+    { id: "block_popups", section: "privacy", title: "Bloquer les fenêtres pop-up", hint: "Empêche l'ouverture automatique d'onglets pop-up (avec exceptions par domaine).", keywords: "popup fenetres bloquer publicite bloqueur exception" },
+    { id: "site_permissions", section: "privacy", title: "Permissions par domaine", hint: "Caméra, micro, géolocalisation, notifications, presse-papiers et exceptions pop-up par site.", keywords: "permissions site domaine camera micro geolocalisation notifications presse-papiers popup cadenas certificat cookies" },
     { id: "record_history", section: "privacy", title: "Enregistrement de l'historique local", hint: "Mémorise les pages visitées pour l'autocomplétion et l'historique.", keywords: "historique navigation enregistrer traces confidentialite" },
     { id: "enable_javascript", section: "privacy", title: "JavaScript sur les pages web", hint: "Autorise ou bloque l'exécution de scripts dans les onglets web.", keywords: "javascript scripts js securite moteur" },
     { id: "enable_swipe_navigation", section: "privacy", title: "Navigation par balayage (pavé tactile)", hint: "Geste à deux doigts gauche/droite pour Précédent / Suivant.", keywords: "balayage swipe geste pave tactile touchpad precedent suivant" },
@@ -12619,9 +12960,10 @@
     }
     if (settingsSection === "extensions") {
       const exSig = (state.extensions || [])
-        .map(e => `${e.key}:${e.version}:${e.wv2_id || ""}:${e.has_popup}:${e.has_options}:${e.has_icon}:${e.name}:${(e.permissions || []).length}`)
+        .map(e => `${e.key}:${e.version}:${e.wv2_id || ""}:${e.has_popup}:${e.has_side_panel}:${e.has_options}:${e.has_icon}:${e.pinned}:${e.allow_in_private}:${e.name}:${(e.permissions || []).length}:${(e.commands || []).map(c => `${c.name}=${c.shortcut}`).join(",")}`)
         .join("|");
-      return `ext|st:${state.ext_status || ""}|dis:${dismissedExtStatus || ""}|${exSig}`;
+      const recSig = recordingExtCmd ? `${recordingExtCmd.key}:${recordingExtCmd.command}` : "";
+      return `ext|st:${state.ext_status || ""}|dis:${dismissedExtStatus || ""}|chk:${!!state.ext_update_checking}|lu:${state.last_ext_update_check || 0}|au:${s.auto_update_extensions !== false}|rec:${recSig}|${exSig}`;
     }
     if (settingsSection === "shortcuts") {
       return `shortcuts|q:${shortcutSearchQuery}`;
@@ -12685,9 +13027,11 @@
       clear_on_exit_history: !!s.clear_on_exit_history,
       clear_on_exit_cookies: !!s.clear_on_exit_cookies,
       clear_on_exit_cache: !!s.clear_on_exit_cache,
+      auto_update_extensions: s.auto_update_extensions !== false,
     };
     (state.extensions || []).forEach(ext => {
       toggleValues[`ext:${ext.key}`] = !!ext.enabled;
+      toggleValues[`ext-priv:${ext.key}`] = !!ext.allow_in_private;
     });
     container.querySelectorAll("input[data-setting-toggle]").forEach(cb => {
       const k = cb.dataset.settingToggle;
@@ -14063,13 +14407,112 @@
       rPopups.dataset.settingId = "block_popups";
       rPopups.innerHTML = `
         <div class="pref-row-copy">
-          <div class="pref-row-label">Bloquer les fenêtres pop-up</div>
-          <div class="pref-row-hint">Empêche les sites d'ouvrir automatiquement des fenêtres ou onglets pop-up (un bouton permet de l'autoriser ponctuellement).</div>
+          <div class="pref-row-label">Bloquer les fenêtres pop-up par défaut</div>
+          <div class="pref-row-hint">Empêche les sites d'ouvrir automatiquement des fenêtres pop-up. Vous pouvez autoriser un domaine par exception depuis le cadenas de la barre d'adresse.</div>
         </div>
       `;
       rPopups.appendChild(createToggleSwitch(!!s.block_popups, (val) => pushPrivacySettings({ block_popups: val }), "block_popups"));
       trGroup.appendChild(rPopups);
       container.appendChild(trGroup);
+
+      // Group 1b: Per-domain Site Permissions manager
+      if (!state.is_private) {
+        const permDomains = Array.isArray(state.site_permissions_domains) ? state.site_permissions_domains : [];
+        const permGroup = document.createElement("div");
+        permGroup.className = "pref-group";
+        permGroup.dataset.settingId = "site_permissions";
+
+        const permHead = document.createElement("div");
+        permHead.className = "pref-group-head";
+        permHead.innerHTML = `
+          <div>
+            <h2 class="pref-group-title">Permissions par domaine</h2>
+            <p class="pref-group-desc">Caméra, micro, géolocalisation, notifications, presse-papiers et exceptions pop-up définies via le cadenas de la barre d'adresse.</p>
+          </div>
+        `;
+        if (permDomains.length > 0) {
+          const clearAllBtn = document.createElement("button");
+          clearAllBtn.type = "button";
+          clearAllBtn.className = "btn-ghost btn-sm";
+          clearAllBtn.textContent = "Tout révoquer";
+          clearAllBtn.addEventListener("click", () => send({ cmd: "clear_all_site_permissions" }));
+          permHead.appendChild(clearAllBtn);
+        }
+        permGroup.appendChild(permHead);
+
+        const PERM_LABELS = {
+          camera: "Caméra",
+          microphone: "Micro",
+          geolocation: "Géolocalisation",
+          notifications: "Notifications",
+          clipboard: "Presse-papiers",
+          popups: "Pop-ups",
+        };
+
+        if (permDomains.length === 0) {
+          const emptyRow = document.createElement("div");
+          emptyRow.className = "pref-row";
+          emptyRow.innerHTML = `
+            <div class="pref-row-copy">
+              <div class="pref-row-hint">Aucune permission personnalisée enregistrée. Cliquez sur le cadenas dans la barre d'adresse d'un site pour inspecter son certificat HTTPS, ses cookies et gérer ses permissions.</div>
+            </div>
+          `;
+          permGroup.appendChild(emptyRow);
+        } else {
+          permDomains.forEach(entry => {
+            const row = document.createElement("div");
+            row.className = "site-perm-domain-row";
+
+            const main = document.createElement("div");
+            main.className = "site-perm-domain-main";
+            const host = document.createElement("div");
+            host.className = "site-perm-domain-host";
+            host.textContent = entry.domain;
+
+            const chips = document.createElement("div");
+            chips.className = "site-perm-chips";
+            const permsObj = entry.permissions || {};
+            Object.keys(PERM_LABELS).forEach(kind => {
+              const dec = permsObj[kind];
+              if (!dec || dec === "default") return;
+              const chip = document.createElement("span");
+              chip.className = "site-perm-chip " + (dec === "allow" ? "allow" : "deny");
+              const lbl = document.createElement("span");
+              lbl.textContent = `${PERM_LABELS[kind]} : ${dec === "allow" ? "Autorisé" : "Bloqué"}`;
+              const rm = document.createElement("button");
+              rm.type = "button";
+              rm.className = "site-perm-chip-x";
+              rm.title = `Révoquer ${PERM_LABELS[kind]} pour ${entry.domain}`;
+              rm.textContent = "×";
+              rm.addEventListener("click", () => {
+                send({
+                  cmd: "set_site_permission",
+                  domain: entry.domain,
+                  origin: null,
+                  kind,
+                  decision: "default",
+                });
+              });
+              chip.append(lbl, rm);
+              chips.appendChild(chip);
+            });
+            main.append(host, chips);
+
+            const revokeBtn = document.createElement("button");
+            revokeBtn.type = "button";
+            revokeBtn.className = "btn-ghost btn-sm";
+            revokeBtn.textContent = "Révoquer";
+            revokeBtn.title = `Révoquer toutes les permissions pour ${entry.domain}`;
+            revokeBtn.addEventListener("click", () => {
+              send({ cmd: "clear_site_permissions", domain: entry.domain, origin: null });
+            });
+
+            row.append(main, revokeBtn);
+            permGroup.appendChild(row);
+          });
+        }
+        container.appendChild(permGroup);
+      }
 
       // Group 2: Native WebView2 Engine controls
       const engGroup = document.createElement("div");
@@ -14386,6 +14829,39 @@
       localForm.append(localInput, localSubmit);
       rLocal.appendChild(localForm);
       instGroup.appendChild(rLocal);
+
+      // Auto-update & manual update check row (Chrome Web Store extensions)
+      const rUpd = document.createElement("div");
+      rUpd.className = "pref-row";
+      rUpd.dataset.settingId = "ext_updates";
+      const lastChkTs = Number(state.last_ext_update_check || 0);
+      const lastChkLabel = lastChkTs > 0
+        ? `Dernière vérification : ${new Date(lastChkTs * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}`
+        : "Vérification automatique toutes les 6 h pour les extensions du Store.";
+      rUpd.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Mises à jour automatiques (Chrome Web Store)</div>
+          <div class="pref-row-hint">${escapeHtml(lastChkLabel)}</div>
+        </div>
+      `;
+      const updCtrl = document.createElement("div");
+      updCtrl.style.cssText = "display:inline-flex;align-items:center;gap:10px;flex-shrink:0;";
+      const checkBtn = document.createElement("button");
+      checkBtn.type = "button";
+      checkBtn.className = "btn-secondary btn-sm";
+      checkBtn.disabled = !!state.ext_update_checking;
+      checkBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>${state.ext_update_checking ? "Vérification…" : "Rechercher des mises à jour"}</span>`;
+      checkBtn.addEventListener("click", () => send({ cmd: "check_extension_updates" }));
+      updCtrl.append(
+        checkBtn,
+        createToggleSwitch(
+          state.settings.auto_update_extensions !== false,
+          (val) => send({ cmd: "set_auto_update_extensions", enabled: val }),
+          "auto_update_extensions"
+        )
+      );
+      rUpd.appendChild(updCtrl);
+      instGroup.appendChild(rUpd);
       container.appendChild(instGroup);
 
       // Installed list (filtered live in place without stealing focus from filter input)
@@ -14423,16 +14899,17 @@
         exts.forEach(ext => {
           const row = document.createElement("div");
           row.className = "item-row";
+          row.style.alignItems = "flex-start";
 
           if (ext.has_icon) {
             const img = document.createElement("img");
             img.src = `/ext-icon/${encodeURIComponent(ext.key)}`;
-            img.style.cssText = "width:26px;height:26px;border-radius:6px;object-fit:contain;flex-shrink:0;";
+            img.style.cssText = "width:26px;height:26px;border-radius:6px;object-fit:contain;flex-shrink:0;margin-top:2px;";
             row.appendChild(img);
           } else {
             const fb = document.createElement("span");
             fb.className = "ext-fallback-icon";
-            fb.style.cssText = "width:26px;height:26px;font-size:12px;";
+            fb.style.cssText = "width:26px;height:26px;font-size:12px;margin-top:2px;";
             fb.textContent = (ext.name || "E").trim()[0]?.toUpperCase() || "E";
             row.appendChild(fb);
           }
@@ -14445,7 +14922,8 @@
           const m = document.createElement("div");
           m.className = "item-meta";
           const statusLabel = !ext.enabled ? "Désactivée" : (ext.wv2_id ? "Active" : "Chargement…");
-          m.textContent = `${statusLabel}${ext.description ? " · " + ext.description : ""}`;
+          const srcLabel = ext.source === "store" ? "Chrome Web Store" : "Locale";
+          m.textContent = `${statusLabel} · ${srcLabel}${ext.description ? " · " + ext.description : ""}`;
           info.append(t, m);
 
           if (Array.isArray(ext.permissions) && ext.permissions.length > 0) {
@@ -14466,10 +14944,121 @@
             info.appendChild(det);
           }
 
+          // Sub-panel: Private browsing permission + configurable chrome.commands shortcuts
+          const subPanel = document.createElement("div");
+          subPanel.className = "ext-sub-panel";
+
+          const privRow = document.createElement("div");
+          privRow.className = "ext-sub-row";
+          privRow.innerHTML = `<span>${iconSvg("shield", "icon-xs")} Autoriser en navigation privée</span>`;
+          privRow.querySelector("span").style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+          privRow.appendChild(
+            createToggleSwitch(
+              !!ext.allow_in_private,
+              (val) => send({ cmd: "set_extension_allow_in_private", key: ext.key, allowed: val }),
+              `ext-priv:${ext.key}`
+            )
+          );
+          subPanel.appendChild(privRow);
+
+          if (Array.isArray(ext.commands) && ext.commands.length > 0) {
+            const cmdHeader = document.createElement("div");
+            cmdHeader.className = "ext-sub-row";
+            cmdHeader.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg("keyboard", "icon-xs")} Raccourcis clavier (${ext.commands.length})</span>`;
+            subPanel.appendChild(cmdHeader);
+
+            const cmdList = document.createElement("div");
+            cmdList.className = "ext-cmd-list";
+            ext.commands.forEach(cmd => {
+              const isRecording = !!(recordingExtCmd && recordingExtCmd.key === ext.key && recordingExtCmd.command === cmd.name);
+              const cr = document.createElement("div");
+              cr.className = "ext-cmd-row";
+              const desc = document.createElement("span");
+              desc.className = "ext-cmd-desc";
+              desc.textContent = cmd.description || cmd.name;
+              desc.title = cmd.name;
+
+              const ctrls = document.createElement("div");
+              ctrls.className = "ext-cmd-controls";
+
+              const kbd = document.createElement("span");
+              if (isRecording) {
+                kbd.className = "ext-cmd-kbd recording";
+                kbd.textContent = "Appuyez sur un raccourci…";
+              } else if (cmd.shortcut) {
+                kbd.className = "ext-cmd-kbd";
+                kbd.textContent = cmd.shortcut;
+              } else {
+                kbd.className = "ext-cmd-kbd empty";
+                kbd.textContent = "Non défini";
+              }
+              ctrls.appendChild(kbd);
+
+              const editBtn = document.createElement("button");
+              editBtn.type = "button";
+              editBtn.className = isRecording ? "btn-primary btn-sm" : "btn-ghost btn-sm";
+              editBtn.textContent = isRecording ? "Annuler" : "Modifier";
+              editBtn.addEventListener("click", () => {
+                if (isRecording) {
+                  stopExtShortcutCapture();
+                } else {
+                  startExtShortcutCapture(ext.key, cmd.name);
+                }
+              });
+              ctrls.appendChild(editBtn);
+
+              if (cmd.shortcut && !isRecording) {
+                const clrBtn = document.createElement("button");
+                clrBtn.type = "button";
+                clrBtn.className = "icon-btn";
+                clrBtn.title = "Désassigner ce raccourci";
+                clrBtn.innerHTML = iconSvg("x", "icon-xs");
+                clrBtn.addEventListener("click", () => {
+                  send({ cmd: "set_extension_command_shortcut", key: ext.key, command: cmd.name, shortcut: "" });
+                });
+                ctrls.appendChild(clrBtn);
+              }
+              if (cmd.is_custom && !isRecording) {
+                const rstBtn = document.createElement("button");
+                rstBtn.type = "button";
+                rstBtn.className = "icon-btn";
+                rstBtn.title = `Réinitialiser (${cmd.default_shortcut || "aucun"})`;
+                rstBtn.innerHTML = iconSvg("rotateCcw", "icon-xs");
+                rstBtn.addEventListener("click", () => {
+                  send({ cmd: "reset_extension_command_shortcut", key: ext.key, command: cmd.name });
+                });
+                ctrls.appendChild(rstBtn);
+              }
+
+              cr.append(desc, ctrls);
+              cmdList.appendChild(cr);
+            });
+            subPanel.appendChild(cmdList);
+          }
+
+          info.appendChild(subPanel);
+
           const acts = document.createElement("div");
           acts.className = "item-actions";
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.className = "icon-btn ext-pin-btn" + (ext.pinned ? " pinned" : "");
+          pinBtn.innerHTML = iconSvg("pin", "icon-sm");
+          pinBtn.title = ext.pinned ? "Désépingler de la barre d'outils" : "Épingler dans la barre d'outils";
+          pinBtn.addEventListener("click", () => send({ cmd: "set_extension_pinned", key: ext.key, pinned: !ext.pinned }));
+          acts.appendChild(pinBtn);
+
+          if (ext.enabled && ext.has_side_panel && ext.wv2_id) {
+            const spBtn = document.createElement("button");
+            spBtn.type = "button";
+            spBtn.className = "btn-secondary btn-sm";
+            spBtn.innerHTML = `${iconSvg("panelRight", "icon-xs")}<span>Panneau</span>`;
+            spBtn.addEventListener("click", () => send({ cmd: "open_extension_side_panel", key: ext.key }));
+            acts.appendChild(spBtn);
+          }
           if (ext.enabled && ext.has_popup && ext.wv2_id) {
             const popBtn = document.createElement("button");
+            popBtn.type = "button";
             popBtn.className = "btn-secondary btn-sm";
             popBtn.textContent = "Popup";
             popBtn.addEventListener("click", () => send({ cmd: "click_extension_action", key: ext.key }));
@@ -14477,6 +15066,7 @@
           }
           if (ext.has_options && ext.wv2_id) {
             const optBtn = document.createElement("button");
+            optBtn.type = "button";
             optBtn.className = "btn-ghost btn-sm";
             optBtn.textContent = "Options";
             optBtn.addEventListener("click", () => send({ cmd: "open_extension_options", key: ext.key }));
@@ -15368,20 +15958,144 @@
     }
   }
 
-  /* ================= EXTENSIONS STRIP ================= */
+  /* ================= EXTENSIONS STRIP, PUZZLE & SIDE PANEL ================= */
+  let recordingExtCmd = null;
+
+  function startExtShortcutCapture(key, command) {
+    recordingExtCmd = { key, command };
+    send({ cmd: "set_shortcut_capture", active: true });
+    forceSettingsRerender = true;
+    renderSettingsPage();
+  }
+
+  function stopExtShortcutCapture() {
+    if (!recordingExtCmd) return;
+    recordingExtCmd = null;
+    send({ cmd: "set_shortcut_capture", active: false });
+    forceSettingsRerender = true;
+    renderSettingsPage();
+  }
+
+  function formatKeyEventToChromeShortcut(e) {
+    const rawKey = e.key || "";
+    if (["Control", "Shift", "Alt", "Meta", "Dead", "Unidentified"].includes(rawKey)) {
+      return null;
+    }
+    let keyToken = null;
+    const code = e.code || "";
+    if (/^Key([A-Z])$/.test(code)) {
+      keyToken = code.slice(3);
+    } else if (/^Digit([0-9])$/.test(code)) {
+      keyToken = code.slice(5);
+    } else if (/^F([1-9]|1[0-2])$/.test(rawKey)) {
+      keyToken = rawKey;
+    } else if (rawKey === "," || code === "Comma") {
+      keyToken = "Comma";
+    } else if (rawKey === "." || code === "Period") {
+      keyToken = "Period";
+    } else if (rawKey === " " || code === "Space") {
+      keyToken = "Space";
+    } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(rawKey)) {
+      keyToken = rawKey.replace("Arrow", "");
+    } else if (["Home", "End", "PageUp", "PageDown", "Insert", "Delete", "Tab"].includes(rawKey)) {
+      keyToken = rawKey;
+    } else if (rawKey.length === 1 && /^[a-zA-Z0-9]$/.test(rawKey)) {
+      keyToken = rawKey.toUpperCase();
+    }
+    if (!keyToken) return null;
+    const isFn = /^F([1-9]|1[0-2])$/.test(keyToken);
+    if (!isFn && !e.ctrlKey && !e.altKey) return null;
+    const parts = [];
+    if (e.ctrlKey) parts.push("Ctrl");
+    if (e.altKey) parts.push("Alt");
+    if (e.shiftKey) parts.push("Shift");
+    parts.push(keyToken);
+    return parts.join("+");
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (!recordingExtCmd) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key === "Escape") {
+      stopExtShortcutCapture();
+      return;
+    }
+    const chord = formatKeyEventToChromeShortcut(e);
+    if (!chord) return;
+    const { key, command } = recordingExtCmd;
+    recordingExtCmd = null;
+    send({ cmd: "set_shortcut_capture", active: false });
+    send({ cmd: "set_extension_command_shortcut", key, command, shortcut: chord });
+  }, true);
+
+  window.addEventListener("blur", () => {
+    if (recordingExtCmd) stopExtShortcutCapture();
+  });
+
+  function renderSidePanelShell() {
+    const shell = document.getElementById("sidepanel-shell");
+    if (!shell || !state) return;
+    const sp = state.active_side_panel;
+    if (!sp) {
+      shell.classList.remove("visible");
+      return;
+    }
+    shell.classList.add("visible");
+    shell.style.setProperty("--sidepanel-w", `${Math.round(sp.width || 360)}px`);
+    const titleEl = document.getElementById("sidepanel-title");
+    if (titleEl) titleEl.textContent = sp.title || "Panneau latéral";
+    const iconSlot = document.getElementById("sidepanel-icon-slot");
+    if (iconSlot) {
+      const nextSig = `${sp.ext_key}|${!!sp.has_icon}`;
+      if (iconSlot.dataset.sig !== nextSig) {
+        iconSlot.dataset.sig = nextSig;
+        iconSlot.innerHTML = "";
+        if (sp.has_icon) {
+          const img = document.createElement("img");
+          img.src = `/ext-icon/${encodeURIComponent(sp.ext_key)}`;
+          img.alt = sp.title || "";
+          iconSlot.appendChild(img);
+        } else {
+          const fb = document.createElement("span");
+          fb.className = "ext-fallback-icon";
+          fb.textContent = (sp.title || "E").trim()[0]?.toUpperCase() || "E";
+          iconSlot.appendChild(fb);
+        }
+      }
+    }
+  }
+
   function renderExtensionStrip() {
     const strip = document.getElementById("ext-strip");
-    const exts = ((state && state.extensions) || []).filter(e => e.enabled);
-    const sig = exts
-      .map(e => `${e.key}|${e.title || e.name}|${e.has_icon}|${e.wv2_id || ""}|${e.badge_text || ""}|${e.badge_color || ""}|${state.active_popup_ext === e.key}`)
+    const puzzleBtn = document.getElementById("btn-ext-puzzle");
+    const allEnabled = ((state && state.extensions) || []).filter(e => e.enabled);
+    const activeSpKey = (state && state.active_side_panel && state.active_side_panel.ext_key) || null;
+    const activePopKey = (state && state.active_popup_ext) || null;
+
+    if (puzzleBtn) {
+      puzzleBtn.classList.toggle("visible", allEnabled.length > 0);
+      puzzleBtn.classList.toggle("active", !!(activeModal && activeModal.type === "ext_puzzle"));
+      const unpinnedCount = allEnabled.filter(e => !e.pinned).length;
+      puzzleBtn.title = unpinnedCount > 0
+        ? `Extensions (${allEnabled.length} actives, ${unpinnedCount} dans le menu)`
+        : `Extensions (${allEnabled.length} active${allEnabled.length > 1 ? "s" : ""})`;
+    }
+
+    const visibleExts = allEnabled.filter(
+      e => e.pinned || e.key === activePopKey || e.key === activeSpKey
+    );
+    const sig = visibleExts
+      .map(e => `${e.key}|${e.title || e.name}|${e.has_icon}|${e.wv2_id || ""}|${e.badge_text || ""}|${e.badge_color || ""}|${activePopKey === e.key}|${activeSpKey === e.key}|${e.pinned}`)
       .join("\n");
     if (sig === lastExtStripSig) return;
     lastExtStripSig = sig;
     strip.innerHTML = "";
-    exts.forEach(ext => {
+    visibleExts.forEach(ext => {
       const btn = document.createElement("button");
-      btn.className = "ext-action-btn" + (state.active_popup_ext === ext.key ? " popup-open" : "");
-      btn.title = `${ext.title || ext.name}${ext.wv2_id ? "" : " (chargement…)"}`;
+      const isOpen = activePopKey === ext.key || activeSpKey === ext.key;
+      btn.className = "ext-action-btn" + (isOpen ? " popup-open" : "");
+      btn.title = `${ext.title || ext.name}${ext.wv2_id ? "" : " (chargement…)"}\nClic droit : options et épinglage`;
 
       if (ext.has_icon) {
         const img = document.createElement("img");
@@ -15404,6 +16118,10 @@
       }
 
       btn.addEventListener("click", () => send({ cmd: "click_extension_action", key: ext.key }));
+      btn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        openModal({ type: "ext_item_menu", key: ext.key });
+      });
       strip.appendChild(btn);
     });
   }
@@ -17914,6 +18632,182 @@
       return;
     }
 
+    if (activeModal.type === "ext_puzzle") {
+      card.style.maxWidth = "340px";
+      card.appendChild(header("Extensions"));
+      const enabledExts = (state.extensions || []).filter(e => e.enabled);
+      const list = document.createElement("div");
+      list.className = "menu-list";
+      if (enabledExts.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.style.padding = "18px 12px";
+        empty.innerHTML = `${iconSvg("puzzle")}<div>Aucune extension active</div>`;
+        list.appendChild(empty);
+      } else {
+        enabledExts.forEach(ext => {
+          const row = document.createElement("div");
+          row.className = "ext-puzzle-row";
+
+          const mainBtn = document.createElement("button");
+          mainBtn.type = "button";
+          mainBtn.className = "ext-puzzle-main";
+          if (ext.has_icon) {
+            const img = document.createElement("img");
+            img.src = `/ext-icon/${encodeURIComponent(ext.key)}`;
+            img.style.cssText = "width:18px;height:18px;border-radius:4px;object-fit:contain;flex-shrink:0;";
+            mainBtn.appendChild(img);
+          } else {
+            const fb = document.createElement("span");
+            fb.className = "ext-fallback-icon";
+            fb.textContent = (ext.name || "E").trim()[0]?.toUpperCase() || "E";
+            mainBtn.appendChild(fb);
+          }
+          const nm = document.createElement("span");
+          nm.className = "ext-puzzle-name";
+          nm.textContent = ext.title || ext.name;
+          mainBtn.appendChild(nm);
+          mainBtn.addEventListener("click", () => {
+            closeModal(true);
+            send({ cmd: "click_extension_action", key: ext.key });
+          });
+
+          const acts = document.createElement("div");
+          acts.className = "ext-puzzle-actions";
+
+          if (ext.has_side_panel && ext.wv2_id) {
+            const spBtn = document.createElement("button");
+            spBtn.type = "button";
+            spBtn.className = "icon-btn";
+            spBtn.title = "Ouvrir / fermer le panneau latéral";
+            spBtn.innerHTML = iconSvg("panelRight", "icon-xs");
+            spBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              closeModal(true);
+              send({ cmd: "open_extension_side_panel", key: ext.key });
+            });
+            acts.appendChild(spBtn);
+          }
+
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.className = "icon-btn ext-pin-btn" + (ext.pinned ? " pinned" : "");
+          pinBtn.title = ext.pinned ? "Désépingler de la barre d'outils" : "Épingler dans la barre d'outils";
+          pinBtn.innerHTML = iconSvg("pin", "icon-xs");
+          pinBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            send({ cmd: "set_extension_pinned", key: ext.key, pinned: !ext.pinned });
+          });
+          acts.appendChild(pinBtn);
+
+          if (ext.has_options && ext.wv2_id) {
+            const optBtn = document.createElement("button");
+            optBtn.type = "button";
+            optBtn.className = "icon-btn";
+            optBtn.title = "Options";
+            optBtn.innerHTML = iconSvg("settings", "icon-xs");
+            optBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              closeModal(true);
+              send({ cmd: "open_extension_options", key: ext.key });
+            });
+            acts.appendChild(optBtn);
+          }
+
+          row.append(mainBtn, acts);
+          list.appendChild(row);
+        });
+      }
+      card.appendChild(list);
+
+      if (!state.is_private) {
+        const foot = document.createElement("div");
+        foot.className = "modal-footer";
+        const manageBtn = document.createElement("button");
+        manageBtn.type = "button";
+        manageBtn.className = "btn-secondary";
+        manageBtn.innerHTML = `${iconSvg("settings", "icon-xs")}<span>Gérer les extensions</span>`;
+        manageBtn.addEventListener("click", () => {
+          closeModal(true);
+          send({ cmd: "open_settings", section: "extensions" });
+        });
+        foot.appendChild(manageBtn);
+        card.appendChild(foot);
+      }
+      return;
+    }
+
+    if (activeModal.type === "ext_item_menu") {
+      const ext = (state.extensions || []).find(e => e.key === activeModal.key);
+      if (!ext) { closeModal(true); return; }
+      card.style.maxWidth = "290px";
+      card.appendChild(header(ext.name));
+      const list = document.createElement("div");
+      list.className = "menu-list";
+
+      if (Array.isArray(ext.action_menu_items) && ext.action_menu_items.length > 0) {
+        ext.action_menu_items.forEach(mi => {
+          addMenuRow(list, {
+            icon: "puzzle",
+            label: mi.title,
+            onClick: () => {
+              closeModal(true);
+              send({ cmd: "trigger_extension_action_context_menu", key: ext.key, menu_item_id: mi.id });
+            },
+          });
+        });
+        const sep = document.createElement("div");
+        sep.style.cssText = "height:1px;background:var(--border);margin:4px 0;";
+        list.appendChild(sep);
+      }
+
+      if (ext.has_side_panel && ext.wv2_id) {
+        const isSpOpen = !!(state.active_side_panel && state.active_side_panel.ext_key === ext.key);
+        addMenuRow(list, {
+          icon: "panelRight",
+          label: isSpOpen ? "Fermer le panneau latéral" : "Ouvrir le panneau latéral",
+          onClick: () => {
+            closeModal(true);
+            send({ cmd: "open_extension_side_panel", key: ext.key });
+          },
+        });
+      }
+
+      addMenuRow(list, {
+        icon: "pin",
+        label: ext.pinned ? "Désépingler de la barre d'outils" : "Épingler dans la barre d'outils",
+        onClick: () => {
+          closeModal(true);
+          send({ cmd: "set_extension_pinned", key: ext.key, pinned: !ext.pinned });
+        },
+      });
+
+      if (ext.has_options && ext.wv2_id) {
+        addMenuRow(list, {
+          icon: "settings",
+          label: "Options",
+          onClick: () => {
+            closeModal(true);
+            send({ cmd: "open_extension_options", key: ext.key });
+          },
+        });
+      }
+
+      if (!state.is_private) {
+        addMenuRow(list, {
+          icon: "puzzle",
+          label: "Gérer les extensions",
+          onClick: () => {
+            closeModal(true);
+            send({ cmd: "open_settings", section: "extensions" });
+          },
+        });
+      }
+
+      card.appendChild(list);
+      return;
+    }
+
     if (activeModal.type === "windows") {
       card.appendChild(header("Fenêtres ouvertes"));
       const list = document.createElement("div");
@@ -18152,9 +19046,32 @@
     zoomPillEl.addEventListener("click", () => send({ cmd: "zoom_reset" }));
   }
 
+  const siteInfoBtnEl = document.getElementById("btn-site-info");
+  if (siteInfoBtnEl) {
+    siteInfoBtnEl.addEventListener("click", () => {
+      const urlLower = ((state && state.active_url) || "").toLowerCase();
+      const isNewTabUrl = !urlLower || urlLower === "chromanion://newtab" || urlLower === "about:blank";
+      if (isNewTabUrl) {
+        const input = document.getElementById("omnibox-input");
+        if (input) input.focus();
+        return;
+      }
+      closeOmniboxDropdown(true);
+      if (activeModal) closeModal(true);
+      const r = siteInfoBtnEl.getBoundingClientRect();
+      send({ cmd: "toggle_site_info", anchor_x: Math.round(r.left), anchor_y: Math.round(r.bottom + 6) });
+    });
+  }
+
   const popupPillEl = document.getElementById("btn-popup-blocked");
   if (popupPillEl) {
-    popupPillEl.addEventListener("click", () => send({ cmd: "allow_blocked_popup" }));
+    popupPillEl.addEventListener("click", () => {
+      closeOmniboxDropdown(true);
+      if (activeModal) closeModal(true);
+      const anchorEl = document.getElementById("btn-site-info") || popupPillEl;
+      const r = anchorEl.getBoundingClientRect();
+      send({ cmd: "toggle_site_info", anchor_x: Math.round(r.left), anchor_y: Math.round(r.bottom + 6) });
+    });
   }
 
   // Sidebar utility dock
@@ -18168,6 +19085,40 @@
 
   // Toolbar right actions & top-left Chromanion menu buttons (native floating overlay — active tab stays live!)
   document.getElementById("btn-windows").addEventListener("click", () => openModal({ type: "windows" }));
+  const extPuzzleBtnEl = document.getElementById("btn-ext-puzzle");
+  if (extPuzzleBtnEl) {
+    extPuzzleBtnEl.addEventListener("click", () => openModal({ type: "ext_puzzle" }));
+  }
+  const spCloseBtnEl = document.getElementById("sidepanel-close-btn");
+  if (spCloseBtnEl) {
+    spCloseBtnEl.addEventListener("click", () => send({ cmd: "close_side_panel" }));
+  }
+  const spResizerEl = document.getElementById("sidepanel-resizer");
+  if (spResizerEl) {
+    let spDragging = false;
+    let spStartX = 0;
+    let spStartW = 360;
+    spResizerEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || !state || !state.active_side_panel) return;
+      e.preventDefault();
+      spDragging = true;
+      spStartX = e.clientX;
+      spStartW = state.active_side_panel.width || 360;
+      spResizerEl.classList.add("dragging");
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!spDragging) return;
+      const nextW = Math.max(260, Math.min(560, Math.round(spStartW + (spStartX - e.clientX))));
+      const shell = document.getElementById("sidepanel-shell");
+      if (shell) shell.style.setProperty("--sidepanel-w", `${nextW}px`);
+      send({ cmd: "resize_side_panel", width: nextW });
+    });
+    window.addEventListener("mouseup", () => {
+      if (!spDragging) return;
+      spDragging = false;
+      spResizerEl.classList.remove("dragging");
+    });
+  }
   document.getElementById("btn-downloads-toolbar").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_downloads" }); });
   document.querySelectorAll(".brand-menu-btn").forEach(btn => {
     btn.addEventListener("click", () => {

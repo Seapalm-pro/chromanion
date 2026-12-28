@@ -1,7 +1,19 @@
+use crate::extensions::{vk_to_shortcut_key, ShortcutChord};
 use crate::importer::{CookieSameSite, ImportedCookie};
 use crate::places::ClearHistoryRange;
 use crate::state::{BrowserSettings, ThemePreference, TrackingPreventionLevel};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 use wry::WebView;
+
+#[derive(Debug, Clone)]
+pub enum AcceleratorEvent {
+    BuiltIn(&'static str),
+    ExtensionCommand { ext_key: String, command: String },
+}
+
+pub type ExtShortcutMap = Arc<RwLock<HashMap<ShortcutChord, (String, String)>>>;
 
 /// Applies per-WebView engine preferences (zoom, mute, JavaScript, swipe navigation,
 /// link status bar, DevTools, native autofill/password save, pinch zoom) to a content tab WebView.
@@ -57,20 +69,25 @@ pub fn print_webview(webview: &WebView) {
     let _ = webview.evaluate_script("window.print();");
 }
 
-/// Attaches a native WebView2 `AcceleratorKeyPressed` handler on a content tab WebView so
-/// standard Chrome browser shortcuts work reliably inside web pages, iframes, PDFs, and SPAs
-/// (including French AZERTY & QWERTY layouts without conflicting with AltGr).
-pub fn attach_webview2_accelerator_handler<F>(webview: &WebView, on_action: F) -> Result<(), String>
+/// Attaches a native WebView2 `AcceleratorKeyPressed` handler on a WebView so
+/// standard Chrome browser shortcuts AND user-configurable extension commands (`chrome.commands`)
+/// work reliably inside web pages, iframes, PDFs, and SPAs.
+pub fn attach_webview2_accelerator_handler<F>(
+    webview: &WebView,
+    ext_shortcuts: ExtShortcutMap,
+    shortcut_capture_active: Arc<AtomicBool>,
+    on_event: F,
+) -> Result<(), String>
 where
-    F: Fn(&'static str) + 'static,
+    F: Fn(AcceleratorEvent) + 'static,
 {
     #[cfg(target_os = "windows")]
     {
-        native::attach_accelerator_com(webview, on_action)
+        native::attach_accelerator_com(webview, ext_shortcuts, shortcut_capture_active, on_event)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (webview, on_action);
+        let _ = (webview, ext_shortcuts, shortcut_capture_active, on_event);
         Ok(())
     }
 }
@@ -248,9 +265,14 @@ mod native {
         false
     }
 
-    pub fn attach_accelerator_com<F>(webview: &WebView, on_action: F) -> Result<(), String>
+    pub fn attach_accelerator_com<F>(
+        webview: &WebView,
+        ext_shortcuts: ExtShortcutMap,
+        shortcut_capture_active: Arc<AtomicBool>,
+        on_event: F,
+    ) -> Result<(), String>
     where
-        F: Fn(&'static str) + 'static,
+        F: Fn(AcceleratorEvent) + 'static,
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyState, VK_ADD, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_BROWSER_HOME,
@@ -276,6 +298,12 @@ mod native {
                 return Ok(());
             }
 
+            // While the user is recording a custom extension shortcut in chromanion://extensions,
+            // let the key event pass directly to the UI keydown listener.
+            if shortcut_capture_active.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+
             let mut vk: u32 = 0;
             if unsafe { args.VirtualKey(&mut vk) }.is_err() {
                 return Ok(());
@@ -289,16 +317,39 @@ mod native {
                 )
             };
 
+            let vk_u16 = vk as u16;
+
+            // Check dynamic extension command shortcuts first (allows overriding e.g. Ctrl+Shift+L / Y
+            // or binding any custom chord like Alt+Shift+K per extension).
+            if let Some(key_name) = vk_to_shortcut_key(vk_u16) {
+                let is_altgr_plain = ctrl && alt && !shift;
+                if !is_altgr_plain {
+                    let chord = ShortcutChord {
+                        ctrl,
+                        shift,
+                        alt,
+                        key: key_name,
+                    };
+                    let matched = ext_shortcuts
+                        .read()
+                        .ok()
+                        .and_then(|map| map.get(&chord).cloned());
+                    if let Some((ext_key, command)) = matched {
+                        let _ = unsafe { args.SetHandled(true) };
+                        on_event(AcceleratorEvent::ExtensionCommand { ext_key, command });
+                        return Ok(());
+                    }
+                }
+            }
+
             // Never hijack AltGr combinations (Ctrl+Alt on European/AZERTY keyboards)
             if ctrl && alt {
                 return Ok(());
             }
 
-            let vk_u16 = vk as u16;
-
             // Escape: notify shell to close popups/menus without blocking page Escape handlers
             if vk_u16 == VK_ESCAPE && !ctrl && !shift && !alt {
-                on_action("escape");
+                on_event(AcceleratorEvent::BuiltIn("escape"));
                 return Ok(());
             }
 
@@ -384,7 +435,7 @@ mod native {
 
             if let Some(act) = action {
                 let _ = unsafe { args.SetHandled(true) };
-                on_action(act);
+                on_event(AcceleratorEvent::BuiltIn(act));
             }
             Ok(())
         }));

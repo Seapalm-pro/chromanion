@@ -47,6 +47,7 @@
       },
       body: JSON.stringify({
         ext_key: EXT_KEY,
+        wv2_id: (origRuntime && origRuntime.id) || null,
         method,
         args: args || [],
       }),
@@ -797,7 +798,7 @@
       return withCallback(rpc("action.isEnabled", [tabId == null ? null : toRustTabId(tabId)]), callback);
     },
     getUserSettings(callback) {
-      return withCallback(Promise.resolve({ isOnToolbar: true }), callback);
+      return withCallback(rpc("action.getUserSettings", []), callback);
     },
     openPopup(options, callback) {
       if (typeof options === "function") { callback = options; }
@@ -807,7 +808,7 @@
   installChromeNamespace("action", actionApi);
   installChromeNamespace("browserAction", actionApi);
 
-  // Popup UX: route window.close() and Escape to closing the Chromanion floating popup cleanly
+  // Popup UX: route window.close(), Escape, and intrinsic content auto-resizing cleanly
   if (typeof window !== "undefined" && globalThis.__chromanionIsPopup) {
     try {
       window.close = function () {
@@ -819,6 +820,86 @@
         rpc("action.closePopup", []).catch(() => {});
       }
     });
+
+    let lastW = 0;
+    let lastH = 0;
+    let resizeTimer = null;
+    function measureAndSendPopupSize() {
+      const body = document.body;
+      const html = document.documentElement;
+      if (!body || !html) return;
+      const bodyCs = getComputedStyle(body);
+      const htmlCs = getComputedStyle(html);
+      let maxRight = 0;
+      let maxBottom = 0;
+      for (const child of body.children) {
+        try {
+          const cs = getComputedStyle(child);
+          if (cs.display === "none" || cs.visibility === "hidden") continue;
+          const r = child.getBoundingClientRect();
+          if (r.width > 0) maxRight = Math.max(maxRight, r.right);
+          if (r.height > 0) maxBottom = Math.max(maxBottom, r.bottom);
+        } catch (_) {}
+      }
+      const padR = parseFloat(bodyCs.paddingRight) || 0;
+      const padB = parseFloat(bodyCs.paddingBottom) || 0;
+      const minW = parseFloat(bodyCs.minWidth) || parseFloat(htmlCs.minWidth) || 0;
+      const minH = parseFloat(bodyCs.minHeight) || parseFloat(htmlCs.minHeight) || 0;
+      const bodyExplicitW = body.style.width ? parseFloat(bodyCs.width) || 0 : 0;
+      const htmlExplicitW = html.style.width ? parseFloat(htmlCs.width) || 0 : 0;
+
+      let w = Math.ceil(Math.max(body.scrollWidth, bodyExplicitW, htmlExplicitW, minW));
+      if (maxRight > 0 && w >= window.innerWidth && maxRight + padR + 8 < w && bodyExplicitW === 0 && htmlExplicitW === 0) {
+        w = Math.ceil(Math.max(maxRight + padR, minW));
+      }
+      let h = Math.ceil(Math.max(body.scrollHeight, minH));
+      if (maxBottom > 0 && h >= window.innerHeight && maxBottom + padB + 8 < h && bodyCs.height !== "100vh") {
+        h = Math.ceil(Math.max(maxBottom + padB, minH));
+      }
+      if (w < 40 || h < 40) return;
+      const clampedW = Math.min(800, Math.max(220, w));
+      const clampedH = Math.min(600, Math.max(120, h));
+      if (Math.abs(clampedW - lastW) < 2 && Math.abs(clampedH - lastH) < 2) return;
+      lastW = clampedW;
+      lastH = clampedH;
+      rpc("action.resizePopup", [{ width: clampedW, height: clampedH }]).catch(() => {});
+    }
+    function schedulePopupResize() {
+      if (resizeTimer) return;
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        requestAnimationFrame(measureAndSendPopupSize);
+      }, 35);
+    }
+    function initPopupAutoResize() {
+      schedulePopupResize();
+      setTimeout(measureAndSendPopupSize, 120);
+      setTimeout(measureAndSendPopupSize, 380);
+      if (typeof ResizeObserver === "function" && document.body) {
+        const ro = new ResizeObserver(schedulePopupResize);
+        ro.observe(document.body);
+        if (document.documentElement) ro.observe(document.documentElement);
+      }
+      if (typeof MutationObserver === "function" && document.body) {
+        const mo = new MutationObserver(schedulePopupResize);
+        mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+      }
+    }
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", initPopupAutoResize, { once: true });
+    } else {
+      initPopupAutoResize();
+    }
+    window.addEventListener("load", schedulePopupResize);
+  }
+
+  // SidePanel UX: route window.close() cleanly to closing the docked Chromanion side panel
+  if (typeof window !== "undefined" && globalThis.__chromanionIsSidePanel) {
+    try {
+      window.close = function () {
+        rpc("sidePanel.close", []).catch(() => {});
+      };
+    } catch (_) {}
   }
 
   // ==================== chrome.runtime enhancements ====================
@@ -828,26 +909,50 @@
         return withCallback(rpc("runtime.openOptionsPage", []), callback);
       };
     } catch (_) {}
-    if (typeof origRuntime.getContexts !== "function") {
-      try {
-        origRuntime.getContexts = function (filter, callback) {
-          if (typeof filter === "function") { callback = filter; filter = {}; }
-          const contexts = [];
-          if (typeof window !== "undefined" && globalThis.__chromanionIsPopup) {
-            contexts.push({
-              contextType: "POPUP",
-              documentUrl: location.href,
-              documentOrigin: location.origin,
-              incognito: false,
-              tabId: -1,
-              windowId: -2,
-            });
-          }
-          return withCallback(Promise.resolve(contexts), callback);
-        };
-      } catch (_) {}
-    }
+    try {
+      origRuntime.getContexts = function (filter, callback) {
+        if (typeof filter === "function") { callback = filter; filter = {}; }
+        const contexts = [];
+        const isIncog = !!globalThis.__chromanionIsPrivate;
+        if (typeof window !== "undefined" && globalThis.__chromanionIsPopup) {
+          contexts.push({
+            contextType: "POPUP",
+            documentUrl: location.href,
+            documentOrigin: location.origin,
+            incognito: isIncog,
+            tabId: -1,
+            windowId: -2,
+          });
+        } else if (typeof window !== "undefined" && globalThis.__chromanionIsSidePanel) {
+          contexts.push({
+            contextType: "SIDE_PANEL",
+            documentUrl: location.href,
+            documentOrigin: location.origin,
+            incognito: isIncog,
+            tabId: -1,
+            windowId: -2,
+          });
+        }
+        const filtered = (filter && Array.isArray(filter.contextTypes))
+          ? contexts.filter((c) => filter.contextTypes.includes(c.contextType))
+          : contexts;
+        return withCallback(Promise.resolve(filtered), callback);
+      };
+    } catch (_) {}
   }
+
+  // ==================== chrome.extension incognito access ====================
+  try {
+    const extNs = Object.assign({}, chromeObj.extension || {}, {
+      isAllowedIncognitoAccess(callback) {
+        return withCallback(rpc("extension.isAllowedIncognitoAccess", []), callback);
+      },
+      isAllowedFileSchemeAccess(callback) {
+        return withCallback(Promise.resolve(false), callback);
+      },
+    });
+    installChromeNamespace("extension", extNs);
+  } catch (_) {}
 
   // ==================== chrome.storage resilience ====================
   (function ensureStorageFallbacks() {
@@ -1039,7 +1144,15 @@
 
   // ==================== chrome.contextMenus ====================
   const contextMenusEvents = { onClicked: createEvent() };
+  const contextMenuOnClickHandlers = new Map();
   const contextMenusApi = {
+    ACTION_MENU_TOP_LEVEL_LIMIT: 6,
+    ItemType: {
+      NORMAL: "normal",
+      CHECKBOX: "checkbox",
+      RADIO: "radio",
+      SEPARATOR: "separator",
+    },
     ContextType: {
       ALL: "all",
       PAGE: "page",
@@ -1056,17 +1169,36 @@
     },
     ...contextMenusEvents,
     create(createProps, callback) {
-      const id = (createProps && createProps.id) || ("cm_" + Math.random().toString(36).slice(2, 10));
-      withCallback(rpc("contextMenus.create", [Object.assign({ id }, createProps || {})]), callback);
+      const props = Object.assign({}, createProps || {});
+      const id =
+        props.id !== undefined && props.id !== null && props.id !== ""
+          ? props.id
+          : "cm_" + Math.random().toString(36).slice(2, 10);
+      props.id = id;
+      if (typeof props.onclick === "function") {
+        contextMenuOnClickHandlers.set(String(id), props.onclick);
+        delete props.onclick;
+      }
+      withCallback(rpc("contextMenus.create", [props]), callback);
       return id;
     },
     update(id, updateProps, callback) {
-      return withCallback(rpc("contextMenus.update", [id, updateProps || {}]), callback);
+      const props = Object.assign({}, updateProps || {});
+      if (typeof props.onclick === "function") {
+        contextMenuOnClickHandlers.set(String(id), props.onclick);
+        delete props.onclick;
+      } else if (props.onclick === null) {
+        contextMenuOnClickHandlers.delete(String(id));
+        delete props.onclick;
+      }
+      return withCallback(rpc("contextMenus.update", [id, props]), callback);
     },
     remove(menuItemId, callback) {
+      contextMenuOnClickHandlers.delete(String(menuItemId));
       return withCallback(rpc("contextMenus.remove", [menuItemId]), callback);
     },
     removeAll(callback) {
+      contextMenuOnClickHandlers.clear();
       return withCallback(rpc("contextMenus.removeAll", []), callback);
     },
   };
@@ -1121,7 +1253,7 @@
   const commandsApi = {
     ...commandsEvents,
     getAll(callback) {
-      const p = Promise.resolve().then(() => {
+      const p = rpc("commands.getAll", []).catch(() => {
         const list = [];
         try {
           const manifest = origRuntime && origRuntime.getManifest ? origRuntime.getManifest() : null;
@@ -1143,24 +1275,32 @@
   };
   installChromeNamespace("commands", commandsApi);
 
-  // ==================== Safe fallbacks for optional browser APIs ====================
-  if (!chromeObj.sidePanel) {
-    let panelBehavior = { openPanelOnActionClick: false };
-    chromeObj.sidePanel = {
-      onOpened: createEvent(),
-      onClosed: createEvent(),
-      setPanelBehavior(behavior, cb) {
-        panelBehavior = Object.assign({}, panelBehavior, behavior || {});
-        return withCallback(Promise.resolve(), cb);
-      },
-      getPanelBehavior(cb) {
-        return withCallback(Promise.resolve(Object.assign({}, panelBehavior)), cb);
-      },
-      setOptions(options, cb) { return withCallback(Promise.resolve(), cb); },
-      getOptions(options, cb) { return withCallback(Promise.resolve({ enabled: false }), cb); },
-      open(options, cb) { return withCallback(rpc("action.openPopup", []), cb); },
-    };
-  }
+  // ==================== chrome.sidePanel ====================
+  const sidePanelEvents = {
+    onOpened: createEvent(),
+    onClosed: createEvent(),
+  };
+  const sidePanelApi = {
+    ...sidePanelEvents,
+    setPanelBehavior(behavior, cb) {
+      return withCallback(rpc("sidePanel.setPanelBehavior", [behavior || {}]), cb);
+    },
+    getPanelBehavior(cb) {
+      return withCallback(rpc("sidePanel.getPanelBehavior", []), cb);
+    },
+    setOptions(options, cb) {
+      return withCallback(rpc("sidePanel.setOptions", [mapDetailsTabId(options)]), cb);
+    },
+    getOptions(options, cb) {
+      if (typeof options === "function") { cb = options; options = {}; }
+      return withCallback(rpc("sidePanel.getOptions", [mapDetailsTabId(options)]), cb);
+    },
+    open(options, cb) {
+      if (typeof options === "function") { cb = options; options = {}; }
+      return withCallback(rpc("sidePanel.open", [mapDetailsTabId(options)]), cb);
+    },
+  };
+  installChromeNamespace("sidePanel", sidePanelApi);
   if (!chromeObj.idle) {
     chromeObj.idle = {
       onStateChanged: createEvent(),
@@ -1319,9 +1459,20 @@
       case "action.onClicked":
         actionEvents.onClicked._emit(p.tab);
         break;
-      case "contextMenus.onClicked":
-        contextMenusEvents.onClicked._emit(p.info, p.tab);
+      case "contextMenus.onClicked": {
+        const info = p.info || {};
+        const itemHandler =
+          info.menuItemId !== undefined
+            ? contextMenuOnClickHandlers.get(String(info.menuItemId))
+            : null;
+        if (typeof itemHandler === "function") {
+          try {
+            itemHandler(info, p.tab);
+          } catch (_) {}
+        }
+        contextMenusEvents.onClicked._emit(info, p.tab);
         break;
+      }
       case "tabGroups.onCreated":
         tabGroupsEvents.onCreated._emit(p.group);
         break;
@@ -1342,6 +1493,12 @@
         break;
       case "commands.onCommand":
         commandsEvents.onCommand._emit(p.command, p.tab);
+        break;
+      case "sidePanel.onOpened":
+        sidePanelEvents.onOpened._emit(p);
+        break;
+      case "sidePanel.onClosed":
+        sidePanelEvents.onClosed._emit(p);
         break;
       case "bookmarks.onCreated":
         bookmarksEvents.onCreated._emit(String(p.id), p.bookmark);

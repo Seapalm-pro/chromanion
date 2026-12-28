@@ -5,6 +5,9 @@ use crate::importer::{BrowserKind, ImportOptions, ImportReport};
 use crate::os_integration::OsRegistrationStatus;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
+use crate::site_info::{
+    PermissionDecision, SitePermissionDomainSummary, SitePermissionKind, SitePermissionsStore,
+};
 use crate::state::{
     BrowserSettings, CloseTabFocus, LayoutMode, NewTabHeaderMode, NewTabLayoutAlign,
     NewTabPosition, NewTabTileStyle, NewTabTilesSource, NewTabWallpaperMode, SessionState,
@@ -65,6 +68,41 @@ pub enum FromUi {
     ViewPageSource,
     OpenTabSearch,
     AllowBlockedPopup,
+    AllowBlockedPopupForDomain,
+    ToggleSiteInfo {
+        #[serde(default)]
+        anchor_x: Option<f64>,
+        #[serde(default)]
+        anchor_y: Option<f64>,
+    },
+    CloseSiteInfo {
+        #[serde(default)]
+        from_blur: bool,
+    },
+    SiteInfoReady,
+    ResizeSiteInfo {
+        height: f64,
+    },
+    RefreshSiteInfo,
+    SetSitePermission {
+        domain: String,
+        #[serde(default)]
+        origin: Option<String>,
+        kind: SitePermissionKind,
+        decision: PermissionDecision,
+    },
+    ClearSitePermissions {
+        domain: String,
+        #[serde(default)]
+        origin: Option<String>,
+    },
+    ClearAllSitePermissions,
+    DeleteSiteCookie {
+        name: String,
+        domain: String,
+        path: String,
+    },
+    ClearSiteCookies,
     ForceCloseWindow,
     UnloadTab {
         tab_id: u64,
@@ -427,16 +465,51 @@ pub enum FromUi {
         key: String,
         enabled: bool,
     },
+    SetExtensionPinned {
+        key: String,
+        pinned: bool,
+    },
+    SetExtensionAllowInPrivate {
+        key: String,
+        allowed: bool,
+    },
+    SetExtensionCommandShortcut {
+        key: String,
+        command: String,
+        shortcut: String,
+    },
+    ResetExtensionCommandShortcut {
+        key: String,
+        command: String,
+    },
+    SetShortcutCapture {
+        active: bool,
+    },
     RemoveExtension {
         key: String,
     },
     ClickExtensionAction {
         key: String,
     },
+    OpenExtensionSidePanel {
+        key: String,
+    },
+    CloseSidePanel,
+    ResizeSidePanel {
+        width: f64,
+    },
     OpenExtensionOptions {
         key: String,
     },
     CloseExtensionPopup,
+    CheckExtensionUpdates,
+    SetAutoUpdateExtensions {
+        enabled: bool,
+    },
+    TriggerExtensionActionContextMenu {
+        key: String,
+        menu_item_id: String,
+    },
     // Downloads Manager commands
     OpenDownloads,
     CancelDownload {
@@ -508,6 +581,29 @@ pub struct UiWindowSummary {
     pub tab_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct UiExtensionCommand {
+    pub name: String,
+    pub description: String,
+    pub shortcut: String,
+    pub default_shortcut: String,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiActionMenuItem {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiSidePanel {
+    pub ext_key: String,
+    pub title: String,
+    pub has_icon: bool,
+    pub width: f64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct UiExtension {
     pub key: String,
@@ -516,14 +612,20 @@ pub struct UiExtension {
     pub version: String,
     pub description: String,
     pub enabled: bool,
+    pub pinned: bool,
+    pub allow_in_private: bool,
     pub has_icon: bool,
     pub has_popup: bool,
+    pub has_side_panel: bool,
     pub has_options: bool,
     pub badge_text: String,
     pub badge_color: String,
     pub title: String,
     pub source: String,
     pub permissions: Vec<String>,
+    pub commands: Vec<UiExtensionCommand>,
+    pub action_menu_items: Vec<UiActionMenuItem>,
+    pub last_updated_at: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -549,6 +651,9 @@ pub struct UiSnapshot {
     pub is_fullscreen: bool,
     pub is_focused: bool,
     pub app_menu_open: bool,
+    pub site_info_open: bool,
+    pub active_site_permissions_count: usize,
+    pub site_permissions_domains: Vec<SitePermissionDomainSummary>,
     pub active_zoom_percent: u16,
     pub can_reopen_closed_tab: bool,
     pub recently_closed_count: usize,
@@ -569,9 +674,12 @@ pub struct UiSnapshot {
     pub deferred_tabs: usize,
     pub extensions: Vec<UiExtension>,
     pub active_popup_ext: Option<String>,
+    pub active_side_panel: Option<UiSidePanel>,
     pub store_listing_id: Option<String>,
     pub installing_store_ids: Vec<String>,
     pub ext_status: Option<String>,
+    pub ext_update_checking: bool,
+    pub last_ext_update_check: u64,
     pub downloads: Vec<UiDownload>,
     pub active_downloads: usize,
     pub effective_download_dir: String,
@@ -608,9 +716,15 @@ impl UiSnapshot {
         win_id: u64,
         system_dark: bool,
         extensions: &[InstalledExtension],
+        ext_has_side_panel: &HashMap<String, bool>,
+        ext_action_menus: &HashMap<String, Vec<UiActionMenuItem>>,
+        private_wv2_ids: &HashMap<String, String>,
         installing_store_ids: &[String],
         active_popup_ext: Option<&str>,
+        active_side_panel: Option<UiSidePanel>,
         ext_status: Option<&str>,
+        ext_update_checking: bool,
+        last_ext_update_check: u64,
         downloads: &[DownloadItem],
         effective_download_dir: &str,
         download_status: Option<&str>,
@@ -628,6 +742,8 @@ impl UiSnapshot {
         is_fullscreen: bool,
         is_focused: bool,
         app_menu_open: bool,
+        site_info_open: bool,
+        site_permissions: &SitePermissionsStore,
         recently_closed_count: usize,
         blocked_popup_url: Option<&str>,
         auto_unloaded_count: usize,
@@ -709,30 +825,58 @@ impl UiSnapshot {
             })
             .collect();
 
-        // Hide extensions in private windows (WebView2 extensions are bound to the normal profile).
-        let ui_extensions = if win.is_private {
-            Vec::new()
-        } else {
-            extensions
-                .iter()
-                .map(|e| UiExtension {
+        // In private windows, expose ONLY extensions explicitly allowed in private browsing
+        // (defaults to empty, keeping extensions disabled in InPrivate unless opted in).
+        let ui_extensions: Vec<UiExtension> = extensions
+            .iter()
+            .filter(|e| !win.is_private || (e.enabled && e.allow_in_private))
+            .map(|e| {
+                let effective_wv2_id = if win.is_private {
+                    private_wv2_ids.get(&e.key).cloned()
+                } else {
+                    e.wv2_id.clone()
+                };
+                let has_side_panel = ext_has_side_panel
+                    .get(&e.key)
+                    .copied()
+                    .unwrap_or_else(|| e.default_side_panel.is_some());
+                UiExtension {
                     key: e.key.clone(),
-                    wv2_id: e.wv2_id.clone(),
+                    wv2_id: effective_wv2_id,
                     name: e.name.clone(),
                     version: e.version.clone(),
                     description: e.description.clone(),
                     enabled: e.enabled,
+                    pinned: e.pinned,
+                    allow_in_private: e.allow_in_private,
                     has_icon: e.icon_path.is_some(),
                     has_popup: e.effective_popup().is_some(),
+                    has_side_panel,
                     has_options: e.options_page.is_some(),
                     badge_text: e.badge_text.clone(),
                     badge_color: e.badge_color.clone(),
                     title: e.display_title().to_string(),
                     source: e.source.clone(),
                     permissions: e.permissions.clone(),
-                })
-                .collect()
-        };
+                    commands: e
+                        .commands
+                        .iter()
+                        .map(|c| UiExtensionCommand {
+                            name: c.name.clone(),
+                            description: c.description.clone(),
+                            shortcut: c.effective_shortcut().to_string(),
+                            default_shortcut: c.default_shortcut.clone(),
+                            is_custom: c.is_custom(),
+                        })
+                        .collect(),
+                    action_menu_items: ext_action_menus
+                        .get(&e.key)
+                        .cloned()
+                        .unwrap_or_default(),
+                    last_updated_at: e.last_updated_at,
+                }
+            })
+            .collect();
 
         // List open windows (normal windows see all windows for switching, and tab moves only show same-mode).
         // Private windows only expose private windows in their switcher so normal titles are never leaked.
@@ -753,6 +897,16 @@ impl UiSnapshot {
             .collect();
 
         let active_is_bookmarked = !active_is_internal && places.is_bookmarked(&active_url);
+        let active_site_permissions_count = if active_is_internal {
+            0
+        } else {
+            site_permissions.active_override_count_for_url(&active_url)
+        };
+        let site_permissions_domains = if win.is_private {
+            Vec::new()
+        } else {
+            site_permissions.list_domains()
+        };
 
         // Normal windows hide ephemeral private-window downloads; private windows see session downloads.
         let visible_downloads: Vec<&DownloadItem> = downloads
@@ -815,6 +969,9 @@ impl UiSnapshot {
             is_fullscreen,
             is_focused,
             app_menu_open,
+            site_info_open,
+            active_site_permissions_count,
+            site_permissions_domains,
             active_zoom_percent,
             can_reopen_closed_tab: !win.is_private && recently_closed_count > 0,
             recently_closed_count: if win.is_private { 0 } else { recently_closed_count },
@@ -834,11 +991,8 @@ impl UiSnapshot {
             loaded_tabs,
             deferred_tabs,
             extensions: ui_extensions,
-            active_popup_ext: if win.is_private {
-                None
-            } else {
-                active_popup_ext.map(|s| s.to_string())
-            },
+            active_popup_ext: active_popup_ext.map(|s| s.to_string()),
+            active_side_panel,
             store_listing_id,
             installing_store_ids: if win.is_private {
                 Vec::new()
@@ -849,6 +1003,12 @@ impl UiSnapshot {
                 None
             } else {
                 ext_status.map(|s| s.to_string())
+            },
+            ext_update_checking: !win.is_private && ext_update_checking,
+            last_ext_update_check: if win.is_private {
+                0
+            } else {
+                last_ext_update_check
             },
             downloads: ui_downloads,
             active_downloads,
