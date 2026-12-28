@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Menu Chromanion</title>
+<style>
+  :root {
+    --bg-elevated: #ffffff;
+    --bg-subtle: #ebedf0;
+    --bg-hover: rgba(20, 22, 26, 0.055);
+    --bg-active: rgba(20, 22, 26, 0.095);
+    --border: rgba(20, 22, 26, 0.09);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #666b78;
+    --ws-blue: #2563eb;
+    --ws-indigo: #4f46e5;
+    --ws-purple: #7c3aed;
+    --ws-fuchsia: #c026d3;
+    --ws-pink: #db2777;
+    --ws-rose: #e11d48;
+    --ws-red: #dc2626;
+    --ws-orange: #ea580c;
+    --ws-amber: #d97706;
+    --ws-yellow: #eab308;
+    --ws-lime: #65a30d;
+    --ws-green: #16a34a;
+    --ws-emerald: #059669;
+    --ws-teal: #0d9488;
+    --ws-cyan: #0284c7;
+    --ws-slate: #64748b;
+    --accent: var(--ws-blue);
+    --radius-xs: 5px;
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-elevated: #1e2026;
+    --bg-subtle: #191b20;
+    --bg-hover: rgba(244, 245, 248, 0.065);
+    --bg-active: rgba(244, 245, 248, 0.11);
+    --border: rgba(244, 245, 248, 0.085);
+    --border-strong: rgba(244, 245, 248, 0.16);
+    --text: #ededf0;
+    --text-muted: #989ca8;
+    --text-faint: #818694;
+    --ws-blue: #60a5fa;
+    --ws-indigo: #818cf8;
+    --ws-purple: #a78bfa;
+    --ws-fuchsia: #e879f9;
+    --ws-pink: #f472b6;
+    --ws-rose: #fb7185;
+    --ws-red: #f87171;
+    --ws-orange: #fb923c;
+    --ws-amber: #f59e0b;
+    --ws-yellow: #fde047;
+    --ws-lime: #a3e635;
+    --ws-green: #4ade80;
+    --ws-emerald: #10b981;
+    --ws-teal: #14b8a6;
+    --ws-cyan: #38bdf8;
+    --ws-slate: #94a3b8;
+  }
+
+  html[data-private="true"] {
+    --bg-elevated: #1f1c2b;
+    --bg-subtle: #1a1724;
+    --bg-hover: rgba(214, 206, 250, 0.075);
+    --bg-active: rgba(214, 206, 250, 0.125);
+    --border: rgba(214, 206, 250, 0.10);
+    --border-strong: rgba(214, 206, 250, 0.20);
+    --text: #efedf7;
+    --text-muted: #a49cc0;
+    --text-faint: #8980a8;
+    --accent: #9d86f5;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #menu-surface {
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 99px;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 100ms var(--ease-out), color 100ms var(--ease-out), border-color 100ms var(--ease-out);
+  }
+  button:hover {
+    background: var(--bg-hover);
+  }
+  button:active {
+    background: var(--bg-active);
+  }
+  button:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: -1px;
+  }
+
+  svg.icon {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.icon-sm {
+    width: 13.5px;
+    height: 13.5px;
+  }
+  svg.icon-xs {
+    width: 12px;
+    height: 12px;
+  }
+
+  .app-menu-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 8px 8px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-menu-brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .app-menu-brand-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .app-menu-brand-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.15;
+  }
+  .app-menu-brand-sub {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    line-height: 1.15;
+  }
+  .app-menu-quick-settings {
+    height: 26px;
+    padding: 0 9px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .app-menu-quick-settings:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  .menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .menu-item {
+    width: 100%;
+    height: 31px;
+    padding: 0 9px;
+    gap: 9px;
+    justify-content: flex-start;
+    border-radius: var(--radius-xs);
+    font-size: 12.5px;
+    color: var(--text);
+    text-align: left;
+  }
+  .menu-item svg.icon {
+    color: var(--text-muted);
+  }
+  .menu-item:hover svg.icon {
+    color: var(--text);
+  }
+  .menu-item.danger {
+    color: var(--ws-red);
+  }
+  .menu-item.danger svg.icon {
+    color: var(--ws-red);
+  }
+  .menu-item.danger:hover {
+    background: color-mix(in srgb, var(--ws-red) 11%, transparent);
+  }
+  .menu-kbd {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 2px;
+  }
+
+  .menu-inline-block {
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .menu-inline-head {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-faint);
+  }
+
+  .segmented {
+    display: flex;
+    width: 100%;
+    padding: 2px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    gap: 2px;
+  }
+  .seg-btn {
+    flex: 1;
+    height: 25px;
+    padding: 0 8px;
+    border-radius: var(--radius-xs);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .seg-btn:hover {
+    color: var(--text);
+    background: transparent;
+  }
+  .seg-btn.active {
+    background: var(--bg-elevated);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--border);
+  }
+
+  .menu-zoom-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+  }
+  .menu-zoom-label {
+    font-size: 12.5px;
+    color: var(--text);
+    margin-right: auto;
+  }
+  .menu-zoom-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 2px;
+  }
+  .menu-zoom-btn {
+    width: 24px;
+    height: 22px;
+    border-radius: 4px;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .menu-zoom-btn:hover:not(:disabled) {
+    background: var(--bg-elevated);
+    color: var(--text);
+  }
+  .menu-zoom-pct {
+    min-width: 44px;
+    height: 22px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .menu-zoom-pct:hover:not(:disabled) {
+    background: var(--bg-elevated);
+  }
+  .menu-fs-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .menu-fs-btn:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .menu-fs-btn.active {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  }
+  button:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+</style>
+</head>
+<body>
+<div id="menu-surface" role="menu" aria-label="Menu Chromanion"></div>
+<script>
+(() => {
+  const SVG_PATHS = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+    download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
+    puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+    shield: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>',
+    cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+    layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+  };
+
+  function iconSvg(name, cls = "") {
+    return `<svg class="icon${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${SVG_PATHS[name] || ""}</svg>`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function colorVar(color) {
+    if (!color) return "var(--ws-blue)";
+    if (String(color).startsWith("#")) return color;
+    return `var(--ws-${color})`;
+  }
+
+  function send(payload) {
+    try {
+      window.ipc.postMessage(JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function closeAndSend(payload) {
+    send({ cmd: "close_app_menu", from_blur: false });
+    send(payload);
+  }
+
+  let lastReportedHeight = 0;
+
+  function renderMenu(state) {
+    if (!state) return;
+    const html = document.documentElement;
+    html.dataset.theme = state.effective_theme || "dark";
+    html.dataset.private = state.is_private ? "true" : "false";
+    const ws = (state.workspaces || []).find(w => w.id === state.active_workspace_id) || (state.workspaces || [])[0];
+    const accentPref = (state.settings && state.settings.accent_mode) || "workspace";
+    const resolvedAccent = state.is_private
+      ? "#9d86f5"
+      : (accentPref === "workspace" ? colorVar(ws ? ws.color : "blue") : colorVar(accentPref));
+    html.style.setProperty("--accent", resolvedAccent);
+
+    const root = document.getElementById("menu-surface");
+    root.innerHTML = "";
+
+    const brandHead = document.createElement("div");
+    brandHead.className = "app-menu-brand";
+    const brandImg = document.createElement("img");
+    brandImg.src = "/logo.png";
+    brandImg.alt = "Chromanion";
+    const brandInfo = document.createElement("div");
+    brandInfo.className = "app-menu-brand-info";
+    const brandName = document.createElement("div");
+    brandName.className = "app-menu-brand-name";
+    brandName.textContent = "Chromanion";
+    const brandSub = document.createElement("div");
+    brandSub.className = "app-menu-brand-sub";
+    brandSub.textContent = state.is_private
+      ? "Navigation privée"
+      : `v${state.app_version || "0.1.0"}`;
+    brandInfo.append(brandName, brandSub);
+
+    const quickSettings = document.createElement("button");
+    quickSettings.className = "app-menu-quick-settings";
+    quickSettings.title = "Ouvrir les paramètres (Ctrl+,)";
+    quickSettings.innerHTML = `${iconSvg("settings", "icon-xs")}<span>Paramètres</span>`;
+    quickSettings.addEventListener("click", () => closeAndSend({ cmd: "open_settings", section: "resources" }));
+    brandHead.append(brandImg, brandInfo, quickSettings);
+    root.appendChild(brandHead);
+
+    const list = document.createElement("div");
+    list.className = "menu-list";
+
+    const addRow = ({ icon, label, kbd, danger, disabled, onClick }) => {
+      const b = document.createElement("button");
+      b.className = "menu-item" + (danger ? " danger" : "");
+      if (disabled) b.disabled = true;
+      b.innerHTML = `${iconSvg(icon, "icon-sm")}<span>${escapeHtml(label)}</span>${kbd ? `<span class="menu-kbd">${escapeHtml(kbd)}</span>` : ""}`;
+      if (!disabled) b.addEventListener("click", onClick);
+      list.appendChild(b);
+    };
+
+    const addDivider = () => {
+      const d = document.createElement("div");
+      d.className = "ws-divider";
+      list.appendChild(d);
+    };
+
+    addRow({ icon: "plus", label: "Nouvel onglet", kbd: "Ctrl+T", onClick: () => closeAndSend({ cmd: "new_tab" }) });
+    if (!state.is_private) {
+      addRow({
+        icon: "rotateCcw",
+        label: "Rouvrir l'onglet fermé",
+        kbd: "Ctrl+Shift+T",
+        disabled: !state.can_reopen_closed_tab,
+        onClick: () => closeAndSend({ cmd: "reopen_closed_tab" }),
+      });
+    }
+    addRow({ icon: "search", label: "Rechercher un onglet", kbd: "Ctrl+Shift+A", onClick: () => closeAndSend({ cmd: "open_tab_search" }) });
+    addRow({ icon: "window", label: "Nouvelle fenêtre", kbd: "Ctrl+N", onClick: () => closeAndSend({ cmd: "new_window", private: false }) });
+    addRow({ icon: "shield", label: "Nouvelle fenêtre privée", kbd: "Ctrl+Shift+N", onClick: () => closeAndSend({ cmd: "new_window", private: true }) });
+
+    addDivider();
+
+    // Inline Zoom + Fullscreen row (Chrome / Edge / Firefox signature control)
+    const zoomRow = document.createElement("div");
+    zoomRow.className = "menu-zoom-row";
+    const zLbl = document.createElement("span");
+    zLbl.className = "menu-zoom-label";
+    zLbl.textContent = "Zoom";
+    const zControls = document.createElement("div");
+    zControls.className = "menu-zoom-controls";
+    const zOut = document.createElement("button");
+    zOut.className = "menu-zoom-btn";
+    zOut.title = "Zoom arrière (Ctrl+-)";
+    zOut.textContent = "−";
+    zOut.disabled = !!state.active_is_internal;
+    zOut.addEventListener("click", () => send({ cmd: "zoom_out" }));
+    const zPct = document.createElement("button");
+    zPct.className = "menu-zoom-pct";
+    zPct.title = "Réinitialiser le zoom (Ctrl+0)";
+    zPct.textContent = `${state.active_zoom_percent || (state.settings && state.settings.default_zoom_percent) || 100} %`;
+    zPct.disabled = !!state.active_is_internal;
+    zPct.addEventListener("click", () => send({ cmd: "zoom_reset" }));
+    const zIn = document.createElement("button");
+    zIn.className = "menu-zoom-btn";
+    zIn.title = "Zoom avant (Ctrl++)";
+    zIn.textContent = "+";
+    zIn.disabled = !!state.active_is_internal;
+    zIn.addEventListener("click", () => send({ cmd: "zoom_in" }));
+    zControls.append(zOut, zPct, zIn);
+
+    const fsBtn = document.createElement("button");
+    fsBtn.className = "menu-fs-btn" + (state.is_fullscreen ? " active" : "");
+    fsBtn.title = state.is_fullscreen ? "Quitter le plein écran (F11)" : "Plein écran (F11)";
+    fsBtn.innerHTML = iconSvg("maximize", "icon-xs");
+    fsBtn.addEventListener("click", () => closeAndSend({ cmd: "toggle_fullscreen" }));
+
+    zoomRow.append(zLbl, zControls, fsBtn);
+    list.appendChild(zoomRow);
+
+    if (!state.active_is_internal) {
+      addRow({ icon: "printer", label: "Imprimer…", kbd: "Ctrl+P", onClick: () => closeAndSend({ cmd: "print_page" }) });
+      if (state.settings && state.settings.enable_devtools !== false) {
+        addRow({ icon: "code", label: "Outils de développement", kbd: "F12", onClick: () => closeAndSend({ cmd: "open_devtools" }) });
+      }
+    }
+
+    addDivider();
+
+    addRow({ icon: "star", label: "Favoris", kbd: "Ctrl+Shift+O", onClick: () => closeAndSend({ cmd: "open_bookmarks" }) });
+    addRow({
+      icon: "layout",
+      label: state.settings.show_bookmarks_bar ? "Masquer la barre de favoris" : "Afficher la barre de favoris",
+      kbd: "Ctrl+Shift+B",
+      onClick: () => closeAndSend({ cmd: "set_show_bookmarks_bar", show: !state.settings.show_bookmarks_bar }),
+    });
+    addRow({ icon: "clock", label: "Historique", kbd: "Ctrl+H", onClick: () => closeAndSend({ cmd: "open_history" }) });
+    addRow({
+      icon: "download",
+      label: state.active_downloads > 0 ? `Téléchargements (${state.active_downloads})` : "Téléchargements",
+      kbd: "Ctrl+J",
+      onClick: () => closeAndSend({ cmd: "open_downloads" }),
+    });
+    if (!state.is_private) {
+      addRow({ icon: "puzzle", label: "Extensions", onClick: () => closeAndSend({ cmd: "open_settings", section: "extensions" }) });
+    }
+
+    addDivider();
+
+    const quickBlock = document.createElement("div");
+    quickBlock.className = "menu-inline-block";
+
+    const addSeg = (title, options, activeId, onSelect) => {
+      const head = document.createElement("div");
+      head.className = "menu-inline-head";
+      head.textContent = title;
+      const seg = document.createElement("div");
+      seg.className = "segmented";
+      options.forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (activeId === opt.id ? " active" : "");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => onSelect(opt.id));
+        seg.appendChild(b);
+      });
+      quickBlock.append(head, seg);
+    };
+
+    addSeg(
+      "Disposition",
+      [{ id: "left", label: "Gauche" }, { id: "right", label: "Droite" }, { id: "top", label: "Haut" }],
+      state.settings.layout || "left",
+      (layout) => send({ cmd: "set_layout", layout })
+    );
+    addSeg(
+      "Espaces",
+      [{ id: "selector", label: "Sélecteur" }, { id: "sidebar", label: "Barre d'icônes" }],
+      state.settings.workspace_display || "selector",
+      (display) => send({ cmd: "set_workspace_display", display })
+    );
+    addSeg(
+      "Thème",
+      [{ id: "system", label: "Auto" }, { id: "light", label: "Clair" }, { id: "dark", label: "Sombre" }],
+      state.settings.theme || "system",
+      (theme) => send({ cmd: "set_theme", theme })
+    );
+    list.appendChild(quickBlock);
+
+    addDivider();
+
+    const ramTxt = state.ram_mb > 0 ? `${state.ram_mb} Mo` : `${state.loaded_tabs} actif${state.loaded_tabs > 1 ? "s" : ""}`;
+    addRow({ icon: "cpu", label: "Ressources & mémoire", kbd: ramTxt, onClick: () => closeAndSend({ cmd: "open_settings", section: "resources" }) });
+    if (state.loaded_tabs > (state.active_is_internal ? 0 : 1)) {
+      addRow({ icon: "moon", label: "Mettre les onglets en veille", onClick: () => closeAndSend({ cmd: "unload_other_tabs" }) });
+    }
+    addRow({ icon: "settings", label: "Paramètres", kbd: "Ctrl+,", onClick: () => closeAndSend({ cmd: "open_settings", section: "resources" }) });
+    addRow({ icon: "x", label: "Fermer la fenêtre", kbd: "Ctrl+Shift+W", danger: true, onClick: () => closeAndSend({ cmd: "close_window" }) });
+
+    root.appendChild(list);
+
+    requestAnimationFrame(() => {
+      // Measure natural height without forcing artificial scroll
+      const prevH = root.style.height;
+      root.style.height = "auto";
+      const naturalH = Math.ceil(root.scrollHeight + 2);
+      root.style.height = prevH;
+      if (naturalH > 100 && Math.abs(naturalH - lastReportedHeight) > 1) {
+        lastReportedHeight = naturalH;
+        send({ cmd: "resize_app_menu", height: naturalH });
+      }
+    });
+  }
+
+  window.__chromanionMenuRender = renderMenu;
+
+  window.addEventListener("blur", () => {
+    send({ cmd: "close_app_menu", from_blur: true });
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_app_menu", from_blur: false });
+    }
+  });
+
+  send({ cmd: "app_menu_ready" });
+})();
+</script>
+</body>
+</html>

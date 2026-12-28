@@ -129,6 +129,98 @@ pub fn is_url_excluded_from_memory_saver(url: &str, excluded_domains: &[String])
     })
 }
 
+/// Normalizes a configured home page URL. Empty or invalid values fall back to `chromanion://newtab`.
+pub fn normalize_home_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(NEWTAB_URL) {
+        return NEWTAB_URL.to_string();
+    }
+    if trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("chromanion://")
+        || trimmed.starts_with("file://")
+    {
+        return trimmed.to_string();
+    }
+    if !trimmed.chars().any(char::is_whitespace) && trimmed.contains('.') {
+        return format!("https://{trimmed}");
+    }
+    NEWTAB_URL.to_string()
+}
+
+/// Returns `true` if `host` is a local or private network address that should never be forced to HTTPS.
+pub fn is_local_or_private_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let bare = h.trim_start_matches('[').trim_end_matches(']');
+    if bare == "localhost"
+        || bare == "127.0.0.1"
+        || bare == "::1"
+        || bare.ends_with(".localhost")
+        || bare.ends_with(".local")
+        || bare.ends_with(".internal")
+    {
+        return true;
+    }
+    if bare.starts_with("127.") || bare.starts_with("10.") || bare.starts_with("192.168.") {
+        return true;
+    }
+    if let Some(rest) = bare.strip_prefix("172.") {
+        if let Some(oct2) = rest.split('.').next().and_then(|p| p.parse::<u8>().ok()) {
+            if (16..=31).contains(&oct2) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Upgrades an external `http://` URL to `https://` when HTTPS-Only mode is active,
+/// exempting localhost, `.local`, and private LAN addresses.
+pub fn upgrade_url_https_if_needed(url: &str, https_only: bool) -> String {
+    if !https_only {
+        return url.to_string();
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return url.to_string();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host_port.starts_with('[') {
+        host_port
+            .find(']')
+            .map(|i| &host_port[..=i])
+            .unwrap_or(host_port)
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    if host.is_empty() || is_local_or_private_host(host) {
+        return url.to_string();
+    }
+    format!("https://{rest}")
+}
+
+pub const ZOOM_STEPS: &[u16] = &[50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+/// Steps a zoom percentage up (`delta > 0`) or down (`delta < 0`) along standard browser zoom stops.
+pub fn step_zoom_percent(current: u16, delta: i32) -> u16 {
+    if delta > 0 {
+        ZOOM_STEPS
+            .iter()
+            .copied()
+            .find(|&z| z > current)
+            .unwrap_or(*ZOOM_STEPS.last().unwrap())
+    } else if delta < 0 {
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|&z| z < current)
+            .unwrap_or(*ZOOM_STEPS.first().unwrap())
+    } else {
+        current.clamp(50, 300)
+    }
+}
+
 /// Cleans and deduplicates configured startup page URLs (max 20).
 pub fn normalize_startup_urls(raw_urls: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
@@ -215,6 +307,14 @@ pub enum NewTabPosition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum CloseTabFocus {
+    #[default]
+    Adjacent,
+    LastActive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum TrackingPreventionLevel {
     None,
     Basic,
@@ -251,6 +351,10 @@ pub struct Tab {
     #[serde(skip)]
     pub is_audible: bool,
     #[serde(skip)]
+    pub is_muted: bool,
+    #[serde(skip)]
+    pub zoom_percent: Option<u16>,
+    #[serde(skip)]
     pub auto_unloaded: bool,
 }
 
@@ -266,6 +370,8 @@ impl Tab {
             load_state: TabLoadState::Internal,
             last_active_at: Some(Instant::now()),
             is_audible: false,
+            is_muted: false,
+            zoom_percent: None,
             auto_unloaded: false,
         }
     }
@@ -305,6 +411,8 @@ impl Tab {
                 Some(Instant::now())
             },
             is_audible: false,
+            is_muted: false,
+            zoom_percent: None,
             auto_unloaded: false,
         }
     }
@@ -411,10 +519,53 @@ pub struct BrowserSettings {
     pub enable_devtools: bool,
     #[serde(default = "default_true")]
     pub enable_pinch_zoom: bool,
+    // Toolbar, appearance & web content options
+    #[serde(default)]
+    pub show_home_button: bool,
+    #[serde(default = "default_home_url")]
+    pub home_url: String,
+    #[serde(default)]
+    pub show_full_url: bool,
+    #[serde(default)]
+    pub web_color_scheme: ThemePreference,
+    // Tab behavior, omnibox & downloads options
+    #[serde(default)]
+    pub close_tab_focus: CloseTabFocus,
+    #[serde(default)]
+    pub double_click_close_tab: bool,
+    #[serde(default)]
+    pub confirm_close_multiple_tabs: bool,
+    #[serde(default)]
+    pub auto_open_downloads: bool,
+    #[serde(default = "default_true")]
+    pub autocomplete_bookmarks: bool,
+    #[serde(default = "default_true")]
+    pub autocomplete_history: bool,
+    #[serde(default = "default_true")]
+    pub autocomplete_open_tabs: bool,
+    // Security, engine & auto-cleanup options
+    #[serde(default)]
+    pub https_only_mode: bool,
+    #[serde(default)]
+    pub block_popups: bool,
+    #[serde(default = "default_true")]
+    pub enable_javascript: bool,
+    #[serde(default = "default_true")]
+    pub enable_swipe_navigation: bool,
+    #[serde(default)]
+    pub clear_on_exit_history: bool,
+    #[serde(default)]
+    pub clear_on_exit_cookies: bool,
+    #[serde(default)]
+    pub clear_on_exit_cache: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_home_url() -> String {
+    NEWTAB_URL.to_string()
 }
 
 fn default_accent_mode() -> String {
@@ -466,6 +617,24 @@ impl Default for BrowserSettings {
             show_link_status_bar: true,
             enable_devtools: true,
             enable_pinch_zoom: true,
+            show_home_button: false,
+            home_url: default_home_url(),
+            show_full_url: false,
+            web_color_scheme: ThemePreference::System,
+            close_tab_focus: CloseTabFocus::Adjacent,
+            double_click_close_tab: false,
+            confirm_close_multiple_tabs: false,
+            auto_open_downloads: false,
+            autocomplete_bookmarks: true,
+            autocomplete_history: true,
+            autocomplete_open_tabs: true,
+            https_only_mode: false,
+            block_popups: false,
+            enable_javascript: true,
+            enable_swipe_navigation: true,
+            clear_on_exit_history: false,
+            clear_on_exit_cookies: false,
+            clear_on_exit_cache: false,
         }
     }
 }
@@ -475,6 +644,7 @@ impl BrowserSettings {
         self.default_zoom_percent = self.default_zoom_percent.clamp(50, 200);
         self.accent_mode = normalize_accent_mode(&self.accent_mode)
             .unwrap_or_else(default_accent_mode);
+        self.home_url = normalize_home_url(&self.home_url);
         let mut clean_domains = Vec::new();
         for raw in std::mem::take(&mut self.memory_saver_excluded_domains) {
             if let Some(d) = normalize_domain_pattern(&raw) {
@@ -769,6 +939,8 @@ impl SessionState {
                     };
                     tab.last_active_at = None;
                     tab.is_audible = false;
+                    tab.is_muted = false;
+                    tab.zoom_percent = None;
                     tab.auto_unloaded = false;
                 }
             }
@@ -1294,6 +1466,7 @@ impl SessionState {
             None
         };
 
+        let focus_mode = self.settings.close_tab_focus;
         let Some(win) = self.window_mut(win_id) else {
             return (None, StateMutation::default());
         };
@@ -1312,7 +1485,18 @@ impl SessionState {
             win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
             win.workspaces[wi].active_tab_id = Some(rep_id);
         } else if was_active {
-            let next_idx = ti.min(win.workspaces[wi].tabs.len() - 1);
+            let next_idx = if focus_mode == CloseTabFocus::LastActive {
+                win.workspaces[wi]
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, t)| t.last_active_at.map(|ts| (idx, ts)))
+                    .max_by_key(|(_, ts)| *ts)
+                    .map(|(idx, _)| idx)
+                    .unwrap_or_else(|| ti.min(win.workspaces[wi].tabs.len() - 1))
+            } else {
+                ti.min(win.workspaces[wi].tabs.len() - 1)
+            };
             let next_id = win.workspaces[wi].tabs[next_idx].id;
             win.workspaces[wi].active_tab_id = Some(next_id);
             win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
@@ -1330,6 +1514,169 @@ impl SessionState {
                 ..Default::default()
             },
         )
+    }
+
+    /// Duplicates `tab_id` right next to it (clamped past pinned tabs) and activates the duplicate.
+    /// Returns `(Some((win_id, new_tab_id)), mutation)`.
+    pub fn duplicate_tab(&mut self, tab_id: u64) -> (Option<(u64, u64)>, StateMutation) {
+        let Some((win_id, ws_id, url)) = self
+            .find_tab(tab_id)
+            .map(|(w, ws, t)| (w, ws, t.url.clone()))
+        else {
+            return (None, StateMutation::default());
+        };
+        let (new_id, mutation) = self.open_tab_after(win_id, ws_id, tab_id, url, false);
+        (Some((win_id, new_id)), mutation)
+    }
+
+    /// Closes all unpinned tabs in the same workspace except `keep_tab_id`.
+    /// Returns `(win_id, closed_external_records, mutation)`.
+    pub fn close_other_tabs(
+        &mut self,
+        keep_tab_id: u64,
+    ) -> (Option<u64>, Vec<(String, String)>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(keep_tab_id) else {
+            return (None, Vec::new(), StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, Vec::new(), StateMutation::default());
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) else {
+            return (Some(win_id), Vec::new(), StateMutation::default());
+        };
+
+        let mut destroy_webviews = Vec::new();
+        let mut closed_records = Vec::new();
+        let prev_active = ws.active_tab_id;
+        ws.tabs.retain(|t| {
+            if t.id == keep_tab_id || t.pinned {
+                true
+            } else {
+                destroy_webviews.push(t.id);
+                if !t.is_internal() {
+                    closed_records.push((t.url.clone(), t.display_title()));
+                }
+                false
+            }
+        });
+
+        if destroy_webviews.is_empty() {
+            return (Some(win_id), Vec::new(), StateMutation::default());
+        }
+
+        let active_missing = prev_active
+            .map(|aid| !ws.tabs.iter().any(|t| t.id == aid))
+            .unwrap_or(true);
+        if active_missing {
+            ws.active_tab_id = Some(keep_tab_id);
+            if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == keep_tab_id) {
+                tab.last_active_at = Some(Instant::now());
+                tab.auto_unloaded = false;
+            }
+        }
+        let affected_active_ws = ws.id == win.active_workspace_id;
+
+        (
+            Some(win_id),
+            closed_records,
+            StateMutation {
+                destroy_webviews,
+                active_tab_changed: active_missing && affected_active_ws,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Closes all unpinned tabs positioned after `anchor_tab_id` in the same workspace.
+    /// Returns `(win_id, closed_external_records, mutation)`.
+    pub fn close_tabs_to_right(
+        &mut self,
+        anchor_tab_id: u64,
+    ) -> (Option<u64>, Vec<(String, String)>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(anchor_tab_id) else {
+            return (None, Vec::new(), StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, Vec::new(), StateMutation::default());
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) else {
+            return (Some(win_id), Vec::new(), StateMutation::default());
+        };
+        let Some(anchor_pos) = ws.tabs.iter().position(|t| t.id == anchor_tab_id) else {
+            return (Some(win_id), Vec::new(), StateMutation::default());
+        };
+
+        let mut destroy_webviews = Vec::new();
+        let mut closed_records = Vec::new();
+        let prev_active = ws.active_tab_id;
+        let mut idx = 0usize;
+        ws.tabs.retain(|t| {
+            let cur = idx;
+            idx += 1;
+            if cur <= anchor_pos || t.pinned {
+                true
+            } else {
+                destroy_webviews.push(t.id);
+                if !t.is_internal() {
+                    closed_records.push((t.url.clone(), t.display_title()));
+                }
+                false
+            }
+        });
+
+        if destroy_webviews.is_empty() {
+            return (Some(win_id), Vec::new(), StateMutation::default());
+        }
+
+        let active_missing = prev_active
+            .map(|aid| !ws.tabs.iter().any(|t| t.id == aid))
+            .unwrap_or(true);
+        if active_missing {
+            ws.active_tab_id = Some(anchor_tab_id);
+            if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == anchor_tab_id) {
+                tab.last_active_at = Some(Instant::now());
+                tab.auto_unloaded = false;
+            }
+        }
+        let affected_active_ws = ws.id == win.active_workspace_id;
+
+        (
+            Some(win_id),
+            closed_records,
+            StateMutation {
+                destroy_webviews,
+                active_tab_changed: active_missing && affected_active_ws,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn set_tab_muted(&mut self, tab_id: u64, muted: bool) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.is_muted != muted {
+            tab.is_muted = muted;
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+
+    pub fn set_tab_zoom(&mut self, tab_id: u64, zoom: Option<u16>) -> Option<(u64, u16)> {
+        let default_zoom = self.settings.default_zoom_percent;
+        let clamped = zoom.map(|z| z.clamp(50, 300));
+        let normalized = clamped.filter(|&z| z != default_zoom);
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        tab.zoom_percent = normalized;
+        Some((win_id, normalized.unwrap_or(default_zoom)))
+    }
+
+    pub fn effective_tab_zoom(&self, tab: &Tab) -> u16 {
+        tab.zoom_percent
+            .unwrap_or(self.settings.default_zoom_percent)
+            .clamp(50, 300)
     }
 
     pub fn unload_tab(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
@@ -2636,5 +2983,82 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn https_only_upgrade_and_zoom_steps_work_correctly() {
+        assert_eq!(
+            upgrade_url_https_if_needed("http://example.com/path?a=1", true),
+            "https://example.com/path?a=1"
+        );
+        assert_eq!(
+            upgrade_url_https_if_needed("http://example.com/path", false),
+            "http://example.com/path"
+        );
+        // Local & private addresses must NEVER be forced to HTTPS
+        assert_eq!(
+            upgrade_url_https_if_needed("http://127.0.0.1:8080/page", true),
+            "http://127.0.0.1:8080/page"
+        );
+        assert_eq!(
+            upgrade_url_https_if_needed("http://localhost:3000", true),
+            "http://localhost:3000"
+        );
+        assert_eq!(
+            upgrade_url_https_if_needed("http://192.168.1.10/admin", true),
+            "http://192.168.1.10/admin"
+        );
+        assert_eq!(
+            upgrade_url_https_if_needed("http://printer.local/status", true),
+            "http://printer.local/status"
+        );
+
+        assert_eq!(step_zoom_percent(100, 1), 110);
+        assert_eq!(step_zoom_percent(100, -1), 90);
+        assert_eq!(step_zoom_percent(300, 1), 300);
+        assert_eq!(step_zoom_percent(50, -1), 50);
+        assert_eq!(normalize_home_url("wikipedia.org"), "https://wikipedia.org");
+        assert_eq!(normalize_home_url(""), NEWTAB_URL);
+    }
+
+    #[test]
+    fn duplicate_close_other_close_right_and_last_active_focus() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let t0 = state.window(w1).unwrap().active_tab_id().unwrap();
+        let (t1, _) = state.open_tab(w1, ws, "https://one.example".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://two.example".into(), false);
+        let (t3, _) = state.open_tab(w1, ws, "https://three.example".into(), false);
+        state.toggle_pin_tab(t0);
+
+        // Duplicate t1 -> placed directly after t1 and becomes active
+        let (dup_info, dup_m) = state.duplicate_tab(t1);
+        let (_, dup_id) = dup_info.unwrap();
+        assert!(dup_m.active_tab_changed);
+        assert_eq!(state.find_tab(dup_id).unwrap().2.url, "https://one.example");
+
+        // Close tabs to right of dup_id -> closes t2 and t3, preserves pinned t0 and t1/dup_id
+        let (_, closed_r, m_r) = state.close_tabs_to_right(dup_id);
+        assert_eq!(m_r.destroy_webviews, vec![t2, t3]);
+        assert_eq!(closed_r.len(), 2);
+
+        // Close other tabs keeping t1 -> closes dup_id, preserves pinned t0 and t1
+        let (_, closed_o, m_o) = state.close_other_tabs(t1);
+        assert_eq!(m_o.destroy_webviews, vec![dup_id]);
+        assert_eq!(closed_o.len(), 1);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t1));
+
+        // CloseTabFocus::LastActive returns to the most recently active remaining tab
+        state.settings.close_tab_focus = CloseTabFocus::LastActive;
+        let (ta, _) = state.open_tab(w1, ws, "https://a.example".into(), false);
+        let (tb, _) = state.open_tab(w1, ws, "https://b.example".into(), false);
+        let now = Instant::now();
+        state.find_tab_mut(t0).unwrap().2.last_active_at = Some(now - Duration::from_secs(60));
+        state.find_tab_mut(t1).unwrap().2.last_active_at = Some(now - Duration::from_secs(5));
+        state.find_tab_mut(ta).unwrap().2.last_active_at = Some(now - Duration::from_secs(30));
+        state.find_tab_mut(tb).unwrap().2.last_active_at = Some(now);
+        state.close_tab(tb);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t1));
     }
 }

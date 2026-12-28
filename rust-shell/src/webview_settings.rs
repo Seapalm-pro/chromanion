@@ -1,25 +1,89 @@
 use crate::places::ClearHistoryRange;
-use crate::state::{BrowserSettings, TrackingPreventionLevel};
+use crate::state::{BrowserSettings, ThemePreference, TrackingPreventionLevel};
 use wry::WebView;
 
-/// Applies per-WebView engine preferences (default zoom, link status bar, DevTools,
-/// native autofill/password save, pinch zoom) to a content tab WebView.
-pub fn apply_tab_webview_settings(webview: &WebView, settings: &BrowserSettings) {
-    let factor = (settings.default_zoom_percent.clamp(50, 200) as f64) / 100.0;
+/// Applies per-WebView engine preferences (zoom, mute, JavaScript, swipe navigation,
+/// link status bar, DevTools, native autofill/password save, pinch zoom) to a content tab WebView.
+pub fn apply_tab_webview_settings(
+    webview: &WebView,
+    settings: &BrowserSettings,
+    tab_zoom_override: Option<u16>,
+    tab_muted: bool,
+) {
+    let effective_zoom = tab_zoom_override
+        .unwrap_or(settings.default_zoom_percent)
+        .clamp(50, 300);
+    let factor = (effective_zoom as f64) / 100.0;
     let _ = webview.zoom(factor);
 
     #[cfg(target_os = "windows")]
-    native::apply_tab_com_settings(webview, settings);
-}
-
-/// Applies profile-wide WebView2 privacy & autofill preferences (Tracking Prevention,
-/// profile autofill & password autosave).
-pub fn apply_profile_privacy_settings(host_webview: &WebView, settings: &BrowserSettings) {
-    #[cfg(target_os = "windows")]
-    native::apply_profile_com_settings(host_webview, settings);
+    native::apply_tab_com_settings(webview, settings, tab_muted);
 
     #[cfg(not(target_os = "windows"))]
-    let _ = (host_webview, settings);
+    let _ = tab_muted;
+}
+
+/// Applies per-tab zoom factor immediately on a loaded WebView.
+pub fn apply_tab_zoom(webview: &WebView, percent: u16) {
+    let factor = (percent.clamp(50, 300) as f64) / 100.0;
+    let _ = webview.zoom(factor);
+}
+
+/// Sets native WebView2 audio mute state (`ICoreWebView2_8::SetIsMuted`) on a tab WebView.
+pub fn set_webview_muted(webview: &WebView, muted: bool) {
+    #[cfg(target_os = "windows")]
+    native::set_webview_muted_com(webview, muted);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (webview, muted);
+}
+
+/// Opens the native WebView2 DevTools inspector (`ICoreWebView2::OpenDevToolsWindow`).
+pub fn open_webview_devtools(webview: &WebView) {
+    #[cfg(target_os = "windows")]
+    native::open_devtools_com(webview);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = webview;
+}
+
+/// Opens the native WebView2 Print dialog (`ICoreWebView2_16::ShowPrintUI`), falling back to JS `window.print()`.
+pub fn print_webview(webview: &WebView) {
+    #[cfg(target_os = "windows")]
+    if native::show_print_ui_com(webview) {
+        return;
+    }
+    let _ = webview.evaluate_script("window.print();");
+}
+
+/// Opens Windows Default Apps settings so the user can configure Chromanion as default browser.
+pub fn open_default_apps_settings() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg("ms-settings:defaultapps")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Impossible d'ouvrir les paramètres Windows : {e}"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Non supporté sur cette plateforme.".to_string())
+    }
+}
+
+/// Applies profile-wide WebView2 privacy, color scheme & autofill preferences
+/// (Tracking Prevention, PreferredColorScheme, profile autofill & password autosave).
+pub fn apply_profile_privacy_settings(
+    host_webview: &WebView,
+    settings: &BrowserSettings,
+    system_dark: bool,
+) {
+    #[cfg(target_os = "windows")]
+    native::apply_profile_com_settings(host_webview, settings, system_dark);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (host_webview, settings, system_dark);
 }
 
 /// Clears selected WebView2 browsing data kinds asynchronously on the active profile.
@@ -78,13 +142,16 @@ mod native {
         Microsoft::Web::WebView2::Win32::{
             GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2Profile2,
             ICoreWebView2Profile3, ICoreWebView2Profile6, ICoreWebView2Settings4,
-            ICoreWebView2Settings5, ICoreWebView2_13, COREWEBVIEW2_BROWSING_DATA_KINDS,
+            ICoreWebView2Settings5, ICoreWebView2Settings6, ICoreWebView2_13, ICoreWebView2_16,
+            ICoreWebView2_8, COREWEBVIEW2_BROWSING_DATA_KINDS,
             COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES,
             COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL,
             COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE,
+            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BASIC,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE,
@@ -94,26 +161,68 @@ mod native {
     use windows::core::{Interface, PCWSTR, PWSTR};
     use wry::WebViewExtWindows;
 
-    pub fn apply_tab_com_settings(webview: &WebView, settings: &BrowserSettings) {
+    pub fn apply_tab_com_settings(
+        webview: &WebView,
+        settings: &BrowserSettings,
+        tab_muted: bool,
+    ) {
         let wv = webview.webview();
         unsafe {
-            let Ok(s) = wv.Settings() else {
-                return;
-            };
-            let _ = s.SetIsStatusBarEnabled(settings.show_link_status_bar);
-            let _ = s.SetAreDevToolsEnabled(settings.enable_devtools);
+            if let Ok(s) = wv.Settings() {
+                let _ = s.SetIsStatusBarEnabled(settings.show_link_status_bar);
+                let _ = s.SetAreDevToolsEnabled(settings.enable_devtools);
+                let _ = s.SetIsScriptEnabled(settings.enable_javascript);
 
-            if let Ok(s4) = s.cast::<ICoreWebView2Settings4>() {
-                let _ = s4.SetIsGeneralAutofillEnabled(settings.enable_native_autofill);
-                let _ = s4.SetIsPasswordAutosaveEnabled(settings.enable_native_password_save);
+                if let Ok(s4) = s.cast::<ICoreWebView2Settings4>() {
+                    let _ = s4.SetIsGeneralAutofillEnabled(settings.enable_native_autofill);
+                    let _ = s4.SetIsPasswordAutosaveEnabled(settings.enable_native_password_save);
+                }
+                if let Ok(s5) = s.cast::<ICoreWebView2Settings5>() {
+                    let _ = s5.SetIsPinchZoomEnabled(settings.enable_pinch_zoom);
+                }
+                if let Ok(s6) = s.cast::<ICoreWebView2Settings6>() {
+                    let _ = s6.SetIsSwipeNavigationEnabled(settings.enable_swipe_navigation);
+                }
             }
-            if let Ok(s5) = s.cast::<ICoreWebView2Settings5>() {
-                let _ = s5.SetIsPinchZoomEnabled(settings.enable_pinch_zoom);
+            if let Ok(wv8) = wv.cast::<ICoreWebView2_8>() {
+                let _ = wv8.SetIsMuted(tab_muted);
             }
         }
     }
 
-    pub fn apply_profile_com_settings(host_webview: &WebView, settings: &BrowserSettings) {
+    pub fn set_webview_muted_com(webview: &WebView, muted: bool) {
+        let wv = webview.webview();
+        unsafe {
+            if let Ok(wv8) = wv.cast::<ICoreWebView2_8>() {
+                let _ = wv8.SetIsMuted(muted);
+            }
+        }
+    }
+
+    pub fn open_devtools_com(webview: &WebView) {
+        let wv = webview.webview();
+        unsafe {
+            let _ = wv.OpenDevToolsWindow();
+        }
+    }
+
+    pub fn show_print_ui_com(webview: &WebView) -> bool {
+        let wv = webview.webview();
+        unsafe {
+            if let Ok(wv16) = wv.cast::<ICoreWebView2_16>() {
+                return wv16
+                    .ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)
+                    .is_ok();
+            }
+        }
+        false
+    }
+
+    pub fn apply_profile_com_settings(
+        host_webview: &WebView,
+        settings: &BrowserSettings,
+        system_dark: bool,
+    ) {
         let wv = host_webview.webview();
         unsafe {
             let Ok(wv13) = wv.cast::<ICoreWebView2_13>() else {
@@ -122,6 +231,23 @@ mod native {
             let Ok(profile) = wv13.Profile() else {
                 return;
             };
+
+            let scheme = match settings.web_color_scheme {
+                ThemePreference::Light => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+                ThemePreference::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+                ThemePreference::System => match settings.theme {
+                    ThemePreference::Light => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+                    ThemePreference::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+                    ThemePreference::System => {
+                        if system_dark {
+                            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
+                        } else {
+                            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO
+                        }
+                    }
+                },
+            };
+            let _ = profile.SetPreferredColorScheme(scheme);
 
             if let Ok(p3) = profile.cast::<ICoreWebView2Profile3>() {
                 let level = match settings.tracking_prevention {

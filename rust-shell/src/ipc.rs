@@ -4,8 +4,8 @@ use crate::favicons::FaviconStore;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
-    BrowserSettings, LayoutMode, NewTabPosition, SessionState, StartupBehavior, TabLoadState,
-    ThemePreference, TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
+    BrowserSettings, CloseTabFocus, LayoutMode, NewTabPosition, SessionState, StartupBehavior,
+    TabLoadState, ThemePreference, TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -21,6 +21,14 @@ pub enum FromUi {
     Back,
     Forward,
     Reload,
+    HardReload,
+    ReloadTab {
+        tab_id: u64,
+    },
+    GoHome {
+        #[serde(default)]
+        background: bool,
+    },
     NewTab {
         url: Option<String>,
         background: Option<bool>,
@@ -31,6 +39,29 @@ pub enum FromUi {
     CloseTab {
         tab_id: u64,
     },
+    DuplicateTab {
+        tab_id: u64,
+    },
+    ToggleMuteTab {
+        tab_id: u64,
+    },
+    CloseOtherTabs {
+        tab_id: u64,
+    },
+    CloseTabsToRight {
+        tab_id: u64,
+    },
+    ReopenClosedTab,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    ToggleFullscreen,
+    PrintPage,
+    OpenDevTools,
+    ViewPageSource,
+    OpenTabSearch,
+    AllowBlockedPopup,
+    ForceCloseWindow,
     UnloadTab {
         tab_id: u64,
     },
@@ -69,6 +100,15 @@ pub enum FromUi {
         direction: String,
     },
     OpenWindowSystemMenu,
+    ToggleAppMenu,
+    CloseAppMenu {
+        #[serde(default)]
+        from_blur: bool,
+    },
+    AppMenuReady,
+    ResizeAppMenu {
+        height: f64,
+    },
     FocusWindow {
         window_id: u64,
     },
@@ -147,7 +187,48 @@ pub enum FromUi {
         show_link_status_bar: bool,
         enable_devtools: bool,
         enable_pinch_zoom: bool,
+        #[serde(default)]
+        https_only_mode: bool,
+        #[serde(default)]
+        block_popups: bool,
+        #[serde(default = "default_ipc_true")]
+        enable_javascript: bool,
+        #[serde(default = "default_ipc_true")]
+        enable_swipe_navigation: bool,
+        #[serde(default)]
+        clear_on_exit_history: bool,
+        #[serde(default)]
+        clear_on_exit_cookies: bool,
+        #[serde(default)]
+        clear_on_exit_cache: bool,
     },
+    SetToolbarPrefs {
+        show_home_button: bool,
+        home_url: String,
+        show_full_url: bool,
+        web_color_scheme: ThemePreference,
+    },
+    SetTabBehaviorPrefs {
+        new_tab_position: NewTabPosition,
+        close_tab_focus: CloseTabFocus,
+        double_click_close_tab: bool,
+        confirm_close_multiple_tabs: bool,
+        auto_open_downloads: bool,
+    },
+    SetAutocompletePrefs {
+        bookmarks: bool,
+        history: bool,
+        open_tabs: bool,
+    },
+    ExportBookmarksHtml,
+    ImportBookmarksHtml {
+        html: String,
+    },
+    ExportSettingsJson,
+    ImportSettingsJson {
+        json: String,
+    },
+    OpenDefaultAppsSettings,
     ClearBrowsingData {
         range: ClearHistoryRange,
         clear_history: bool,
@@ -248,6 +329,10 @@ pub enum FromUi {
     },
 }
 
+fn default_ipc_true() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum FromContent {
@@ -265,6 +350,8 @@ pub struct UiTab {
     pub favicon_key: Option<String>,
     pub load_state: TabLoadState,
     pub is_audible: bool,
+    pub is_muted: bool,
+    pub zoom_percent: Option<u16>,
     pub auto_unloaded: bool,
     pub sleep_in_secs: Option<u64>,
 }
@@ -326,7 +413,13 @@ pub struct UiSnapshot {
     pub window_id: u64,
     pub is_private: bool,
     pub is_maximized: bool,
+    pub is_fullscreen: bool,
     pub is_focused: bool,
+    pub app_menu_open: bool,
+    pub active_zoom_percent: u16,
+    pub can_reopen_closed_tab: bool,
+    pub recently_closed_count: usize,
+    pub blocked_popup_url: Option<String>,
     pub window_count: usize,
     pub private_window_count: usize,
     pub windows: Vec<UiWindowSummary>,
@@ -384,7 +477,11 @@ impl UiSnapshot {
         settings_status: Option<&str>,
         awaiting_focus: bool,
         is_maximized: bool,
+        is_fullscreen: bool,
         is_focused: bool,
+        app_menu_open: bool,
+        recently_closed_count: usize,
+        blocked_popup_url: Option<&str>,
         auto_unloaded_count: usize,
         resources: ResourceSnapshot,
     ) -> Option<Self> {
@@ -413,6 +510,9 @@ impl UiSnapshot {
             .map(|t| t.display_title())
             .unwrap_or_else(|| "Chromanion".to_string());
         let active_is_internal = active_tab.map(|t| t.is_internal()).unwrap_or(true);
+        let active_zoom_percent = active_tab
+            .map(|t| session.effective_tab_zoom(t))
+            .unwrap_or(session.settings.default_zoom_percent);
         let (total_tabs, loaded_tabs, deferred_tabs) = win.tab_counts();
 
         let store_listing_id = if !win.is_private
@@ -454,6 +554,8 @@ impl UiSnapshot {
                             favicon_key,
                             load_state: t.load_state,
                             is_audible: t.is_audible,
+                            is_muted: t.is_muted,
+                            zoom_percent: t.zoom_percent,
                             auto_unloaded: t.auto_unloaded,
                             sleep_in_secs: win.seconds_until_sleep(&session.settings, t, now),
                         }
@@ -558,7 +660,13 @@ impl UiSnapshot {
             window_id: win.id,
             is_private: win.is_private,
             is_maximized,
+            is_fullscreen,
             is_focused,
+            app_menu_open,
+            active_zoom_percent,
+            can_reopen_closed_tab: !win.is_private && recently_closed_count > 0,
+            recently_closed_count: if win.is_private { 0 } else { recently_closed_count },
+            blocked_popup_url: blocked_popup_url.map(|s| s.to_string()),
             window_count: session.windows.len(),
             private_window_count: session.private_window_count(),
             windows,

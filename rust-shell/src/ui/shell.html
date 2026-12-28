@@ -472,7 +472,8 @@
     display: flex;
     pointer-events: auto;
   }
-  html[data-maximized="true"] #win-resize-top {
+  html[data-maximized="true"] #win-resize-top,
+  html[data-fullscreen="true"] #win-resize-top {
     display: none;
   }
   .win-resize-nw {
@@ -1356,10 +1357,21 @@
   }
 
   .tab-audio {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-xs);
     color: var(--accent);
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     flex-shrink: 0;
+  }
+  .tab-audio:hover {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .tab-audio.muted {
+    color: var(--text-faint);
   }
 
   .tab-sleep-mark {
@@ -1834,6 +1846,86 @@
   }
   .omnibox-input::placeholder {
     color: var(--text-faint);
+  }
+
+  #btn-home {
+    display: none;
+  }
+  #btn-home.visible {
+    display: inline-flex;
+  }
+
+  .omnibox-pill-btn {
+    display: none;
+    align-items: center;
+    gap: 4px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .omnibox-pill-btn.visible {
+    display: inline-flex;
+  }
+  .omnibox-pill-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .omnibox-pill-btn.warn {
+    color: var(--ws-amber);
+    border-color: color-mix(in srgb, var(--ws-amber) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+  }
+
+  .tab-search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 360px;
+    overflow-y: auto;
+    margin-top: 8px;
+  }
+  .tab-search-item {
+    width: 100%;
+    padding: 7px 9px;
+    gap: 9px;
+    justify-content: flex-start;
+    border-radius: var(--radius-sm);
+    text-align: left;
+  }
+  .tab-search-item.selected {
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .tab-search-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .tab-search-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tab-search-meta {
+    font-size: 11px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .omnibox-star-btn {
@@ -4388,7 +4480,7 @@
           <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
           <span id="sb-dl-badge" class="dl-badge"></span>
         </button>
-        <button id="sb-btn-extensions" class="dock-btn" title="Extensions Chrome" aria-label="Extensions Chrome">
+        <button id="sb-btn-extensions" class="dock-btn" title="Extensions" aria-label="Extensions">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
         </button>
         <button id="sb-btn-settings" class="dock-btn" title="Paramètres" aria-label="Paramètres">
@@ -4413,6 +4505,9 @@
       <button id="btn-reload" class="icon-btn" title="Actualiser (Ctrl+R)" aria-label="Actualiser">
         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       </button>
+      <button id="btn-home" class="icon-btn" title="Page d'accueil (Alt+Origine)" aria-label="Accueil">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      </button>
     </div>
 
     <div class="omnibox-wrap" data-drag-region="true">
@@ -4422,6 +4517,12 @@
         </span>
         <input id="omnibox-input" class="omnibox-input" type="text" autocomplete="off" spellcheck="false"
                placeholder="Rechercher ou saisir une adresse…" aria-label="Barre d'adresse" />
+        <button id="btn-popup-blocked" type="button" class="omnibox-pill-btn warn" title="Pop-up bloqué — cliquer pour l'ouvrir dans un onglet">
+          Pop-up bloqué
+        </button>
+        <button id="btn-zoom-pill" type="button" class="omnibox-pill-btn" title="Zoom de l'onglet — cliquer pour réinitialiser (Ctrl+0)">
+          100 %
+        </button>
         <button id="btn-bookmark-star" type="button" class="omnibox-star-btn" title="Ajouter aux favoris (Ctrl+D)" aria-label="Favori">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         </button>
@@ -4805,6 +4906,14 @@
     hardDrive: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
     rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     externalLink: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+    home: '<path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    volumeX: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   };
 
   function iconSvg(name, cls = "") {
@@ -5521,7 +5630,7 @@
   }
 
   function syncBrandMenuButtons() {
-    const isOpen = !!(activeModal && activeModal.type === "app_menu");
+    const isOpen = !!(state && state.app_menu_open);
     document.querySelectorAll(".brand-menu-btn").forEach(btn => {
       btn.classList.toggle("menu-open", isOpen);
       btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
@@ -5531,9 +5640,11 @@
   function syncWindowControls() {
     if (!state) return;
     const isMax = !!state.is_maximized;
+    const isFs = !!state.is_fullscreen;
     const isFocused = state.is_focused !== false;
     const html = document.documentElement;
     html.dataset.maximized = isMax ? "true" : "false";
+    html.dataset.fullscreen = isFs ? "true" : "false";
     html.dataset.windowFocused = isFocused ? "true" : "false";
     const maxGlyph = isMax
       ? '<svg viewBox="0 0 10 10"><rect x="1.5" y="3" width="5.5" height="5.5" rx="0.5"/><path d="M3 3V2a.5.5 0 0 1 .5-.5H8a.5.5 0 0 1 .5.5v4.5a.5.5 0 0 1-.5.5H7"/></svg>'
@@ -5649,6 +5760,7 @@
     html.dataset.private = state.is_private ? "true" : "false";
     html.dataset.activeInternal = state.active_is_internal ? "true" : "false";
     syncWindowControls();
+    syncBrandMenuButtons();
     const accentPref = state.settings.accent_mode || "workspace";
     const resolvedAccent = state.is_private
       ? "#9d86f5"
@@ -5714,11 +5826,48 @@
       }
     }
 
-    // Omnibox value
+    // Optional Home button
+    const homeBtn = document.getElementById("btn-home");
+    if (homeBtn) {
+      homeBtn.classList.toggle("visible", !!state.settings.show_home_button);
+      const hUrl = state.settings.home_url || "chromanion://newtab";
+      homeBtn.title = `Accueil : ${hUrl} (Alt+Origine · clic milieu : nouvel onglet)`;
+    }
+
+    // Omnibox value (respects show_full_url when unfocused)
     const omnibox = document.getElementById("omnibox-input");
     if (document.activeElement !== omnibox) {
       const isNewTab = !state.active_url || state.active_url === "chromanion://newtab" || state.active_url === "about:blank";
-      omnibox.value = isNewTab ? "" : (state.active_url || "");
+      if (isNewTab) {
+        omnibox.value = "";
+      } else if (state.settings.show_full_url || state.active_is_internal) {
+        omnibox.value = state.active_url || "";
+      } else {
+        omnibox.value = cleanDisplayUrl(state.active_url || "");
+      }
+    }
+
+    // Per-tab Zoom indicator pill (visible whenever tab zoom differs from default)
+    const zoomPill = document.getElementById("btn-zoom-pill");
+    if (zoomPill) {
+      const defZoom = state.settings.default_zoom_percent || 100;
+      const curZoom = state.active_zoom_percent || defZoom;
+      const showZoom = !state.active_is_internal && curZoom !== defZoom;
+      zoomPill.classList.toggle("visible", showZoom);
+      if (showZoom) {
+        zoomPill.textContent = `${curZoom} %`;
+        zoomPill.title = `Zoom de l'onglet : ${curZoom} % (cliquer pour réinitialiser à ${defZoom} %)`;
+      }
+    }
+
+    // Blocked pop-up indicator pill
+    const popupPill = document.getElementById("btn-popup-blocked");
+    if (popupPill) {
+      const blocked = state.blocked_popup_url || "";
+      popupPill.classList.toggle("visible", !!blocked && !state.active_is_internal);
+      if (blocked) {
+        popupPill.title = `Pop-up bloqué : ${blocked}\nCliquer pour l'ouvrir dans un nouvel onglet`;
+      }
     }
 
     // Omnibox star
@@ -6065,7 +6214,23 @@
       send({ cmd: "set_show_bookmarks_bar", show: !state.settings.show_bookmarks_bar });
     });
 
-    footer.append(addBmBtn, toggleBarBtn);
+    const ioRow = document.createElement("div");
+    ioRow.style.cssText = "display:flex;gap:6px;width:100%;";
+    const impBtn = document.createElement("button");
+    impBtn.className = "btn-ghost btn-sm";
+    impBtn.style.flex = "1";
+    impBtn.title = "Importer des favoris depuis Chrome, Edge, Firefox ou Brave (fichier HTML)";
+    impBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer</span>`;
+    impBtn.addEventListener("click", () => triggerBookmarksHtmlImport());
+    const expBtn = document.createElement("button");
+    expBtn.className = "btn-ghost btn-sm";
+    expBtn.style.flex = "1";
+    expBtn.title = "Exporter vos favoris au format HTML standard";
+    expBtn.innerHTML = `${iconSvg("download", "icon-xs")}<span>Exporter</span>`;
+    expBtn.addEventListener("click", () => send({ cmd: "export_bookmarks_html" }));
+    ioRow.append(impBtn, expBtn);
+
+    footer.append(addBmBtn, toggleBarBtn, ioRow);
     nav.appendChild(footer);
 
     if (!keepSearchFocus) {
@@ -6462,7 +6627,7 @@
     { id: "appearance", label: "Apparence & Nouvel onglet", icon: "palette" },
     { id: "startup", label: "Navigation & Démarrage", icon: "compass" },
     { id: "privacy", label: "Confidentialité & Moteur", icon: "shield" },
-    { id: "extensions", label: "Extensions Chrome", icon: "puzzle" },
+    { id: "extensions", label: "Extensions", icon: "puzzle" },
     { id: "shortcuts", label: "Raccourcis clavier", icon: "keyboard" },
     { id: "system", label: "Profil & Système", icon: "hardDrive" },
   ];
@@ -6482,30 +6647,45 @@
     { id: "sidebar_collapsed", section: "appearance", title: "Barre latérale compacte", hint: "Réduit la barre latérale à une colonne d'icônes (Ctrl+B).", keywords: "compact replier reduire sidebar barre" },
     { id: "ui_density", section: "appearance", title: "Densité de l'interface", hint: "Compact, standard ou confortable pour les onglets et les listes.", keywords: "densite taille espacement compact confortable" },
     { id: "theme", section: "appearance", title: "Thème de l'interface", hint: "Synchronisé avec Windows ou forcé en Clair / Sombre.", keywords: "theme sombre clair dark light systeme windows" },
+    { id: "web_color_scheme", section: "appearance", title: "Thème préféré des sites web", hint: "Indique aux pages web si vous préférez leur mode clair ou sombre.", keywords: "sites web dark mode sombre clair couleur preferee pages" },
     { id: "accent_mode", section: "appearance", title: "Couleur d'accentuation", hint: "Suit la couleur de l'espace actif ou applique une teinte fixe.", keywords: "couleur accent teinte personnalisation espace" },
+    { id: "show_home_button", section: "appearance", title: "Bouton Accueil dans la barre d'outils", hint: "Affiche un bouton Accueil configurable à côté du bouton Actualiser.", keywords: "accueil home bouton barre outils page" },
+    { id: "show_full_url", section: "appearance", title: "Afficher l'URL complète", hint: "Affiche toujours https:// et l'adresse complète dans la barre d'adresse.", keywords: "url complete https protocole adresse barre" },
     { id: "show_bookmarks_bar", section: "appearance", title: "Barre de favoris", hint: "Afficher la barre de favoris sous la barre d'adresse (Ctrl+Shift+B).", keywords: "favoris barre bookmarks" },
     { id: "default_zoom", section: "appearance", title: "Zoom par défaut des pages web", hint: "Facteur de zoom appliqué aux pages chargées (75 % à 150 %).", keywords: "zoom grossissement texte taille page lisibilite" },
     { id: "newtab_prefs", section: "appearance", title: "Personnalisation du Nouvel onglet", hint: "Afficher ou masquer la recherche, les favoris, l'historique récent et le statut mémoire.", keywords: "nouvel onglet newtab accueil recherche raccourcis recent" },
     // Navigation & Démarrage
     { id: "startup", section: "startup", title: "Au démarrage", hint: "Reprendre la session, ouvrir un Nouvel onglet ou des pages spécifiques.", keywords: "demarrage startup session reprendre pages specifiques accueil" },
     { id: "new_tab_position", section: "startup", title: "Position des nouveaux onglets", hint: "Ouvrir à la fin de l'espace ou juste à côté de l'onglet actif.", keywords: "nouvel onglet position ouvrir cote fin" },
+    { id: "close_tab_focus", section: "startup", title: "Onglet activé après fermeture", hint: "Basculer sur l'onglet voisin ou revenir au dernier onglet utilisé.", keywords: "fermeture onglet focus voisin dernier utilise" },
+    { id: "double_click_close_tab", section: "startup", title: "Double-clic pour fermer un onglet", hint: "Permet de fermer rapidement un onglet par un double-clic.", keywords: "double clic fermer onglet souris" },
+    { id: "confirm_close_multiple_tabs", section: "startup", title: "Confirmer avant de fermer plusieurs onglets", hint: "Demande confirmation lors de la fermeture d'une fenêtre contenant plusieurs onglets.", keywords: "confirmer fermeture fenetre plusieurs onglets securite" },
+    { id: "autocomplete_prefs", section: "startup", title: "Suggestions de la barre d'adresse", hint: "Choisir d'inclure les favoris, l'historique et les onglets ouverts.", keywords: "autocompletion suggestions barre adresse omnibox favoris historique" },
     { id: "search_engine", section: "startup", title: "Moteur de recherche", hint: "Google, DuckDuckGo, Qwant, Startpage, Brave, Ecosia, Kagi, Perplexity ou URL personnalisée.", keywords: "moteur recherche google duckduckgo qwant brave ecosia kagi perplexity" },
-    { id: "download_dir", section: "startup", title: "Dossier de téléchargement", hint: "Destination par défaut des fichiers téléchargés.", keywords: "telechargements dossier downloads enregistrer" },
+    { id: "download_dir", section: "startup", title: "Dossier et comportement des téléchargements", hint: "Destination par défaut et ouverture automatique du panneau Téléchargements.", keywords: "telechargements dossier downloads enregistrer ouvrir auto" },
     // Confidentialité & Moteur
     { id: "tracking_prevention", section: "privacy", title: "Protection contre le pistage", hint: "Niveau natif WebView2 : Désactivée, Basique, Équilibrée ou Stricte.", keywords: "pistage trackers cookies confidentialite securite anti-pistage" },
+    { id: "https_only_mode", section: "privacy", title: "Mode HTTPS uniquement", hint: "Met automatiquement à niveau les adresses http:// vers https:// (hors réseau local).", keywords: "https securite chiffrement ssl upgrade http" },
+    { id: "block_popups", section: "privacy", title: "Bloquer les fenêtres pop-up", hint: "Empêche l'ouverture automatique d'onglets pop-up (avec possibilité d'autoriser en un clic).", keywords: "popup fenetres bloquer publicite bloqueur" },
     { id: "record_history", section: "privacy", title: "Enregistrement de l'historique local", hint: "Mémorise les pages visitées pour l'autocomplétion et l'historique.", keywords: "historique navigation enregistrer traces confidentialite" },
+    { id: "enable_javascript", section: "privacy", title: "JavaScript sur les pages web", hint: "Autorise ou bloque l'exécution de scripts dans les onglets web.", keywords: "javascript scripts js securite moteur" },
+    { id: "enable_swipe_navigation", section: "privacy", title: "Navigation par balayage (pavé tactile)", hint: "Geste à deux doigts gauche/droite pour Précédent / Suivant.", keywords: "balayage swipe geste pave tactile touchpad precedent suivant" },
     { id: "native_autofill", section: "privacy", title: "Saisie automatique des formulaires", hint: "Active ou coupe le remplissage automatique intégré à WebView2.", keywords: "saisie automatique autofill formulaires" },
     { id: "native_password_save", section: "privacy", title: "Enregistrement natif des mots de passe", hint: "À désactiver si vous utilisez Bitwarden ou un gestionnaire externe.", keywords: "mots de passe password bitwarden gestionnaire autofill" },
     { id: "link_status_bar", section: "privacy", title: "Barre d'état des liens au survol", hint: "Affiche l'URL cible en bas de la page au survol d'un lien.", keywords: "liens survol barre etat url" },
     { id: "devtools", section: "privacy", title: "Outils de développement (DevTools)", hint: "Autorise l'inspecteur F12 et le menu Inspecter.", keywords: "devtools f12 inspecteur developpeur debug" },
     { id: "pinch_zoom", section: "privacy", title: "Zoom par pincement (pavé tactile)", hint: "Autorise le zoom fluide à deux doigts sur les pages web.", keywords: "pincement pinch zoom touchpad pave tactile" },
+    { id: "clear_on_exit", section: "privacy", title: "Effacer automatiquement à la fermeture", hint: "Supprime l'historique, les cookies ou le cache lorsque la dernière fenêtre se ferme.", keywords: "fermeture quitter effacer automatique cookies cache historique" },
     { id: "clear_browsing_data", section: "privacy", title: "Effacer les données de navigation", hint: "Supprimer historique, cookies, cache, stockage local, favicons et téléchargements.", keywords: "effacer supprimer nettoyer cookies cache historique donnees confidentialite" },
-    // Extensions Chrome
-    { id: "ext_store", section: "extensions", title: "Installer depuis le Chrome Web Store", hint: "Installer une extension MV3 (Bitwarden, uBlock Lite, Dark Reader…).", keywords: "extensions chrome web store installer bitwarden ublock" },
+    // Extensions
+    { id: "ext_store", section: "extensions", title: "Installer depuis le catalogue en ligne", hint: "Installer une extension depuis la boutique en ligne (Bitwarden, uBlock Lite, Dark Reader…).", keywords: "extensions catalogue boutique web store chrome installer bitwarden ublock" },
     { id: "ext_local", section: "extensions", title: "Charger une extension locale", hint: "Charge un dossier décompressé contenant manifest.json.", keywords: "extension locale manifest developpeur dossier" },
     // Raccourcis clavier
-    { id: "shortcuts_list", section: "shortcuts", title: "Raccourcis clavier", hint: "Navigation, gestion d'onglets, fenêtres, favoris et extensions.", keywords: "raccourcis clavier touches ctrl alt shortcuts" },
+    { id: "shortcuts_list", section: "shortcuts", title: "Raccourcis clavier", hint: "Navigation, gestion d'onglets, zoom, fenêtres, favoris et extensions.", keywords: "raccourcis clavier touches ctrl alt shortcuts" },
     // Profil & Système
+    { id: "default_browser", section: "system", title: "Navigateur par défaut Windows", hint: "Ouvre les paramètres Windows « Applications par défaut ».", keywords: "navigateur defaut windows applications par defaut association" },
+    { id: "bookmarks_portability", section: "system", title: "Importer / Exporter les favoris (HTML)", hint: "Compatible avec Chrome, Edge, Firefox, Brave et Opera.", keywords: "importer exporter favoris bookmarks html chrome edge firefox" },
+    { id: "settings_portability", section: "system", title: "Sauvegarder / Restaurer les paramètres (JSON)", hint: "Exporte ou importe la configuration complète de Chromanion.", keywords: "sauvegarder restaurer exporter importer parametres json backup" },
     { id: "profile_dir", section: "system", title: "Dossier du profil local", hint: "Emplacement de session.json, favoris, historique et cache WebView2.", keywords: "profil dossier explorateur donnees appdata" },
     { id: "reset_settings", section: "system", title: "Réinitialiser les paramètres", hint: "Restaure tous les réglages par défaut sans supprimer vos onglets ni favoris.", keywords: "reinitialiser reset defaut restaurer" },
     { id: "about_chromanion", section: "system", title: "À propos de Chromanion", hint: "Version de l'application, WebView2 Runtime et architecture.", keywords: "version webview2 apropos systeme architecture" },
@@ -6528,6 +6708,9 @@
       items: [
         ["Nouvel onglet", "Ctrl+T"],
         ["Fermer l'onglet actif", "Ctrl+W"],
+        ["Rouvrir l'onglet fermé", "Ctrl+Shift+T"],
+        ["Rechercher un onglet ouvert", "Ctrl+Shift+A"],
+        ["Couper / rétablir le son de l'onglet", "Ctrl+M"],
         ["Onglet suivant", "Ctrl+Tab"],
         ["Onglet précédent", "Ctrl+Shift+Tab"],
         ["Aller à l'onglet N", "Ctrl+1..9"],
@@ -6535,20 +6718,28 @@
       ],
     },
     {
-      title: "Fenêtres",
+      title: "Fenêtres & Affichage",
       items: [
         ["Nouvelle fenêtre", "Ctrl+N"],
         ["Fenêtre privée (InPrivate)", "Ctrl+Shift+N"],
         ["Fermer la fenêtre", "Ctrl+Shift+W"],
+        ["Plein écran", "F11"],
+        ["Zoom avant / arrière", "Ctrl++ / Ctrl+-"],
+        ["Réinitialiser le zoom", "Ctrl+0"],
+        ["Replier / déplier la barre", "Ctrl+B"],
       ],
     },
     {
-      title: "Navigation",
+      title: "Navigation & Page",
       items: [
         ["Focus barre d'adresse", "Ctrl+L"],
         ["Actualiser la page", "Ctrl+R"],
+        ["Actualisation forcée (sans cache)", "Ctrl+Shift+R"],
         ["Page précédente / suivante", "Alt+← / →"],
-        ["Replier / déplier la barre", "Ctrl+B"],
+        ["Page d'accueil", "Alt+Origine"],
+        ["Imprimer la page", "Ctrl+P"],
+        ["Outils de développement", "F12"],
+        ["Afficher le code source", "Ctrl+U"],
       ],
     },
     {
@@ -6570,6 +6761,42 @@
       ],
     },
   ];
+
+  function triggerBookmarksHtmlImport() {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".html,.htm,text/html";
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          send({ cmd: "import_bookmarks_html", html: reader.result });
+        }
+      };
+      reader.readAsText(f, "utf-8");
+    });
+    inp.click();
+  }
+
+  function triggerSettingsJsonImport() {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".json,application/json";
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          send({ cmd: "import_settings_json", json: reader.result });
+        }
+      };
+      reader.readAsText(f, "utf-8");
+    });
+    inp.click();
+  }
 
   function isUrlDomainExcluded(url, excluded) {
     if (!url || !Array.isArray(excluded) || excluded.length === 0) return false;
@@ -6713,11 +6940,11 @@
       return `res|en:${s.memory_saver_enabled}|to:${s.memory_saver_timeout_secs}|def:${state.deferred_tabs}|active:${state.active_tab_id}|excl:${exclSig}|st:${state.settings_status || ""}|tabs:${loadedSig}`;
     }
     if (settingsSection === "appearance") {
-      return `app|isTop:${s.layout === "top"}|acc:${s.accent_mode || "workspace"}|zoom:${s.default_zoom_percent || 100}|den:${s.ui_density || "default"}`;
+      return `app|isTop:${s.layout === "top"}|acc:${s.accent_mode || "workspace"}|zoom:${s.default_zoom_percent || 100}|den:${s.ui_density || "default"}|hb:${!!s.show_home_button}|hu:${s.home_url || ""}|wcs:${s.web_color_scheme || "system"}`;
     }
     if (settingsSection === "startup") {
       const urlsSig = (s.startup_urls || []).join(",");
-      return `start|st:${s.startup}|urls:${urlsSig}|ntp:${s.new_tab_position || "at_end"}|se:${s.search_engine_url}|dd:${s.download_dir || ""}|edd:${state.effective_download_dir || ""}|msg:${state.settings_status || ""}`;
+      return `start|st:${s.startup}|urls:${urlsSig}|ntp:${s.new_tab_position || "at_end"}|ctf:${s.close_tab_focus || "adjacent"}|se:${s.search_engine_url}|dd:${s.download_dir || ""}|edd:${state.effective_download_dir || ""}|msg:${state.settings_status || ""}`;
     }
     if (settingsSection === "privacy") {
       return `priv|tp:${s.tracking_prevention || "balanced"}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|dc:${(state.downloads || []).length}|cc:${confirmClearData}|msg:${state.settings_status || ""}|cd:${JSON.stringify(clearDataDraft)}`;
@@ -6758,16 +6985,31 @@
       protect_audible_tabs: !!s.protect_audible_tabs,
       sidebar_collapsed: !!s.sidebar_collapsed,
       show_bookmarks_bar: !!s.show_bookmarks_bar,
+      show_home_button: !!s.show_home_button,
+      show_full_url: !!s.show_full_url,
       newtab_show_search: s.newtab_show_search !== false,
       newtab_show_shortcuts: s.newtab_show_shortcuts !== false,
       newtab_show_recent: s.newtab_show_recent !== false,
       newtab_show_status: s.newtab_show_status !== false,
+      double_click_close_tab: !!s.double_click_close_tab,
+      confirm_close_multiple_tabs: !!s.confirm_close_multiple_tabs,
+      auto_open_downloads: !!s.auto_open_downloads,
+      autocomplete_bookmarks: s.autocomplete_bookmarks !== false,
+      autocomplete_history: s.autocomplete_history !== false,
+      autocomplete_open_tabs: s.autocomplete_open_tabs !== false,
+      https_only_mode: !!s.https_only_mode,
+      block_popups: !!s.block_popups,
       record_history: s.record_history !== false,
+      enable_javascript: s.enable_javascript !== false,
+      enable_swipe_navigation: s.enable_swipe_navigation !== false,
       enable_native_autofill: s.enable_native_autofill !== false,
       enable_native_password_save: s.enable_native_password_save !== false,
       show_link_status_bar: s.show_link_status_bar !== false,
       enable_devtools: s.enable_devtools !== false,
       enable_pinch_zoom: s.enable_pinch_zoom !== false,
+      clear_on_exit_history: !!s.clear_on_exit_history,
+      clear_on_exit_cookies: !!s.clear_on_exit_cookies,
+      clear_on_exit_cache: !!s.clear_on_exit_cache,
     };
     (state.extensions || []).forEach(ext => {
       toggleValues[`ext:${ext.key}`] = !!ext.enabled;
@@ -6787,9 +7029,11 @@
       workspace_display: String(s.workspace_display || "selector"),
       ui_density: String(s.ui_density || "default"),
       theme: String(s.theme),
+      web_color_scheme: String(s.web_color_scheme || "system"),
       default_zoom_percent: String(s.default_zoom_percent || 100),
       startup: String(s.startup),
       new_tab_position: String(s.new_tab_position || "at_end"),
+      close_tab_focus: String(s.close_tab_focus || "adjacent"),
       tracking_prevention: String(s.tracking_prevention || "balanced"),
     };
     container.querySelectorAll("[data-seg-group]").forEach(groupEl => {
@@ -6927,6 +7171,39 @@
       });
     };
 
+    const pushToolbarPrefs = (patch) => {
+      const s = state.settings;
+      send({
+        cmd: "set_toolbar_prefs",
+        show_home_button: patch.show_home_button ?? !!s.show_home_button,
+        home_url: patch.home_url ?? (s.home_url || "chromanion://newtab"),
+        show_full_url: patch.show_full_url ?? !!s.show_full_url,
+        web_color_scheme: patch.web_color_scheme ?? (s.web_color_scheme || "system"),
+      });
+    };
+
+    const pushTabBehaviorPrefs = (patch) => {
+      const s = state.settings;
+      send({
+        cmd: "set_tab_behavior_prefs",
+        new_tab_position: patch.new_tab_position ?? (s.new_tab_position || "at_end"),
+        close_tab_focus: patch.close_tab_focus ?? (s.close_tab_focus || "adjacent"),
+        double_click_close_tab: patch.double_click_close_tab ?? !!s.double_click_close_tab,
+        confirm_close_multiple_tabs: patch.confirm_close_multiple_tabs ?? !!s.confirm_close_multiple_tabs,
+        auto_open_downloads: patch.auto_open_downloads ?? !!s.auto_open_downloads,
+      });
+    };
+
+    const pushAutocompletePrefs = (patch) => {
+      const s = state.settings;
+      send({
+        cmd: "set_autocomplete_prefs",
+        bookmarks: patch.bookmarks ?? (s.autocomplete_bookmarks !== false),
+        history: patch.history ?? (s.autocomplete_history !== false),
+        open_tabs: patch.open_tabs ?? (s.autocomplete_open_tabs !== false),
+      });
+    };
+
     const pushPrivacySettings = (patch) => {
       const s = state.settings;
       send({
@@ -6938,6 +7215,13 @@
         show_link_status_bar: patch.show_link_status_bar ?? (s.show_link_status_bar !== false),
         enable_devtools: patch.enable_devtools ?? (s.enable_devtools !== false),
         enable_pinch_zoom: patch.enable_pinch_zoom ?? (s.enable_pinch_zoom !== false),
+        https_only_mode: patch.https_only_mode ?? !!s.https_only_mode,
+        block_popups: patch.block_popups ?? !!s.block_popups,
+        enable_javascript: patch.enable_javascript ?? (s.enable_javascript !== false),
+        enable_swipe_navigation: patch.enable_swipe_navigation ?? (s.enable_swipe_navigation !== false),
+        clear_on_exit_history: patch.clear_on_exit_history ?? !!s.clear_on_exit_history,
+        clear_on_exit_cookies: patch.clear_on_exit_cookies ?? !!s.clear_on_exit_cookies,
+        clear_on_exit_cache: patch.clear_on_exit_cache ?? !!s.clear_on_exit_cache,
       });
     };
 
@@ -7426,6 +7710,35 @@
       rTheme.appendChild(themeSeg);
       group.appendChild(rTheme);
 
+      // Web content color scheme (prefers-color-scheme on websites)
+      const rWebScheme = document.createElement("div");
+      rWebScheme.className = "pref-row";
+      rWebScheme.dataset.settingId = "web_color_scheme";
+      rWebScheme.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Thème préféré des sites web</div>
+          <div class="pref-row-hint">Indique aux pages web si vous préférez leur mode clair ou sombre (<code>prefers-color-scheme</code>).</div>
+        </div>
+      `;
+      const wsSchemeSeg = document.createElement("div");
+      wsSchemeSeg.className = "segmented";
+      wsSchemeSeg.dataset.segGroup = "web_color_scheme";
+      const curWebScheme = s.web_color_scheme || "system";
+      [
+        { id: "system", label: "Auto" },
+        { id: "light", label: "Clair" },
+        { id: "dark", label: "Sombre" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (curWebScheme === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
+        b.textContent = opt.label;
+        b.addEventListener("click", () => pushToolbarPrefs({ web_color_scheme: opt.id }));
+        wsSchemeSeg.appendChild(b);
+      });
+      rWebScheme.appendChild(wsSchemeSeg);
+      group.appendChild(rWebScheme);
+
       // Accent color
       const curAccent = s.accent_mode || "workspace";
       const rAccent = document.createElement("div");
@@ -7483,6 +7796,57 @@
       `;
       rBmBar.appendChild(createToggleSwitch(!!s.show_bookmarks_bar, (val) => send({ cmd: "set_show_bookmarks_bar", show: val }), "show_bookmarks_bar"));
       group.appendChild(rBmBar);
+
+      // Home button + custom home URL
+      const rHome = document.createElement("div");
+      rHome.className = s.show_home_button ? "pref-row stack" : "pref-row";
+      rHome.dataset.settingId = "show_home_button";
+      const rHomeHead = document.createElement("div");
+      rHomeHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;";
+      rHomeHead.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Bouton Accueil dans la barre d'outils</div>
+          <div class="pref-row-hint">Affiche un bouton Accueil à côté du bouton Actualiser (<code>Alt+Origine</code>).</div>
+        </div>
+      `;
+      rHomeHead.appendChild(createToggleSwitch(!!s.show_home_button, (val) => pushToolbarPrefs({ show_home_button: val }), "show_home_button"));
+      rHome.appendChild(rHomeHead);
+
+      if (s.show_home_button) {
+        const homeForm = document.createElement("div");
+        homeForm.className = "inline-form";
+        const homeInput = document.createElement("input");
+        homeInput.className = "text-input";
+        homeInput.placeholder = "chromanion://newtab ou https://…";
+        homeInput.value = settingsDrafts.homeUrl ?? (s.home_url || "chromanion://newtab");
+        homeInput.addEventListener("input", () => { settingsDrafts.homeUrl = homeInput.value; });
+        const saveHome = () => {
+          const val = (homeInput.value || "").trim() || "chromanion://newtab";
+          settingsDrafts.homeUrl = val;
+          pushToolbarPrefs({ home_url: val });
+        };
+        const homeSaveBtn = document.createElement("button");
+        homeSaveBtn.className = "btn-secondary";
+        homeSaveBtn.textContent = "Enregistrer";
+        homeSaveBtn.addEventListener("click", saveHome);
+        homeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") saveHome(); });
+        homeForm.append(homeInput, homeSaveBtn);
+        rHome.appendChild(homeForm);
+      }
+      group.appendChild(rHome);
+
+      // Full URL in omnibox
+      const rFullUrl = document.createElement("div");
+      rFullUrl.className = "pref-row";
+      rFullUrl.dataset.settingId = "show_full_url";
+      rFullUrl.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Afficher l'URL complète dans la barre d'adresse</div>
+          <div class="pref-row-hint">Conserve toujours <code>https://</code> et <code>www.</code> même lorsque la barre n'est pas focalisée.</div>
+        </div>
+      `;
+      rFullUrl.appendChild(createToggleSwitch(!!s.show_full_url, (val) => pushToolbarPrefs({ show_full_url: val }), "show_full_url"));
+      group.appendChild(rFullUrl);
       container.appendChild(group);
 
       // Group 2: Web Zoom
@@ -7677,6 +8041,60 @@
       });
       rTabPos.appendChild(posSeg);
       stGroup.appendChild(rTabPos);
+
+      // Close tab focus behavior
+      const rCloseFocus = document.createElement("div");
+      rCloseFocus.className = "pref-row";
+      rCloseFocus.dataset.settingId = "close_tab_focus";
+      rCloseFocus.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Onglet activé après fermeture</div>
+          <div class="pref-row-hint">Choisit quel onglet reçoit le focus lorsque vous fermez l'onglet actif.</div>
+        </div>
+      `;
+      const cfSeg = document.createElement("div");
+      cfSeg.className = "segmented";
+      cfSeg.dataset.segGroup = "close_tab_focus";
+      const curCf = s.close_tab_focus || "adjacent";
+      [
+        { id: "adjacent", label: "Onglet voisin" },
+        { id: "last_active", label: "Dernier utilisé" },
+      ].forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (curCf === opt.id ? " active" : "");
+        b.dataset.segVal = opt.id;
+        b.textContent = opt.label;
+        b.addEventListener("click", () => pushTabBehaviorPrefs({ close_tab_focus: opt.id }));
+        cfSeg.appendChild(b);
+      });
+      rCloseFocus.appendChild(cfSeg);
+      stGroup.appendChild(rCloseFocus);
+
+      // Double-click to close tab
+      const rDblClose = document.createElement("div");
+      rDblClose.className = "pref-row";
+      rDblClose.dataset.settingId = "double_click_close_tab";
+      rDblClose.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Double-clic sur un onglet pour le fermer</div>
+          <div class="pref-row-hint">En complément du clic milieu et du bouton de fermeture.</div>
+        </div>
+      `;
+      rDblClose.appendChild(createToggleSwitch(!!s.double_click_close_tab, (val) => pushTabBehaviorPrefs({ double_click_close_tab: val }), "double_click_close_tab"));
+      stGroup.appendChild(rDblClose);
+
+      // Confirm close multiple tabs
+      const rConfirmClose = document.createElement("div");
+      rConfirmClose.className = "pref-row";
+      rConfirmClose.dataset.settingId = "confirm_close_multiple_tabs";
+      rConfirmClose.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Confirmer avant de fermer plusieurs onglets</div>
+          <div class="pref-row-hint">Affiche une demande de confirmation lors de la fermeture d'une fenêtre multi-onglets.</div>
+        </div>
+      `;
+      rConfirmClose.appendChild(createToggleSwitch(!!s.confirm_close_multiple_tabs, (val) => pushTabBehaviorPrefs({ confirm_close_multiple_tabs: val }), "confirm_close_multiple_tabs"));
+      stGroup.appendChild(rConfirmClose);
       container.appendChild(stGroup);
 
       const note = document.createElement("div");
@@ -7767,7 +8185,49 @@
         rDl.appendChild(dlReset);
       }
       ioGroup.appendChild(rDl);
+
+      // Auto-open downloads panel on start
+      const rAutoDl = document.createElement("div");
+      rAutoDl.className = "pref-row";
+      rAutoDl.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Ouvrir la page Téléchargements automatiquement</div>
+          <div class="pref-row-hint">Affiche le suivi des téléchargements dès le démarrage d'un fichier.</div>
+        </div>
+      `;
+      rAutoDl.appendChild(createToggleSwitch(!!s.auto_open_downloads, (val) => pushTabBehaviorPrefs({ auto_open_downloads: val }), "auto_open_downloads"));
+      ioGroup.appendChild(rAutoDl);
       container.appendChild(ioGroup);
+
+      // Autocomplete sources group
+      const acGroup = document.createElement("div");
+      acGroup.className = "pref-group";
+      acGroup.dataset.settingId = "autocomplete_prefs";
+      acGroup.innerHTML = `
+        <div class="pref-group-head">
+          <div>
+            <h2 class="pref-group-title">Suggestions de la barre d'adresse</h2>
+            <p class="pref-group-desc">Sources locales proposées lors de la saisie dans la barre d'adresse.</p>
+          </div>
+        </div>
+      `;
+      [
+        { key: "autocomplete_bookmarks", prop: "bookmarks", val: s.autocomplete_bookmarks !== false, label: "Proposer mes favoris", hint: "Affiche les favoris correspondants en priorité." },
+        { key: "autocomplete_history", prop: "history", val: s.autocomplete_history !== false, label: "Proposer mon historique de navigation", hint: "Classe les pages visitées selon leur fréquence et récence." },
+        { key: "autocomplete_open_tabs", prop: "open_tabs", val: s.autocomplete_open_tabs !== false, label: "Proposer les onglets déjà ouverts", hint: "Permet de basculer directement vers un onglet existant sans le dupliquer." },
+      ].forEach(item => {
+        const r = document.createElement("div");
+        r.className = "pref-row";
+        r.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">${item.label}</div>
+            <div class="pref-row-hint">${item.hint}</div>
+          </div>
+        `;
+        r.appendChild(createToggleSwitch(item.val, (v) => pushAutocompletePrefs({ [item.prop]: v }), item.key));
+        acGroup.appendChild(r);
+      });
+      container.appendChild(acGroup);
       applyPendingSettingHighlight(container);
       return;
     }
@@ -7834,6 +8294,30 @@
       `;
       rHist.appendChild(createToggleSwitch(s.record_history !== false, (val) => pushPrivacySettings({ record_history: val }), "record_history"));
       trGroup.appendChild(rHist);
+
+      const rHttps = document.createElement("div");
+      rHttps.className = "pref-row";
+      rHttps.dataset.settingId = "https_only_mode";
+      rHttps.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Mode HTTPS uniquement</div>
+          <div class="pref-row-hint">Met automatiquement à niveau les connexions <code>http://</code> vers <code>https://</code> (hors <code>localhost</code> et réseau local).</div>
+        </div>
+      `;
+      rHttps.appendChild(createToggleSwitch(!!s.https_only_mode, (val) => pushPrivacySettings({ https_only_mode: val }), "https_only_mode"));
+      trGroup.appendChild(rHttps);
+
+      const rPopups = document.createElement("div");
+      rPopups.className = "pref-row";
+      rPopups.dataset.settingId = "block_popups";
+      rPopups.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Bloquer les fenêtres pop-up</div>
+          <div class="pref-row-hint">Empêche les sites d'ouvrir automatiquement des fenêtres ou onglets pop-up (un bouton permet de l'autoriser ponctuellement).</div>
+        </div>
+      `;
+      rPopups.appendChild(createToggleSwitch(!!s.block_popups, (val) => pushPrivacySettings({ block_popups: val }), "block_popups"));
+      trGroup.appendChild(rPopups);
       container.appendChild(trGroup);
 
       // Group 2: Native WebView2 Engine controls
@@ -7842,11 +8326,13 @@
       engGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Moteur WebView2 &amp; Formulaires</h2></div>`;
 
       [
+        { id: "enable_javascript", key: "enable_javascript", val: s.enable_javascript !== false, label: "JavaScript sur les pages web", hint: "Nécessaire au fonctionnement de la plupart des sites modernes (rechargez l'onglet après changement)." },
         { id: "native_autofill", key: "enable_native_autofill", val: s.enable_native_autofill !== false, label: "Saisie automatique des formulaires", hint: "Propose automatiquement les adresses et champs saisis précédemment." },
         { id: "native_password_save", key: "enable_native_password_save", val: s.enable_native_password_save !== false, label: "Enregistrement natif des mots de passe", hint: "Désactivez cette option si vous utilisez Bitwarden ou un autre gestionnaire externe." },
         { id: "link_status_bar", key: "show_link_status_bar", val: s.show_link_status_bar !== false, label: "Barre d'état des liens au survol", hint: "Affiche l'adresse de destination en bas à gauche lors du survol d'un lien." },
         { id: "devtools", key: "enable_devtools", val: s.enable_devtools !== false, label: "Outils de développement (DevTools)", hint: "Autorise F12 et l'inspecteur WebView2 dans les pages web." },
         { id: "pinch_zoom", key: "enable_pinch_zoom", val: s.enable_pinch_zoom !== false, label: "Zoom par pincement (pavé tactile)", hint: "Permet le zoom fluide à deux doigts sur les pages web." },
+        { id: "enable_swipe_navigation", key: "enable_swipe_navigation", val: s.enable_swipe_navigation !== false, label: "Navigation par balayage (pavé tactile)", hint: "Autorise le geste gauche/droite à deux doigts pour revenir en arrière ou avancer." },
       ].forEach(item => {
         const r = document.createElement("div");
         r.className = "pref-row";
@@ -7861,6 +8347,36 @@
         engGroup.appendChild(r);
       });
       container.appendChild(engGroup);
+
+      // Group 2b: Auto-clear on exit
+      const exitGroup = document.createElement("div");
+      exitGroup.className = "pref-group";
+      exitGroup.dataset.settingId = "clear_on_exit";
+      exitGroup.innerHTML = `
+        <div class="pref-group-head">
+          <div>
+            <h2 class="pref-group-title">Effacer automatiquement à la fermeture</h2>
+            <p class="pref-group-desc">Nettoyage automatique exécuté lorsque la dernière fenêtre normale de Chromanion se ferme.</p>
+          </div>
+        </div>
+      `;
+      [
+        { key: "clear_on_exit_history", val: !!s.clear_on_exit_history, label: "Effacer l'historique à la fermeture", hint: "Supprime l'historique de navigation local en quittant." },
+        { key: "clear_on_exit_cookies", val: !!s.clear_on_exit_cookies, label: "Effacer les cookies à la fermeture", hint: "Déconnecte automatiquement vos sessions web en quittant." },
+        { key: "clear_on_exit_cache", val: !!s.clear_on_exit_cache, label: "Vider le cache disque à la fermeture", hint: "Libère le cache des fichiers et images temporaires en quittant." },
+      ].forEach(item => {
+        const r = document.createElement("div");
+        r.className = "pref-row";
+        r.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">${item.label}</div>
+            <div class="pref-row-hint">${item.hint}</div>
+          </div>
+        `;
+        r.appendChild(createToggleSwitch(item.val, (v) => pushPrivacySettings({ [item.key]: v }), item.key));
+        exitGroup.appendChild(r);
+      });
+      container.appendChild(exitGroup);
 
       // Group 3: Clear browsing data
       const clrGroup = document.createElement("div");
@@ -7975,12 +8491,12 @@
       return;
     }
 
-    /* -------- SECTION 5: EXTENSIONS CHROME -------- */
+    /* -------- SECTION 5: EXTENSIONS -------- */
     if (settingsSection === "extensions") {
       container.innerHTML = `
         <div class="page-header">
-          <h1 class="page-title">Extensions Chrome</h1>
-          <p class="page-sub">Pont natif Manifest V3 : <code>chrome.tabs</code>, <code>tabGroups</code>, <code>action</code>, <code>windows</code> et <code>commands</code>.</p>
+          <h1 class="page-title">Extensions</h1>
+          <p class="page-sub">Installez, activez et gérez vos extensions dans Chromanion.</p>
         </div>
       `;
 
@@ -8000,15 +8516,15 @@
       rStore.dataset.settingId = "ext_store";
       rStore.innerHTML = `
         <div class="pref-row-copy">
-          <div class="pref-row-label">Installer depuis le Chrome Web Store</div>
-          <div class="pref-row-hint">Collez une fiche Chrome Web Store ou un identifiant d'extension (32 lettres).</div>
+          <div class="pref-row-label">Installer depuis le catalogue en ligne</div>
+          <div class="pref-row-hint">Collez le lien d'une fiche d'extension ou son identifiant (32 lettres).</div>
         </div>
       `;
       const storeForm = document.createElement("div");
       storeForm.className = "inline-form";
       const storeInput = document.createElement("input");
       storeInput.className = "text-input";
-      storeInput.placeholder = "https://chromewebstore.google.com/detail/… ou ID";
+      storeInput.placeholder = "Lien d'une fiche d'extension ou identifiant";
       storeInput.value = settingsDrafts.storeInput || "";
       storeInput.addEventListener("input", () => { settingsDrafts.storeInput = storeInput.value; });
       const storeSubmit = document.createElement("button");
@@ -8026,7 +8542,7 @@
       openStoreBtn.type = "button";
       openStoreBtn.className = "btn-ghost";
       openStoreBtn.innerHTML = `${iconSvg("externalLink", "icon-xs")}<span>Parcourir</span>`;
-      openStoreBtn.title = "Ouvrir le Chrome Web Store dans un nouvel onglet";
+      openStoreBtn.title = "Parcourir le catalogue d'extensions dans un nouvel onglet";
       openStoreBtn.addEventListener("click", () => send({ cmd: "new_tab", url: "https://chromewebstore.google.com/", background: false }));
       storeForm.append(storeInput, storeSubmit, openStoreBtn);
 
@@ -8114,7 +8630,7 @@
         empty.innerHTML = `
           ${iconSvg("puzzle")}
           <div>${allExts.length === 0 ? "Aucune extension installée" : "Aucune extension correspondante"}</div>
-          <div class="empty-state-sub">${allExts.length === 0 ? "Installez une extension depuis le Chrome Web Store ou un dossier local ci-dessus." : "Essayez un autre filtre."}</div>
+          <div class="empty-state-sub">${allExts.length === 0 ? "Installez une extension depuis le catalogue en ligne ou un dossier local ci-dessus." : "Essayez un autre filtre."}</div>
         `;
         listGroup.appendChild(empty);
       } else {
@@ -8142,7 +8658,8 @@
           t.textContent = `${ext.name} v${ext.version}`;
           const m = document.createElement("div");
           m.className = "item-meta";
-          m.textContent = `${ext.wv2_id ? "Pont actif" : "Chargement…"}${ext.description ? " · " + ext.description : ""}`;
+          const statusLabel = !ext.enabled ? "Désactivée" : (ext.wv2_id ? "Active" : "Chargement…");
+          m.textContent = `${statusLabel}${ext.description ? " · " + ext.description : ""}`;
           info.append(t, m);
 
           if (Array.isArray(ext.permissions) && ext.permissions.length > 0) {
@@ -8283,7 +8800,75 @@
       `;
       appendSettingsStatus();
 
-      // Group 1: Profile & local data
+      // Group 1: Windows Integration & Data Portability
+      const portGroup = document.createElement("div");
+      portGroup.className = "pref-group";
+      portGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Intégration Windows &amp; Portabilité</h2></div>`;
+
+      const rDefBrowser = document.createElement("div");
+      rDefBrowser.className = "pref-row";
+      rDefBrowser.dataset.settingId = "default_browser";
+      rDefBrowser.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Navigateur par défaut</div>
+          <div class="pref-row-hint">Définir Chromanion pour les liens web dans les paramètres Applications par défaut de Windows.</div>
+        </div>
+      `;
+      const defBrowserBtn = document.createElement("button");
+      defBrowserBtn.className = "btn-secondary";
+      defBrowserBtn.innerHTML = `${iconSvg("externalLink", "icon-sm")}<span>Paramètres Windows</span>`;
+      defBrowserBtn.addEventListener("click", () => send({ cmd: "open_default_apps_settings" }));
+      rDefBrowser.appendChild(defBrowserBtn);
+      portGroup.appendChild(rDefBrowser);
+
+      const rBmPort = document.createElement("div");
+      rBmPort.className = "pref-row";
+      rBmPort.dataset.settingId = "bookmarks_portability";
+      rBmPort.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Importer / Exporter les favoris (HTML)</div>
+          <div class="pref-row-hint">Format standard Netscape compatible Chrome, Edge, Firefox, Brave et Opera.</div>
+        </div>
+      `;
+      const bmPortActs = document.createElement("div");
+      bmPortActs.className = "item-actions";
+      const bmImpBtn = document.createElement("button");
+      bmImpBtn.className = "btn-secondary btn-sm";
+      bmImpBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer…</span>`;
+      bmImpBtn.addEventListener("click", () => triggerBookmarksHtmlImport());
+      const bmExpBtn = document.createElement("button");
+      bmExpBtn.className = "btn-ghost btn-sm";
+      bmExpBtn.innerHTML = `${iconSvg("download", "icon-xs")}<span>Exporter</span>`;
+      bmExpBtn.addEventListener("click", () => send({ cmd: "export_bookmarks_html" }));
+      bmPortActs.append(bmImpBtn, bmExpBtn);
+      rBmPort.appendChild(bmPortActs);
+      portGroup.appendChild(rBmPort);
+
+      const rSetPort = document.createElement("div");
+      rSetPort.className = "pref-row";
+      rSetPort.dataset.settingId = "settings_portability";
+      rSetPort.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Sauvegarder / Restaurer les paramètres (JSON)</div>
+          <div class="pref-row-hint">Exporte votre configuration Chromanion dans Téléchargements ou importe une sauvegarde.</div>
+        </div>
+      `;
+      const setPortActs = document.createElement("div");
+      setPortActs.className = "item-actions";
+      const setImpBtn = document.createElement("button");
+      setImpBtn.className = "btn-secondary btn-sm";
+      setImpBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer…</span>`;
+      setImpBtn.addEventListener("click", () => triggerSettingsJsonImport());
+      const setExpBtn = document.createElement("button");
+      setExpBtn.className = "btn-ghost btn-sm";
+      setExpBtn.innerHTML = `${iconSvg("download", "icon-xs")}<span>Exporter</span>`;
+      setExpBtn.addEventListener("click", () => send({ cmd: "export_settings_json" }));
+      setPortActs.append(setImpBtn, setExpBtn);
+      rSetPort.appendChild(setPortActs);
+      portGroup.appendChild(rSetPort);
+      container.appendChild(portGroup);
+
+      // Group 2: Profile & local data
       const profGroup = document.createElement("div");
       profGroup.className = "pref-group";
       profGroup.innerHTML = `<div class="pref-group-head"><h2 class="pref-group-title">Profil local &amp; Stockage</h2></div>`;
@@ -9127,11 +9712,16 @@
     const badge = document.createElement("span");
     badge.className = "tab-badge";
 
-    const aud = document.createElement("span");
+    const aud = document.createElement("button");
+    aud.type = "button";
     aud.className = "tab-audio";
-    aud.title = "Audio en cours — protégé contre la mise en veille";
+    aud.title = "Couper le son de l'onglet (Ctrl+M)";
     aud.innerHTML = iconSvg("volume", "icon-xs");
     aud.style.display = "none";
+    aud.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ cmd: "toggle_mute_tab", tab_id: tabId });
+    });
 
     const titleEl = document.createElement("span");
     titleEl.className = "tab-title";
@@ -9175,6 +9765,13 @@
     row.append(badge, aud, titleEl, slMark, actions);
 
     row.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tabId }));
+    row.addEventListener("dblclick", (e) => {
+      if (e.target.closest("button")) return;
+      if (state && state.settings && state.settings.double_click_close_tab) {
+        e.preventDefault();
+        send({ cmd: "close_tab", tab_id: tabId });
+      }
+    });
     row.addEventListener("auxclick", (e) => {
       if (e.button === 1) {
         e.preventDefault();
@@ -9196,6 +9793,16 @@
 
     const tbadge = document.createElement("span");
     tbadge.className = "tab-badge";
+    const taud = document.createElement("button");
+    taud.type = "button";
+    taud.className = "tab-audio";
+    taud.title = "Couper le son de l'onglet";
+    taud.innerHTML = iconSvg("volume", "icon-xs");
+    taud.style.display = "none";
+    taud.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ cmd: "toggle_mute_tab", tab_id: tabId });
+    });
     const ttitle = document.createElement("span");
     ttitle.className = "tab-title";
     const tclose = document.createElement("button");
@@ -9207,8 +9814,15 @@
       send({ cmd: "close_tab", tab_id: tabId });
     });
 
-    ttab.append(tbadge, ttitle, tclose);
+    ttab.append(tbadge, taud, ttitle, tclose);
     ttab.addEventListener("click", () => send({ cmd: "activate_tab", tab_id: tabId }));
+    ttab.addEventListener("dblclick", (e) => {
+      if (e.target.closest("button")) return;
+      if (state && state.settings && state.settings.double_click_close_tab) {
+        e.preventDefault();
+        send({ cmd: "close_tab", tab_id: tabId });
+      }
+    });
     ttab.addEventListener("auxclick", (e) => {
       if (e.button === 1) {
         e.preventDefault();
@@ -9412,7 +10026,19 @@
         if (titleEl && titleEl.textContent !== tab.title) titleEl.textContent = tab.title;
 
         const audEl = row.querySelector(".tab-audio");
-        if (audEl) audEl.style.display = tab.is_audible ? "" : "none";
+        if (audEl) {
+          const showAud = !!tab.is_audible || !!tab.is_muted;
+          audEl.style.display = showAud ? "" : "none";
+          audEl.classList.toggle("muted", !!tab.is_muted);
+          const wantedAud = tab.is_muted ? "muted" : "playing";
+          if (audEl.dataset.audState !== wantedAud) {
+            audEl.dataset.audState = wantedAud;
+            audEl.innerHTML = iconSvg(tab.is_muted ? "volumeX" : "volume", "icon-xs");
+          }
+          audEl.title = tab.is_muted
+            ? "Son coupé — cliquer pour rétablir le son"
+            : "Audio en cours — cliquer pour couper le son";
+        }
 
         const slMark = row.querySelector(".tab-sleep-mark");
         if (slMark) slMark.style.display = isDeferred ? "" : "none";
@@ -9440,6 +10066,20 @@
       ttab.classList.toggle("pinned", !!tab.pinned);
       if (ttab.title !== tooltip) ttab.title = tooltip;
       updateTabBadge(ttab.querySelector(".tab-badge"), tab);
+      const tAudEl = ttab.querySelector(".tab-audio");
+      if (tAudEl) {
+        const showAud = !!tab.is_audible || !!tab.is_muted;
+        tAudEl.style.display = showAud ? "" : "none";
+        tAudEl.classList.toggle("muted", !!tab.is_muted);
+        const wantedAud = tab.is_muted ? "muted" : "playing";
+        if (tAudEl.dataset.audState !== wantedAud) {
+          tAudEl.dataset.audState = wantedAud;
+          tAudEl.innerHTML = iconSvg(tab.is_muted ? "volumeX" : "volume", "icon-xs");
+        }
+        tAudEl.title = tab.is_muted
+          ? "Son coupé — cliquer pour rétablir le son"
+          : "Audio en cours — cliquer pour couper le son";
+      }
       const ttitle = ttab.querySelector(".tab-title");
       if (ttitle && ttitle.textContent !== tab.title) ttitle.textContent = tab.title;
       if (tCreated && isNewTabInSameWs) markTabEntering(ttab);
@@ -9600,7 +10240,7 @@
       if (!state.is_private) {
         addMenuRow(list, {
           icon: "puzzle",
-          label: "Extensions Chrome",
+          label: "Extensions",
           onClick: () => { closeModal(); send({ cmd: "open_settings", section: "extensions" }); },
         });
       }
@@ -10212,17 +10852,53 @@
       const list = document.createElement("div");
       list.className = "menu-list";
 
+      const isExternalTab = targetTab.url && !targetTab.url.toLowerCase().startsWith("chromanion://");
+
+      if (isExternalTab && (targetTab.load_state === "loaded" || targetTab.load_state === "loading")) {
+        addMenuRow(list, {
+          icon: "refresh",
+          label: "Actualiser l'onglet",
+          onClick: () => { send({ cmd: "reload_tab", tab_id: targetTab.id }); closeModal(); },
+        });
+      }
+
+      addMenuRow(list, {
+        icon: "layers",
+        label: "Dupliquer l'onglet",
+        onClick: () => { send({ cmd: "duplicate_tab", tab_id: targetTab.id }); closeModal(); },
+      });
+
       addMenuRow(list, {
         icon: "pin",
         label: targetTab.pinned ? "Désépingler l'onglet" : "Épingler l'onglet",
         onClick: () => { send({ cmd: "toggle_pin_tab", tab_id: targetTab.id }); closeModal(); },
       });
 
+      if (isExternalTab) {
+        addMenuRow(list, {
+          icon: targetTab.is_muted ? "volume" : "volumeX",
+          label: targetTab.is_muted ? "Rétablir le son de l'onglet" : "Couper le son de l'onglet",
+          kbd: targetTab.id === state.active_tab_id ? "Ctrl+M" : "",
+          onClick: () => { send({ cmd: "toggle_mute_tab", tab_id: targetTab.id }); closeModal(); },
+        });
+      }
+
       if (targetTab.id !== state.active_tab_id && (targetTab.load_state === "loaded" || targetTab.load_state === "loading")) {
         addMenuRow(list, {
           icon: "moon",
           label: "Mettre en veille (libérer la RAM)",
           onClick: () => { send({ cmd: "unload_tab", tab_id: targetTab.id }); closeModal(); },
+        });
+      }
+
+      if (isExternalTab) {
+        addMenuRow(list, {
+          icon: "copy",
+          label: "Copier le lien",
+          onClick: () => {
+            try { navigator.clipboard.writeText(targetTab.url); } catch (_) {}
+            closeModal();
+          },
         });
       }
 
@@ -10301,14 +10977,182 @@
       div2.className = "ws-divider";
       list.appendChild(div2);
 
+      if (!state.is_private && state.can_reopen_closed_tab) {
+        addMenuRow(list, {
+          icon: "rotateCcw",
+          label: "Rouvrir l'onglet fermé",
+          kbd: "Ctrl+Shift+T",
+          onClick: () => { send({ cmd: "reopen_closed_tab" }); closeModal(); },
+        });
+      }
+
+      const tabIdx = targetWs.tabs.findIndex(t => t.id === targetTab.id);
+      const hasRightUnpinned = tabIdx >= 0 && targetWs.tabs.slice(tabIdx + 1).some(t => !t.pinned);
+      const hasOtherUnpinned = targetWs.tabs.some(t => t.id !== targetTab.id && !t.pinned);
+
+      if (hasRightUnpinned) {
+        addMenuRow(list, {
+          icon: "x",
+          label: "Fermer les onglets à droite",
+          onClick: () => { send({ cmd: "close_tabs_to_right", tab_id: targetTab.id }); closeModal(); },
+        });
+      }
+      if (hasOtherUnpinned) {
+        addMenuRow(list, {
+          icon: "x",
+          label: "Fermer les autres onglets",
+          onClick: () => { send({ cmd: "close_other_tabs", tab_id: targetTab.id }); closeModal(); },
+        });
+      }
+
       addMenuRow(list, {
         icon: "x",
         label: "Fermer l'onglet",
+        kbd: "Ctrl+W",
         danger: true,
         onClick: () => { send({ cmd: "close_tab", tab_id: targetTab.id }); closeModal(); },
       });
 
       card.appendChild(list);
+      return;
+    }
+
+    if (activeModal.type === "tab_search") {
+      card.style.maxWidth = "480px";
+      card.appendChild(header("Rechercher un onglet"));
+
+      const input = document.createElement("input");
+      input.className = "text-input";
+      input.placeholder = "Filtrer par titre, adresse ou espace…";
+      input.value = activeModal.query || "";
+      card.appendChild(input);
+
+      const listEl = document.createElement("div");
+      listEl.className = "tab-search-list";
+      card.appendChild(listEl);
+
+      let selectedIdx = 0;
+
+      const collectMatches = () => {
+        const q = (input.value || "").trim().toLowerCase();
+        const tokens = q.split(/\s+/).filter(Boolean);
+        const out = [];
+        (state.workspaces || []).forEach(w => {
+          w.tabs.forEach(t => {
+            const hay = `${t.title} ${t.url} ${w.name}`.toLowerCase();
+            if (tokens.length === 0 || tokens.every(tok => hay.includes(tok))) {
+              out.push({ ws: w, tab: t });
+            }
+          });
+        });
+        return out;
+      };
+
+      const renderList = () => {
+        const matches = collectMatches();
+        if (selectedIdx >= matches.length) selectedIdx = Math.max(0, matches.length - 1);
+        listEl.innerHTML = "";
+        if (matches.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "empty-state";
+          empty.style.padding = "20px 10px";
+          empty.innerHTML = `<div>Aucun onglet correspondant</div>`;
+          listEl.appendChild(empty);
+          return;
+        }
+        matches.forEach(({ ws: w, tab: t }, idx) => {
+          const btn = document.createElement("button");
+          btn.className = "tab-search-item" + (idx === selectedIdx ? " selected" : "");
+          const dot = document.createElement("span");
+          dot.className = "ws-dot";
+          dot.style.background = colorVar(w.color);
+          const copy = document.createElement("div");
+          copy.className = "tab-search-copy";
+          const ttl = document.createElement("div");
+          ttl.className = "tab-search-title";
+          ttl.textContent = t.title;
+          const meta = document.createElement("div");
+          meta.className = "tab-search-meta";
+          const stLbl = t.id === state.active_tab_id
+            ? "Actif"
+            : t.load_state === "deferred"
+              ? "En veille"
+              : t.load_state === "internal"
+                ? "Page interne"
+                : "En mémoire";
+          meta.textContent = `${w.name} · ${stLbl} · ${cleanDisplayUrl(t.url)}`;
+          copy.append(ttl, meta);
+          btn.append(dot, copy);
+          btn.addEventListener("mouseenter", () => {
+            selectedIdx = idx;
+            listEl.querySelectorAll(".tab-search-item").forEach((n, i) => n.classList.toggle("selected", i === selectedIdx));
+          });
+          btn.addEventListener("click", () => {
+            closeModal();
+            send({ cmd: "activate_tab", tab_id: t.id });
+          });
+          listEl.appendChild(btn);
+        });
+      };
+
+      input.addEventListener("input", () => {
+        activeModal.query = input.value;
+        selectedIdx = 0;
+        renderList();
+      });
+      input.addEventListener("keydown", (e) => {
+        const matches = collectMatches();
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (matches.length > 0) {
+            selectedIdx = (selectedIdx + 1) % matches.length;
+            renderList();
+          }
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (matches.length > 0) {
+            selectedIdx = selectedIdx <= 0 ? matches.length - 1 : selectedIdx - 1;
+            renderList();
+          }
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const chosen = matches[selectedIdx];
+          if (chosen) {
+            closeModal();
+            send({ cmd: "activate_tab", tab_id: chosen.tab.id });
+          }
+        }
+      });
+
+      renderList();
+      setTimeout(() => input.focus(), 0);
+      return;
+    }
+
+    if (activeModal.type === "confirm_close_window") {
+      card.style.maxWidth = "400px";
+      card.appendChild(header("Fermer la fenêtre ?"));
+      const msg = document.createElement("p");
+      msg.style.cssText = "margin:0;color:var(--text-muted);font-size:13px;line-height:1.5;";
+      msg.textContent = `Cette fenêtre contient ${state.total_tabs} onglets ouverts. Voulez-vous vraiment la fermer ?`;
+      card.appendChild(msg);
+
+      const foot = document.createElement("div");
+      foot.className = "modal-footer";
+      const cancel = document.createElement("button");
+      cancel.className = "btn-secondary";
+      cancel.textContent = "Annuler";
+      cancel.addEventListener("click", closeModal);
+      const ok = document.createElement("button");
+      ok.className = "btn-danger";
+      ok.textContent = "Fermer la fenêtre";
+      ok.addEventListener("click", () => {
+        closeModal(true);
+        send({ cmd: "force_close_window" });
+      });
+      foot.append(cancel, ok);
+      card.appendChild(foot);
+      setTimeout(() => ok.focus(), 0);
       return;
     }
 
@@ -10496,7 +11340,7 @@
 
   document.getElementById("btn-back").addEventListener("click", () => send({ cmd: "back" }));
   document.getElementById("btn-forward").addEventListener("click", () => send({ cmd: "forward" }));
-  document.getElementById("btn-reload").addEventListener("click", () => {
+  document.getElementById("btn-reload").addEventListener("click", (e) => {
     const btn = document.getElementById("btn-reload");
     if (btn && !prefersReducedMotion()) {
       btn.classList.remove("spinning");
@@ -10505,8 +11349,31 @@
       clearTimeout(btn.__spinTimer);
       btn.__spinTimer = setTimeout(() => btn.classList.remove("spinning"), 440);
     }
-    send({ cmd: "reload" });
+    send({ cmd: e.shiftKey ? "hard_reload" : "reload" });
   });
+
+  const homeBtnEl = document.getElementById("btn-home");
+  if (homeBtnEl) {
+    homeBtnEl.addEventListener("click", (e) => {
+      send({ cmd: "go_home", background: !!(e.ctrlKey || e.metaKey) });
+    });
+    homeBtnEl.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        send({ cmd: "go_home", background: true });
+      }
+    });
+  }
+
+  const zoomPillEl = document.getElementById("btn-zoom-pill");
+  if (zoomPillEl) {
+    zoomPillEl.addEventListener("click", () => send({ cmd: "zoom_reset" }));
+  }
+
+  const popupPillEl = document.getElementById("btn-popup-blocked");
+  if (popupPillEl) {
+    popupPillEl.addEventListener("click", () => send({ cmd: "allow_blocked_popup" }));
+  }
 
   // Sidebar utility dock
   document.getElementById("sb-btn-bookmarks").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_bookmarks" }); });
@@ -10517,26 +11384,33 @@
   document.getElementById("sidebar-ram-btn").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_settings", section: "resources" }); });
   document.getElementById("sidebar-sleep-btn").addEventListener("click", () => send({ cmd: "unload_other_tabs" }));
 
-  // Toolbar right actions & top-left Chromanion menu buttons
+  // Toolbar right actions & top-left Chromanion menu buttons (native floating overlay — active tab stays live!)
   document.getElementById("btn-windows").addEventListener("click", () => openModal({ type: "windows" }));
   document.getElementById("btn-downloads-toolbar").addEventListener("click", () => { closeOmniboxDropdown(true); send({ cmd: "open_downloads" }); });
   document.querySelectorAll(".brand-menu-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      if (activeModal && activeModal.type === "app_menu") {
-        closeModal();
-      } else {
-        openModal({ type: "app_menu" });
-      }
+      closeOmniboxDropdown(true);
+      if (activeModal) closeModal(true);
+      send({ cmd: "toggle_app_menu" });
     });
     btn.addEventListener("auxclick", (e) => {
       if (e.button === 1) {
         e.preventDefault();
         closeOmniboxDropdown(true);
-        closeModal(true);
+        if (activeModal) closeModal(true);
+        send({ cmd: "close_app_menu", from_blur: false });
         send({ cmd: "open_settings", section: "resources" });
       }
     });
   });
+
+  function requestCloseCurrentWindow() {
+    if (state && state.settings && state.settings.confirm_close_multiple_tabs && state.total_tabs > 1) {
+      openModal({ type: "confirm_close_window" });
+    } else {
+      send({ cmd: "close_window" });
+    }
+  }
 
   // Custom frameless window controls (minimize, maximize/restore, close)
   document.querySelectorAll(".win-btn[data-win-action]").forEach(btn => {
@@ -10544,7 +11418,7 @@
       const act = btn.dataset.winAction;
       if (act === "minimize") send({ cmd: "minimize_window" });
       else if (act === "maximize") send({ cmd: "toggle_maximize_window" });
-      else if (act === "close") send({ cmd: "close_window" });
+      else if (act === "close") requestCloseCurrentWindow();
     });
   });
 
@@ -10720,6 +11594,13 @@
   });
 
   omniboxInput.addEventListener("focus", (e) => {
+    // Always reveal full raw URL while editing in omnibox
+    if (state && !state.active_is_internal && state.active_url) {
+      const cleanVal = cleanDisplayUrl(state.active_url);
+      if (e.target.value === cleanVal) {
+        e.target.value = state.active_url;
+      }
+    }
     setTimeout(() => e.target.select(), 0);
     acSelectedIdx = -1;
     const curVal = e.target.value.trim();
@@ -10840,15 +11721,35 @@
   // Global keyboard shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (state && state.app_menu_open) { send({ cmd: "close_app_menu", from_blur: false }); return; }
       if (omniboxOpen) { omniboxInput.blur(); closeOmniboxDropdown(true); return; }
       if (state && state.active_popup_ext) { send({ cmd: "close_extension_popup" }); return; }
       if (activeModal) { closeModal(); return; }
       if (inlineWsOpen) { inlineWsOpen = false; renderInlineWorkspaces(); return; }
     }
+    if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      send({ cmd: "toggle_fullscreen" });
+      return;
+    }
+    if (e.key === "F12" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      send({ cmd: "open_devtools" });
+      return;
+    }
+    if (e.ctrlKey && e.key === "F5") {
+      e.preventDefault();
+      send({ cmd: "hard_reload" });
+      return;
+    }
     if (e.ctrlKey && e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === "n") { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "new_window", private: true }); return; }
-      if (k === "w") { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "close_window" }); return; }
+      if (k === "w") { e.preventDefault(); closeOmniboxDropdown(true); requestCloseCurrentWindow(); return; }
+      if (k === "t") { e.preventDefault(); send({ cmd: "reopen_closed_tab" }); return; }
+      if (k === "a") { e.preventDefault(); closeOmniboxDropdown(true); openModal({ type: "tab_search", query: "" }); return; }
+      if (k === "r") { e.preventDefault(); send({ cmd: "hard_reload" }); return; }
+      if (k === "i") { e.preventDefault(); send({ cmd: "open_devtools" }); return; }
       if (k === "o") { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "open_bookmarks" }); return; }
       if (k === "b") { e.preventDefault(); send({ cmd: "set_show_bookmarks_bar", show: !(state && state.settings.show_bookmarks_bar) }); return; }
     }
@@ -10863,6 +11764,12 @@
       if (k === "j" && !e.shiftKey) { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "open_downloads" }); return; }
       if (k === "r" && !e.shiftKey) { e.preventDefault(); send({ cmd: "reload" }); return; }
       if (k === "b" && !e.shiftKey) { e.preventDefault(); send({ cmd: "toggle_sidebar_collapsed" }); return; }
+      if (k === "m" && !e.shiftKey && state?.active_tab_id) { e.preventDefault(); send({ cmd: "toggle_mute_tab", tab_id: state.active_tab_id }); return; }
+      if (k === "p" && !e.shiftKey) { e.preventDefault(); send({ cmd: "print_page" }); return; }
+      if (k === "u" && !e.shiftKey) { e.preventDefault(); send({ cmd: "view_page_source" }); return; }
+      if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); send({ cmd: "zoom_in" }); return; }
+      if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); send({ cmd: "zoom_out" }); return; }
+      if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); send({ cmd: "zoom_reset" }); return; }
       if (e.key === "," && !e.shiftKey) { e.preventDefault(); closeOmniboxDropdown(true); send({ cmd: "open_settings", section: "resources" }); return; }
       if (e.key === "Tab") { e.preventDefault(); send({ cmd: e.shiftKey ? "prev_tab" : "next_tab" }); return; }
       if (k >= "1" && k <= "9") { e.preventDefault(); send({ cmd: "activate_tab_index", index: Number(k) - 1 }); return; }
@@ -10884,6 +11791,7 @@
     if (e.altKey && !e.ctrlKey) {
       if (e.key === "ArrowLeft") { e.preventDefault(); send({ cmd: "back" }); return; }
       if (e.key === "ArrowRight") { e.preventDefault(); send({ cmd: "forward" }); return; }
+      if (e.key === "Home") { e.preventDefault(); send({ cmd: "go_home", background: false }); return; }
     }
   });
 
@@ -10905,6 +11813,16 @@
   window.__chromanionBookmarkCurrent = () => {
     closeOmniboxDropdown(true);
     bookmarkCurrentPage();
+  };
+
+  window.__chromanionOpenTabSearch = () => {
+    closeOmniboxDropdown(true);
+    openModal({ type: "tab_search", query: "" });
+  };
+
+  window.__chromanionRequestCloseConfirm = () => {
+    closeOmniboxDropdown(true);
+    openModal({ type: "confirm_close_window" });
   };
 
   window.__chromanionAutocomplete = (payload) => {
