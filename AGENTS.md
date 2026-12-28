@@ -27,6 +27,7 @@ node tests/verify-memory-saver.mjs
 node tests/verify-extension-bridge.mjs
 ```
 Les 9 tests unitaires (ou plus) et les 4 scripts temps réel doivent passer sans erreur.
+- **Mode silencieux obligatoire pour les tests** : tous les scripts `tests/verify-*.mjs` activent par défaut `CHROMANION_SHELL_HEADLESS=1` (équivalent de `--headless`) afin de ne jamais afficher de fenêtre ni voler le focus sur le poste de l'utilisateur. Pour tout nouveau script de test lançant `chromanion-shell.exe`, toujours passer `--headless` ou `CHROMANION_SHELL_HEADLESS=1` (surchargeable ponctuellement avec `CHROMANION_SHELL_HEADLESS=0` pour du débogage visuel manuel).
 
 ## Convention Git et commits obligatoires
 - **Commiter après chaque modification validée** : ne pas laisser de changements terminés non commités.

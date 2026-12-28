@@ -210,6 +210,7 @@ const child = spawn(exePath, [], {
     ...process.env,
     CHROMANION_SHELL_DATA_DIR: dataDir,
     CHROMANION_SHELL_LOAD_EXTENSION: extDir,
+    CHROMANION_SHELL_HEADLESS: process.env.CHROMANION_SHELL_HEADLESS ?? "1",
   },
   stdio: "inherit",
 });

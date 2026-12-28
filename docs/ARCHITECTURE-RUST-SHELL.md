@@ -94,6 +94,7 @@ node tests/verify-extension-bridge.mjs  # Service Worker MV3 réel via pont chro
 
 Variables d'environnement utiles en test/dev :
 - `CHROMANION_SHELL_DATA_DIR=<dir>` : profil isolé (évite de toucher `%LOCALAPPDATA%\ChromanionShell`).
+- `CHROMANION_SHELL_HEADLESS=1` (ou flag `--headless`) : mode test silencieux (fenêtre masquée hors barre des tâches, zéro vol de focus ; activé par défaut dans tous les scripts `tests/verify-*.mjs`, surchargeable avec `CHROMANION_SHELL_HEADLESS=0`).
 - `CHROMANION_SHELL_START_MINIMIZED=1` (ou flag `--start-minimized`) : démarrage réduit sans focus.
 - `CHROMANION_SHELL_LOAD_EXTENSION=<dir>` : charge une extension locale décompressée au démarrage.
 - `CHROMANION_SHELL_INSTALL_STORE=<id>` : télécharge et charge une extension du Chrome Web Store au démarrage.
