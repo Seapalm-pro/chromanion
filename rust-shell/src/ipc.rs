@@ -287,6 +287,12 @@ pub enum FromUi {
     ActivateTabIndex {
         index: usize,
     },
+    MoveActiveTab {
+        delta: isize,
+    },
+    OpenClearBrowsingData,
+    ExtOpenPopup,
+    ExtAutofillLogin,
     // Chrome Extensions Bridge commands
     InstallExtensionStore {
         input: String,
@@ -337,6 +343,7 @@ fn default_ipc_true() -> bool {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum FromContent {
     OpenBackgroundLink { url: String },
+    OpenLink { url: String, disposition: String },
     Shortcut { action: String },
 }
 

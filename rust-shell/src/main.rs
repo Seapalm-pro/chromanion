@@ -35,8 +35,8 @@ use state::{
 };
 use webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
-    clear_webview2_browsing_data, open_default_apps_settings, open_webview_devtools,
-    print_webview, set_webview_muted, webview2_runtime_version,
+    attach_webview2_accelerator_handler, clear_webview2_browsing_data, open_default_apps_settings,
+    open_webview_devtools, print_webview, set_webview_muted, webview2_runtime_version,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -193,6 +193,38 @@ fn bring_webview_to_top_rounded(
 }
 
 #[cfg(target_os = "windows")]
+fn attach_headless_permission_handler(webview: &WebView) {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND,
+            COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        },
+        PermissionRequestedEventHandler,
+    };
+
+    let wv = webview.webview();
+    unsafe {
+        let mut token = 0i64;
+        let _ = wv.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args_opt| {
+                let Some(args) = args_opt else {
+                    return Ok(());
+                };
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND(0);
+                if args.PermissionKind(&mut kind).is_ok()
+                    && kind == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS
+                {
+                    let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn start_windows_nc_drag(window: &Window, hit_test: u32) {
     use windows_sys::Win32::Foundation::{HWND, POINT};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
@@ -276,106 +308,220 @@ const CONTENT_INIT_SCRIPT: &str = r#"
   window.__chromanionHooked = true;
 
   function post(payload) {
+    const msg = JSON.stringify(payload);
     try {
       if (window.ipc && typeof window.ipc.postMessage === "function") {
-        window.ipc.postMessage(JSON.stringify(payload));
+        window.ipc.postMessage(msg);
+        return true;
+      }
+      if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === "function") {
+        window.chrome.webview.postMessage(msg);
+        return true;
       }
     } catch (_) {}
+    return false;
   }
 
-  function findLinkHref(target) {
-    let el = target;
-    while (el && el !== document) {
-      if (el.tagName === "A" && el.href && /^https?:/i.test(el.href)) {
-        return el.href;
+  function extractAnchorHref(el) {
+    if (!el || el.nodeType !== 1) return null;
+    const tag = (el.tagName || "").toLowerCase();
+    if (tag !== "a" && tag !== "area") return null;
+    if (el.hasAttribute && el.hasAttribute("download")) return null;
+    let raw = null;
+    if (typeof el.href === "string") {
+      raw = el.href;
+    } else if (el.href && typeof el.href.baseVal === "string") {
+      raw = el.href.baseVal;
+    } else if (el.getAttribute) {
+      raw = el.getAttribute("href") || el.getAttribute("xlink:href");
+    }
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || /^(javascript|mailto|tel|data|blob):/i.test(trimmed)) return null;
+    try {
+      const resolved = new URL(trimmed, document.baseURI).href;
+      if (/^https?:/i.test(resolved)) return resolved;
+    } catch (_) {}
+    return null;
+  }
+
+  function findLinkHref(e) {
+    if (typeof e.composedPath === "function") {
+      const path = e.composedPath();
+      for (let i = 0; i < path.length; i++) {
+        const href = extractAnchorHref(path[i]);
+        if (href) return href;
       }
-      el = el.parentElement;
+    }
+    let el = e.target;
+    while (el && el !== document) {
+      const href = extractAnchorHref(el);
+      if (href) return href;
+      el = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
     }
     return null;
   }
 
-  document.addEventListener("click", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return;
-    const href = findLinkHref(e.target);
-    if (!href) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    post({ cmd: "open_background_link", url: href });
+  // Prevent autoscroll on middle-click over links so auxclick opens a tab cleanly like Chrome
+  document.addEventListener("mousedown", (e) => {
+    if (e.button === 1 && findLinkHref(e)) {
+      e.preventDefault();
+    }
   }, true);
 
+  // Chrome click modifiers on links:
+  // Ctrl+click -> background tab (Deferred)
+  // Ctrl+Shift+click -> foreground tab
+  // Shift+click -> new window
+  document.addEventListener("click", (e) => {
+    if (e.button !== 0 || e.altKey) return;
+    const hasCtrl = !!(e.ctrlKey || e.metaKey);
+    const hasShift = !!e.shiftKey;
+    if (!hasCtrl && !hasShift) return;
+    const href = findLinkHref(e);
+    if (!href) return;
+    const disposition = hasCtrl
+      ? (hasShift ? "foreground_tab" : "background_tab")
+      : "new_window";
+    if (post({ cmd: "open_link", url: href, disposition })) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  // Middle-click -> background tab (Deferred); Shift+Middle-click -> foreground tab
   document.addEventListener("auxclick", (e) => {
     if (e.button !== 1) return;
-    const href = findLinkHref(e.target);
+    const href = findLinkHref(e);
     if (!href) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    post({ cmd: "open_background_link", url: href });
+    const disposition = e.shiftKey ? "foreground_tab" : "background_tab";
+    if (post({ cmd: "open_link", url: href, disposition })) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
   }, true);
 
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      post({ cmd: "shortcut", action: "escape" });
-      return;
-    }
-    if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+  // Hardware mouse Back / Forward side buttons (XButton1 / XButton2)
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 3) {
       e.preventDefault();
-      post({ cmd: "shortcut", action: "toggle_fullscreen" });
-      return;
-    }
-    if (e.key === "F12" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      post({ cmd: "shortcut", action: "back" });
+    } else if (e.button === 4) {
       e.preventDefault();
-      post({ cmd: "shortcut", action: "open_devtools" });
-      return;
-    }
-    if (e.ctrlKey && e.key === "F5") {
-      e.preventDefault();
-      post({ cmd: "shortcut", action: "hard_reload" });
-      return;
-    }
-    if (e.ctrlKey && e.shiftKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === "n") { e.preventDefault(); post({ cmd: "shortcut", action: "new_private_window" }); return; }
-      if (k === "w") { e.preventDefault(); post({ cmd: "shortcut", action: "close_window" }); return; }
-      if (k === "t") { e.preventDefault(); post({ cmd: "shortcut", action: "reopen_closed_tab" }); return; }
-      if (k === "a") { e.preventDefault(); post({ cmd: "shortcut", action: "tab_search" }); return; }
-      if (k === "r") { e.preventDefault(); post({ cmd: "shortcut", action: "hard_reload" }); return; }
-      if (k === "i") { e.preventDefault(); post({ cmd: "shortcut", action: "open_devtools" }); return; }
-      if (k === "y") { e.preventDefault(); post({ cmd: "shortcut", action: "ext_open_popup" }); return; }
-      if (k === "l") { e.preventDefault(); post({ cmd: "shortcut", action: "ext_autofill_login" }); return; }
-      if (k === "o") { e.preventDefault(); post({ cmd: "shortcut", action: "open_bookmarks" }); return; }
-      if (k === "b") { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_bookmarks_bar" }); return; }
-    }
-    if (e.ctrlKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === "n" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "new_window" }); return; }
-      if (k === "t" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "new_tab" }); return; }
-      if (k === "w" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "close_tab" }); return; }
-      if (k === "l" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "focus_omnibox" }); return; }
-      if (k === "b" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_sidebar" }); return; }
-      if (k === "d" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "bookmark_current" }); return; }
-      if (k === "h" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_history" }); return; }
-      if (k === "j" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_downloads" }); return; }
-      if (k === "m" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_mute_tab" }); return; }
-      if (k === "p" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "print_page" }); return; }
-      if (k === "u" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "view_source" }); return; }
-      if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_in" }); return; }
-      if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_out" }); return; }
-      if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_reset" }); return; }
-      if (e.key === "," && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_settings" }); return; }
-      if (e.key === "Tab") {
-        e.preventDefault();
-        post({ cmd: "shortcut", action: e.shiftKey ? "prev_tab" : "next_tab" });
-        return;
-      }
-    }
-    if (e.altKey && !e.ctrlKey) {
-      if (e.key === "ArrowLeft") { e.preventDefault(); post({ cmd: "shortcut", action: "back" }); return; }
-      if (e.key === "ArrowRight") { e.preventDefault(); post({ cmd: "shortcut", action: "forward" }); return; }
-      if (e.key === "Home") { e.preventDefault(); post({ cmd: "shortcut", action: "go_home" }); return; }
+      post({ cmd: "shortcut", action: "forward" });
     }
   }, true);
+
+  // Bubble-phase Ctrl+K / Ctrl+E (focus omnibox for search, only when the website did not capture it)
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      const k = (e.key || "").toLowerCase();
+      if (k === "k" || k === "e") {
+        e.preventDefault();
+        post({ cmd: "shortcut", action: "focus_omnibox_search" });
+      }
+    }
+  }, false);
+
+  // Non-Windows fallback (on Windows, native WebView2 AcceleratorKeyPressed handles browser shortcuts)
+  if (!/Windows/i.test(navigator.userAgent || "")) {
+    window.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.altKey) return;
+      if (e.key === "Escape") { post({ cmd: "shortcut", action: "escape" }); return; }
+      if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_fullscreen" }); return; }
+      if (e.key === "F12" && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_devtools" }); return; }
+      if (e.key === "F5") { e.preventDefault(); post({ cmd: "shortcut", action: (e.ctrlKey || e.shiftKey) ? "hard_reload" : "reload" }); return; }
+      if (e.key === "F6" && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "focus_omnibox" }); return; }
+      if (e.ctrlKey && e.shiftKey && !e.altKey) {
+        const k = (e.key || "").toLowerCase();
+        if (k === "n") { e.preventDefault(); post({ cmd: "shortcut", action: "new_private_window" }); return; }
+        if (k === "w") { e.preventDefault(); post({ cmd: "shortcut", action: "close_window" }); return; }
+        if (k === "t") { e.preventDefault(); post({ cmd: "shortcut", action: "reopen_closed_tab" }); return; }
+        if (k === "a") { e.preventDefault(); post({ cmd: "shortcut", action: "tab_search" }); return; }
+        if (k === "r") { e.preventDefault(); post({ cmd: "shortcut", action: "hard_reload" }); return; }
+        if (k === "i" || k === "j" || k === "c") { e.preventDefault(); post({ cmd: "shortcut", action: "open_devtools" }); return; }
+        if (k === "y") { e.preventDefault(); post({ cmd: "shortcut", action: "ext_open_popup" }); return; }
+        if (k === "l") { e.preventDefault(); post({ cmd: "shortcut", action: "ext_autofill_login" }); return; }
+        if (k === "o") { e.preventDefault(); post({ cmd: "shortcut", action: "open_bookmarks" }); return; }
+        if (k === "b") { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_bookmarks_bar" }); return; }
+        if (e.key === "Delete") { e.preventDefault(); post({ cmd: "shortcut", action: "open_clear_browsing_data" }); return; }
+        if (e.key === "PageUp") { e.preventDefault(); post({ cmd: "shortcut", action: "move_tab_prev" }); return; }
+        if (e.key === "PageDown") { e.preventDefault(); post({ cmd: "shortcut", action: "move_tab_next" }); return; }
+      }
+      if (e.ctrlKey && !e.altKey) {
+        const k = (e.key || "").toLowerCase();
+        if (k === "n" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "new_window" }); return; }
+        if (k === "t" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "new_tab" }); return; }
+        if ((k === "w" || e.key === "F4") && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "close_tab" }); return; }
+        if (k === "l" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "focus_omnibox" }); return; }
+        if (k === "r" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "reload" }); return; }
+        if (k === "b" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_sidebar" }); return; }
+        if (k === "d" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "bookmark_current" }); return; }
+        if (k === "h" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_history" }); return; }
+        if (k === "j" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_downloads" }); return; }
+        if (k === "m" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "toggle_mute_tab" }); return; }
+        if (k === "p" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "print_page" }); return; }
+        if (k === "u" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "view_source" }); return; }
+        if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_in" }); return; }
+        if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_out" }); return; }
+        if (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0") { e.preventDefault(); post({ cmd: "shortcut", action: "zoom_reset" }); return; }
+        if (e.key === "," && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "open_settings" }); return; }
+        if (e.key === "Tab") { e.preventDefault(); post({ cmd: "shortcut", action: e.shiftKey ? "prev_tab" : "next_tab" }); return; }
+        if (e.key === "PageDown" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "next_tab" }); return; }
+        if (e.key === "PageUp" && !e.shiftKey) { e.preventDefault(); post({ cmd: "shortcut", action: "prev_tab" }); return; }
+        const dm = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || "");
+        const digit = dm ? dm[1] : (k >= "1" && k <= "9" ? k : null);
+        if (digit && !e.shiftKey) {
+          e.preventDefault();
+          post({ cmd: "shortcut", action: digit === "9" ? "tab_last" : `tab_${digit}` });
+          return;
+        }
+      }
+      if (e.altKey && !e.ctrlKey && !e.shiftKey) {
+        if (e.key === "ArrowLeft") { e.preventDefault(); post({ cmd: "shortcut", action: "back" }); return; }
+        if (e.key === "ArrowRight") { e.preventDefault(); post({ cmd: "shortcut", action: "forward" }); return; }
+        if (e.key === "Home") { e.preventDefault(); post({ cmd: "shortcut", action: "go_home" }); return; }
+        if ((e.key || "").toLowerCase() === "d") { e.preventDefault(); post({ cmd: "shortcut", action: "focus_omnibox" }); return; }
+      }
+    }, true);
+  }
 })();
 "#;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkDisposition {
+    Default,
+    BackgroundTab,
+    ForegroundTab,
+    NewWindow,
+}
+
+#[cfg(target_os = "windows")]
+fn current_link_modifier_disposition() -> (LinkDisposition, bool) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_MBUTTON, VK_SHIFT,
+    };
+    unsafe {
+        let ctrl = (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
+        let shift = (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0;
+        let middle = (GetAsyncKeyState(VK_MBUTTON as i32) as u16 & 0x8000) != 0;
+        if (ctrl || middle) && shift {
+            (LinkDisposition::ForegroundTab, true)
+        } else if ctrl || middle {
+            (LinkDisposition::BackgroundTab, true)
+        } else if shift {
+            (LinkDisposition::NewWindow, true)
+        } else {
+            (LinkDisposition::Default, false)
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn current_link_modifier_disposition() -> (LinkDisposition, bool) {
+    (LinkDisposition::Default, false)
+}
 
 #[derive(Debug)]
 enum UserEvent {
@@ -386,6 +532,14 @@ enum UserEvent {
     ContentMessage {
         tab_id: u64,
         body: String,
+    },
+    TabAccelerator {
+        tab_id: u64,
+        action: &'static str,
+    },
+    WindowAccelerator {
+        win_id: u64,
+        action: &'static str,
     },
     TabTitleChanged {
         tab_id: u64,
@@ -408,6 +562,12 @@ enum UserEvent {
     TabNewWindow {
         source_tab_id: u64,
         url: String,
+        disposition: LinkDisposition,
+        user_modifier: bool,
+    },
+    PopupNewWindow {
+        win_id: u64,
+        url: String,
     },
     ExtensionRpc {
         req: ExtensionRpcRequest,
@@ -419,6 +579,7 @@ enum UserEvent {
     ExtensionLoadedInWebView2 {
         key: String,
         result: Result<(String, String), String>,
+        from_install: bool,
     },
     DownloadEvent {
         is_private: bool,
@@ -438,6 +599,15 @@ struct ClosedTabRecord {
     url: String,
     title: String,
     closed_at: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ActionTabOverride {
+    badge_text: Option<String>,
+    badge_color: Option<String>,
+    title: Option<String>,
+    popup: Option<String>,
+    enabled: Option<bool>,
 }
 
 struct WindowInstance {
@@ -609,6 +779,8 @@ struct BrowserRuntime {
     extensions_loaded_in_wv2: bool,
     recently_closed: VecDeque<ClosedTabRecord>,
     context_menus: HashMap<String, Vec<Value>>,
+    action_tab_overrides: HashMap<(String, u64), ActionTabOverride>,
+    headless: bool,
 }
 
 impl BrowserRuntime {
@@ -693,6 +865,7 @@ impl BrowserRuntime {
             (244, 244, 246, 255)
         };
 
+        let accel_proxy = proxy.clone();
         let shell_builder = WebViewBuilder::new_with_web_context(web_context)
             .with_incognito(is_private)
             .with_background_color(bg_rgba)
@@ -758,7 +931,13 @@ impl BrowserRuntime {
             .with_browser_extensions_enabled(true)
             .with_additional_browser_args(WEBVIEW2_LIGHTWEIGHT_ARGS);
 
-        shell_builder.build_as_child(window)
+        let wv = shell_builder.build_as_child(window)?;
+        if let Err(err) = attach_webview2_accelerator_handler(&wv, move |action| {
+            let _ = accel_proxy.send_event(UserEvent::WindowAccelerator { win_id, action });
+        }) {
+            eprintln!("[chromanion] failed to attach accelerator handler for shell {win_id}: {err}");
+        }
+        Ok(wv)
     }
 
     /// Creates the OS window + shell WebView for an existing `WindowState` entry in `self.session`.
@@ -785,17 +964,20 @@ impl BrowserRuntime {
             .with_decorations(false)
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(LogicalSize::new(640.0, 420.0))
-            .with_visible(!start_minimized)
-            .with_focused(focus_on_create && !start_minimized)
+            .with_visible(!start_minimized && !self.headless)
+            .with_focused(focus_on_create && !start_minimized && !self.headless)
             .with_theme(Some(initial_theme));
 
         #[cfg(target_os = "windows")]
         {
             wb = wb
-                .with_undecorated_shadow(true)
+                .with_undecorated_shadow(!self.headless)
                 .with_window_classname("ChromanionWindow")
                 .with_window_icon(self.app_icon_small.clone())
                 .with_taskbar_icon(self.app_icon_big.clone());
+            if self.headless {
+                wb = wb.with_skip_taskbar(true);
+            }
         }
 
         if let Some((px, py)) = cascade_from {
@@ -809,16 +991,28 @@ impl BrowserRuntime {
         #[cfg(target_os = "windows")]
         apply_windows_class_icons(&window);
 
-        if start_minimized {
-            window.set_minimized(true);
-            window.set_visible(true);
-        } else if runtime_created && focus_on_create {
-            window.set_focus();
+        if !self.headless {
+            if start_minimized {
+                window.set_minimized(true);
+                window.set_visible(true);
+            } else if runtime_created && focus_on_create {
+                window.set_focus();
+            }
         }
 
-        let initial_minimized = start_minimized || window.is_minimized();
-        let initial_maximized = window.is_maximized();
-        let initial_focused = if runtime_created {
+        let initial_minimized = if self.headless {
+            start_minimized
+        } else {
+            start_minimized || window.is_minimized()
+        };
+        let initial_maximized = if self.headless {
+            false
+        } else {
+            window.is_maximized()
+        };
+        let initial_focused = if self.headless {
+            focus_on_create && !start_minimized && !initial_minimized
+        } else if runtime_created {
             focus_on_create && !initial_minimized
         } else {
             focus_on_create && !start_minimized && !initial_minimized && window.is_focused()
@@ -830,7 +1024,7 @@ impl BrowserRuntime {
             win_id,
             is_private,
             matches!(initial_theme, TaoTheme::Dark),
-            focus_on_create && !start_minimized,
+            focus_on_create && !start_minimized && !self.headless,
             self.proxy.clone(),
             Arc::clone(&self.ext_manager),
             Arc::clone(&self.favicons),
@@ -1036,9 +1230,12 @@ impl BrowserRuntime {
     }
 
     fn focus_window(&mut self, win_id: u64) {
+        let headless = self.headless;
         if let Some(inst) = self.windows.get_mut(&win_id) {
-            inst.window.set_minimized(false);
-            inst.window.set_focus();
+            if !headless {
+                inst.window.set_minimized(false);
+                inst.window.set_focus();
+            }
             inst.window_minimized = false;
             inst.window_focused = true;
             inst.has_ever_focused = true;
@@ -1115,11 +1312,30 @@ impl BrowserRuntime {
         let Some(inst) = self.windows.get(&win_id) else {
             return;
         };
-        let exts = self
+        let active_tab_id = self.session.window(win_id).and_then(|w| w.active_tab_id());
+        let mut exts = self
             .ext_manager
             .read()
             .map(|m| m.extensions.clone())
             .unwrap_or_default();
+        if let Some(tid) = active_tab_id {
+            for ext in &mut exts {
+                if let Some(ov) = self.action_tab_overrides.get(&(ext.key.clone(), tid)) {
+                    if let Some(ref text) = ov.badge_text {
+                        ext.badge_text = text.clone();
+                    }
+                    if let Some(ref color) = ov.badge_color {
+                        ext.badge_color = color.clone();
+                    }
+                    if let Some(ref title) = ov.title {
+                        ext.title = title.clone();
+                    }
+                    if let Some(ref popup) = ov.popup {
+                        ext.runtime_popup = Some(popup.clone());
+                    }
+                }
+            }
+        }
         let active_popup = inst.popup_webview.as_ref().map(|(k, _)| k.as_str());
         let effective_dl_dir = effective_downloads_dir(&self.session.settings.download_dir)
             .to_string_lossy()
@@ -1427,11 +1643,13 @@ impl BrowserRuntime {
                     .and_then(|w| w.active_tab())
                     .filter(|t| !t.is_internal())
                     .map(|t| t.id);
-                if let Some(inst) = self.windows.get(&win_id) {
-                    if let Some(wv) = active_ext_id.and_then(|tid| inst.tab_webviews.get(&tid)) {
-                        let _ = wv.focus();
-                    } else {
-                        let _ = inst.shell_webview.focus();
+                if !self.headless {
+                    if let Some(inst) = self.windows.get(&win_id) {
+                        if let Some(wv) = active_ext_id.and_then(|tid| inst.tab_webviews.get(&tid)) {
+                            let _ = wv.focus();
+                        } else {
+                            let _ = inst.shell_webview.focus();
+                        }
                     }
                 }
             }
@@ -1503,7 +1721,7 @@ impl BrowserRuntime {
             let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
                 .with_incognito(is_private)
                 .with_background_color(bg_rgba)
-                .with_focused(true)
+                .with_focused(!self.headless)
                 .with_custom_protocol("chromanion-ui".into(), move |_id, req| {
                     let path = req.uri().path();
                     if path == "/logo.png" {
@@ -1544,7 +1762,9 @@ impl BrowserRuntime {
                     #[cfg(target_os = "windows")]
                     bring_webview_to_top_rounded(&mwv, mw, mh, scale, 10.0);
                     let _ = mwv.set_visible(true);
-                    let _ = mwv.focus();
+                    if !self.headless {
+                        let _ = mwv.focus();
+                    }
                     if let Some(inst) = self.windows.get_mut(&win_id) {
                         inst.menu_webview = Some(mwv);
                         inst.menu_open = true;
@@ -1571,7 +1791,9 @@ impl BrowserRuntime {
                     #[cfg(target_os = "windows")]
                     bring_webview_to_top_rounded(mwv, mw, mh, scale, 10.0);
                     let _ = mwv.set_visible(true);
-                    let _ = mwv.focus();
+                    if !self.headless {
+                        let _ = mwv.focus();
+                    }
                 }
             }
             self.push_ui_state(win_id);
@@ -1634,11 +1856,16 @@ impl BrowserRuntime {
         self.close_app_menu(win_id, false);
         self.close_extension_popup(win_id);
 
+        let active_tab_id = self.session.window(win_id).and_then(|w| w.active_tab_id());
+        let tab_popup_override = active_tab_id
+            .and_then(|tid| self.action_tab_overrides.get(&(key.to_string(), tid)))
+            .and_then(|ov| ov.popup.as_deref());
+
         let popup_url = self
             .ext_manager
             .read()
             .ok()
-            .and_then(|m| m.find(key).and_then(|e| e.popup_url()));
+            .and_then(|m| m.find(key).and_then(|e| e.popup_url_for(tab_popup_override)));
 
         let Some(url) = popup_url else {
             let active_tab_json = self
@@ -1661,10 +1888,20 @@ impl BrowserRuntime {
             return;
         };
         let bounds = inst.popup_rect(&self.session.settings);
+        let popup_proxy = self.proxy.clone();
 
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_focused(!self.headless)
             .with_url(&url)
-            .with_bounds(bounds);
+            .with_bounds(bounds)
+            .with_initialization_script("window.__chromanionIsPopup = true;")
+            .with_new_window_req_handler(move |new_url, _features| {
+                let _ = popup_proxy.send_event(UserEvent::PopupNewWindow {
+                    win_id,
+                    url: new_url,
+                });
+                NewWindowResponse::Deny
+            });
         #[cfg(target_os = "windows")]
         let builder = builder
             .with_browser_extensions_enabled(true)
@@ -1674,7 +1911,9 @@ impl BrowserRuntime {
         match res {
             Ok(wv) => {
                 let _ = wv.set_visible(true);
-                let _ = wv.focus();
+                if !self.headless {
+                    let _ = wv.focus();
+                }
                 if let Some(inst_mut) = self.windows.get_mut(&win_id) {
                     inst_mut.popup_webview = Some((key.to_string(), wv));
                 }
@@ -1716,6 +1955,7 @@ impl BrowserRuntime {
                 let _ = proxy.send_event(UserEvent::ExtensionLoadedInWebView2 {
                     key: k_clone,
                     result,
+                    from_install: false,
                 });
             }) {
                 eprintln!("[chromanion] failed to load extension {key}: {err}");
@@ -1771,8 +2011,10 @@ impl BrowserRuntime {
 
         if overlay_open {
             self.close_extension_popup(win_id);
-            if let Some(inst) = self.windows.get(&win_id) {
-                let _ = inst.shell_webview.focus();
+            if !self.headless {
+                if let Some(inst) = self.windows.get(&win_id) {
+                    let _ = inst.shell_webview.focus();
+                }
             }
             return;
         }
@@ -1839,6 +2081,7 @@ impl BrowserRuntime {
 
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_incognito(is_private)
+            .with_focused(!self.headless)
             .with_url(url)
             .with_bounds(bounds)
             .with_initialization_script(CONTENT_INIT_SCRIPT)
@@ -1867,9 +2110,12 @@ impl BrowserRuntime {
                 });
             })
             .with_new_window_req_handler(move |new_url, _features| {
+                let (disposition, user_modifier) = current_link_modifier_disposition();
                 let _ = proxy_win.send_event(UserEvent::TabNewWindow {
                     source_tab_id: tab_id,
                     url: new_url,
+                    disposition,
+                    user_modifier,
                 });
                 NewWindowResponse::Deny
             });
@@ -1907,6 +2153,16 @@ impl BrowserRuntime {
             });
         }) {
             eprintln!("[chromanion] failed to attach favicon handler for tab {tab_id}: {err}");
+        }
+        let accel_proxy = self.proxy.clone();
+        if let Err(err) = attach_webview2_accelerator_handler(&wv, move |action| {
+            let _ = accel_proxy.send_event(UserEvent::TabAccelerator { tab_id, action });
+        }) {
+            eprintln!("[chromanion] failed to attach accelerator handler for tab {tab_id}: {err}");
+        }
+        #[cfg(target_os = "windows")]
+        if self.headless {
+            attach_headless_permission_handler(&wv);
         }
         Ok(wv)
     }
@@ -1985,6 +2241,7 @@ impl BrowserRuntime {
     fn apply_mutation(&mut self, win_id: u64, mutation: StateMutation) {
         for tid in &mutation.destroy_webviews {
             self.remove_tab_webview_anywhere(*tid);
+            self.action_tab_overrides.retain(|(_, t), _| t != tid);
             self.bridge.broadcast_event(
                 "tabs.onRemoved",
                 json!({ "tabId": tid, "windowId": win_id }),
@@ -2125,8 +2382,18 @@ impl BrowserRuntime {
         let is_active =
             is_active_ws && win.and_then(|w| w.active_tab_id()) == Some(tab.id);
         let index = win
-            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == ws_id))
-            .and_then(|ws| ws.tabs.iter().position(|t| t.id == tab.id))
+            .map(|w| {
+                let mut offset = 0usize;
+                for ws in &w.workspaces {
+                    if ws.id == ws_id {
+                        if let Some(pos) = ws.tabs.iter().position(|t| t.id == tab.id) {
+                            return offset + pos;
+                        }
+                    }
+                    offset += ws.tabs.len();
+                }
+                0
+            })
             .unwrap_or(0);
         let status = match tab.load_state {
             TabLoadState::Deferred => "unloaded",
@@ -2141,6 +2408,8 @@ impl BrowserRuntime {
             "active": is_active,
             "highlighted": is_active,
             "pinned": tab.pinned,
+            "audible": tab.is_audible,
+            "mutedInfo": { "muted": tab.is_muted },
             "discarded": tab.load_state == TabLoadState::Deferred,
             "autoDiscardable": true,
             "incognito": is_private,
@@ -2170,22 +2439,120 @@ impl BrowserRuntime {
         }
     }
 
+    fn resolve_rpc_window_id(&self, val: Option<&Value>) -> Option<u64> {
+        match val.and_then(|v| v.as_i64()) {
+            Some(-2) => self.target_window_id(),
+            Some(id) if id > 0 => Some(id as u64),
+            _ => None,
+        }
+    }
+
+    fn bookmark_to_chrome_json(bm: &places::Bookmark, parent_id: &str, index: usize) -> Value {
+        json!({
+            "id": format!("bm_{}", bm.id),
+            "parentId": parent_id,
+            "index": index,
+            "title": bm.title,
+            "url": bm.url,
+            "dateAdded": bm.created_at_ms,
+        })
+    }
+
+    fn bookmarks_tree_json(&self) -> Value {
+        let mut folders: Vec<String> = vec![places::DEFAULT_BOOKMARK_FOLDER.to_string()];
+        for bm in &self.places.bookmarks {
+            if !folders.iter().any(|f| f == &bm.folder) {
+                folders.push(bm.folder.clone());
+            }
+        }
+        let mut folder_nodes = Vec::new();
+        for (fi, folder) in folders.iter().enumerate() {
+            let folder_id = if fi == 0 {
+                "1".to_string()
+            } else {
+                format!("folder_{}", fi + 1)
+            };
+            let children: Vec<Value> = self
+                .places
+                .bookmarks
+                .iter()
+                .filter(|b| &b.folder == folder)
+                .enumerate()
+                .map(|(idx, bm)| Self::bookmark_to_chrome_json(bm, &folder_id, idx))
+                .collect();
+            folder_nodes.push(json!({
+                "id": folder_id,
+                "parentId": "0",
+                "index": fi,
+                "title": folder,
+                "children": children,
+            }));
+        }
+        json!([{
+            "id": "0",
+            "title": "",
+            "children": folder_nodes,
+        }])
+    }
+
+    fn download_to_chrome_json(d: &downloads::DownloadItem) -> Value {
+        let state = match d.status {
+            downloads::DownloadStatus::InProgress => "in_progress",
+            downloads::DownloadStatus::Completed => "complete",
+            downloads::DownloadStatus::Canceled | downloads::DownloadStatus::Interrupted => {
+                "interrupted"
+            }
+        };
+        json!({
+            "id": d.id,
+            "url": d.url,
+            "finalUrl": d.url,
+            "filename": d.file_path,
+            "mime": d.mime_type,
+            "bytesReceived": d.bytes_received,
+            "totalBytes": d.total_bytes.map(|b| b as i64).unwrap_or(-1),
+            "fileSize": d.total_bytes.map(|b| b as i64).unwrap_or(-1),
+            "state": state,
+            "exists": std::path::Path::new(&d.file_path).exists(),
+            "paused": false,
+            "canResume": false,
+            "startTime": d.started_at.to_string(),
+            "error": d.error,
+        })
+    }
+
     fn window_chrome_json(&self, win_id: u64, populate: bool) -> Value {
         let (w, h) = self
             .windows
             .get(&win_id)
             .map(|inst| inst.logical_window_size())
             .unwrap_or((1280.0, 820.0));
+        let (left, top) = self
+            .windows
+            .get(&win_id)
+            .and_then(|inst| inst.window.outer_position().ok())
+            .map(|p| (p.x, p.y))
+            .unwrap_or((0, 0));
         let focused = self
             .windows
             .get(&win_id)
             .map(|inst| inst.window_focused)
             .unwrap_or(false);
-        let minimized = self
+        let state_str = self
             .windows
             .get(&win_id)
-            .map(|inst| inst.window_minimized)
-            .unwrap_or(false);
+            .map(|inst| {
+                if inst.window_fullscreen {
+                    "fullscreen"
+                } else if inst.window_minimized {
+                    "minimized"
+                } else if inst.window.is_maximized() {
+                    "maximized"
+                } else {
+                    "normal"
+                }
+            })
+            .unwrap_or("normal");
         let is_private = self.session.is_window_private(win_id);
 
         let mut obj = json!({
@@ -2194,7 +2561,9 @@ impl BrowserRuntime {
             "incognito": is_private,
             "alwaysOnTop": false,
             "type": "normal",
-            "state": if minimized { "minimized" } else { "normal" },
+            "state": state_str,
+            "left": left,
+            "top": top,
             "width": w as i64,
             "height": h as i64,
         });
@@ -2222,16 +2591,34 @@ impl BrowserRuntime {
             "tabs.query" => {
                 let q = req.args.first().cloned().unwrap_or_else(|| json!({}));
                 let filter_active = q.get("active").and_then(|v| v.as_bool());
+                let filter_highlighted = q.get("highlighted").and_then(|v| v.as_bool());
                 let filter_pinned = q.get("pinned").and_then(|v| v.as_bool());
-                let filter_group = q.get("groupId").and_then(|v| v.as_u64());
-                let filter_window_id = q.get("windowId").and_then(|v| v.as_u64());
+                let filter_discarded = q.get("discarded").and_then(|v| v.as_bool());
+                let filter_audible = q.get("audible").and_then(|v| v.as_bool());
+                let filter_muted = q.get("muted").and_then(|v| v.as_bool());
+                let filter_status = q.get("status").and_then(|v| v.as_str());
+                let filter_title = q.get("title").and_then(|v| v.as_str());
+                let filter_index = q.get("index").and_then(|v| v.as_u64()).map(|n| n as usize);
+                let filter_window_type = q.get("windowType").and_then(|v| v.as_str());
+                let filter_group = q.get("groupId").and_then(|v| v.as_i64());
+                let filter_window_id = self.resolve_rpc_window_id(q.get("windowId"));
                 let filter_current_win =
                     q.get("currentWindow").and_then(|v| v.as_bool()).unwrap_or(false)
                         || q.get("lastFocusedWindow")
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false);
-                let filter_url = q.get("url").and_then(|v| v.as_str());
+                let filter_urls: Vec<&str> = match q.get("url") {
+                    Some(Value::String(s)) => vec![s.as_str()],
+                    Some(Value::Array(arr)) => arr.iter().filter_map(|v| v.as_str()).collect(),
+                    _ => Vec::new(),
+                };
                 let target_win = self.target_window_id();
+
+                if let Some(wt) = filter_window_type {
+                    if wt != "normal" {
+                        return ExtensionRpcResponse::ok(Value::Array(Vec::new()));
+                    }
+                }
 
                 let mut out = Vec::new();
                 for win in &self.session.windows {
@@ -2242,23 +2629,32 @@ impl BrowserRuntime {
                     } else if filter_current_win && Some(win.id) != target_win {
                         continue;
                     }
+                    let mut flat_idx = 0usize;
                     for ws in &win.workspaces {
-                        if let Some(gid) = filter_group {
-                            if ws.id != gid {
+                        for tab in &ws.tabs {
+                            let cur_idx = flat_idx;
+                            flat_idx += 1;
+
+                            if let Some(gid) = filter_group {
+                                if gid >= 0 && ws.id != gid as u64 {
+                                    continue;
+                                }
+                            }
+                            if filter_current_win
+                                && filter_active == Some(true)
+                                && ws.id != win.active_workspace_id
+                            {
                                 continue;
                             }
-                        }
-                        if filter_current_win
-                            && filter_active == Some(true)
-                            && ws.id != win.active_workspace_id
-                        {
-                            continue;
-                        }
-                        for tab in &ws.tabs {
                             let is_active = ws.id == win.active_workspace_id
                                 && ws.active_tab_id == Some(tab.id);
                             if let Some(a) = filter_active {
                                 if is_active != a {
+                                    continue;
+                                }
+                            }
+                            if let Some(h) = filter_highlighted {
+                                if is_active != h {
                                     continue;
                                 }
                             }
@@ -2267,10 +2663,47 @@ impl BrowserRuntime {
                                     continue;
                                 }
                             }
-                            if let Some(pattern) = filter_url {
-                                if !url_matches_pattern(&tab.url, pattern) {
+                            if let Some(d) = filter_discarded {
+                                if (tab.load_state == TabLoadState::Deferred) != d {
                                     continue;
                                 }
+                            }
+                            if let Some(a) = filter_audible {
+                                if tab.is_audible != a {
+                                    continue;
+                                }
+                            }
+                            if let Some(m) = filter_muted {
+                                if tab.is_muted != m {
+                                    continue;
+                                }
+                            }
+                            if let Some(st) = filter_status {
+                                let tab_st = match tab.load_state {
+                                    TabLoadState::Deferred => "unloaded",
+                                    TabLoadState::Loading => "loading",
+                                    TabLoadState::Loaded | TabLoadState::Internal => "complete",
+                                };
+                                if tab_st != st {
+                                    continue;
+                                }
+                            }
+                            if let Some(idx) = filter_index {
+                                if cur_idx != idx {
+                                    continue;
+                                }
+                            }
+                            if let Some(pat) = filter_title {
+                                if !url_matches_pattern(&tab.display_title(), pat) {
+                                    continue;
+                                }
+                            }
+                            if !filter_urls.is_empty()
+                                && !filter_urls
+                                    .iter()
+                                    .any(|pattern| url_matches_pattern(&tab.url, pattern))
+                            {
+                                continue;
                             }
                             out.push(self.tab_to_chrome_json(win.id, ws.id, tab));
                         }
@@ -2292,20 +2725,34 @@ impl BrowserRuntime {
 
             "tabs.create" => {
                 let props = req.args.first().cloned().unwrap_or_else(|| json!({}));
-                let active = props.get("active").and_then(|v| v.as_bool()).unwrap_or(true);
+                let active = props
+                    .get("active")
+                    .and_then(|v| v.as_bool())
+                    .or_else(|| props.get("selected").and_then(|v| v.as_bool()))
+                    .unwrap_or(true);
+                let pinned = props
+                    .get("pinned")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let opener_tab_id = props.get("openerTabId").and_then(|v| v.as_u64());
+                let target_index = props
+                    .get("index")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize);
                 let raw_url = props
                     .get("url")
                     .and_then(|v| v.as_str())
                     .unwrap_or(NEWTAB_URL);
 
                 let explicit_group = props.get("groupId").and_then(|v| v.as_u64());
-                let win_id = props
-                    .get("windowId")
-                    .and_then(|v| v.as_u64())
+                let win_id = self
+                    .resolve_rpc_window_id(props.get("windowId"))
                     .filter(|wid| self.session.window(*wid).is_some())
                     .or_else(|| {
-                        explicit_group
-                            .and_then(|gid| self.session.find_workspace_window(gid))
+                        explicit_group.and_then(|gid| self.session.find_workspace_window(gid))
+                    })
+                    .or_else(|| {
+                        opener_tab_id.and_then(|oid| self.session.find_tab(oid).map(|(w, _, _)| w))
                     })
                     .or_else(|| self.target_window_id());
 
@@ -2320,13 +2767,38 @@ impl BrowserRuntime {
                             .map(|w| w.workspaces.iter().any(|ws| ws.id == *gid))
                             .unwrap_or(false)
                     })
+                    .or_else(|| {
+                        opener_tab_id.and_then(|oid| {
+                            self.session
+                                .find_tab(oid)
+                                .filter(|(w, _, _)| *w == win_id)
+                                .map(|(_, ws, _)| ws)
+                        })
+                    })
                     .or_else(|| self.session.window(win_id).map(|w| w.active_workspace_id))
                     .unwrap_or(0);
 
-                let (tab_id, mutation) =
+                let (tab_id, mutation) = if let Some(oid) = opener_tab_id {
                     self.session
-                        .open_tab(win_id, ws_id, raw_url.to_string(), !active);
+                        .open_tab_after(win_id, ws_id, oid, raw_url.to_string(), !active)
+                } else {
+                    self.session
+                        .open_tab(win_id, ws_id, raw_url.to_string(), !active)
+                };
                 self.apply_mutation(win_id, mutation);
+
+                if pinned {
+                    let (wid, m) = self.session.toggle_pin_tab(tab_id);
+                    if let Some(w) = wid {
+                        self.apply_mutation(w, m);
+                    }
+                }
+                if let Some(idx) = target_index {
+                    let (wid, m) = self.session.reorder_tab(tab_id, idx);
+                    if let Some(w) = wid {
+                        self.apply_mutation(w, m);
+                    }
+                }
 
                 let tab_json = self
                     .session
@@ -2357,11 +2829,15 @@ impl BrowserRuntime {
                 let props = req.args.get(1).cloned().unwrap_or_else(|| json!({}));
 
                 let mut dirty = false;
+                let mut need_sync = false;
                 if let Some(new_url) = props.get("url").and_then(|v| v.as_str()) {
                     self.session.update_tab_url(tab_id, new_url.to_string());
-                    // Chromanion spec: if tab already has a live WebView, navigate it;
-                    // if it's still deferred, keep it deferred until first display!
-                    if let Some(wv) = self
+                    self.action_tab_overrides.retain(|(_, tid), _| *tid != tab_id);
+                    if is_internal_url(new_url) {
+                        self.remove_tab_webview_anywhere(tab_id);
+                        self.session
+                            .set_tab_load_state(tab_id, TabLoadState::Internal);
+                    } else if let Some(wv) = self
                         .windows
                         .get(&win_id)
                         .and_then(|inst| inst.tab_webviews.get(&tab_id))
@@ -2369,8 +2845,28 @@ impl BrowserRuntime {
                         let _ = wv.load_url(new_url);
                         self.session
                             .set_tab_load_state(tab_id, TabLoadState::Loading);
+                    } else if self
+                        .session
+                        .window(win_id)
+                        .and_then(|w| w.active_tab_id())
+                        == Some(tab_id)
+                    {
+                        // Navigating the currently active internal tab to an external URL must load it!
+                        need_sync = true;
                     }
                     dirty = true;
+                }
+                if let Some(muted) = props.get("muted").and_then(|v| v.as_bool()) {
+                    if let Some((wid, true)) = self.session.set_tab_muted(tab_id, muted) {
+                        if let Some(wv) = self
+                            .windows
+                            .get(&wid)
+                            .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                        {
+                            set_webview_muted(wv, muted);
+                        }
+                        dirty = true;
+                    }
                 }
                 if let Some(pinned) = props.get("pinned").and_then(|v| v.as_bool()) {
                     if let Some((_, _, tab)) = self.session.find_tab(tab_id) {
@@ -2382,11 +2878,20 @@ impl BrowserRuntime {
                         }
                     }
                 }
-                if props.get("active").and_then(|v| v.as_bool()) == Some(true) {
+                let want_active = props.get("active").and_then(|v| v.as_bool()) == Some(true)
+                    || props.get("highlighted").and_then(|v| v.as_bool()) == Some(true)
+                    || props.get("selected").and_then(|v| v.as_bool()) == Some(true);
+                if want_active {
                     let (wid, m) = self.session.activate_tab(tab_id);
                     if let Some(w) = wid {
                         self.apply_mutation(w, m);
                     }
+                } else if need_sync {
+                    self.sync_active_webview(win_id);
+                    if !self.session.is_window_private(win_id) {
+                        self.save_session();
+                    }
+                    self.push_ui_state(win_id);
                 } else if dirty {
                     if !self.session.is_window_private(win_id) {
                         self.save_session();
@@ -2426,6 +2931,12 @@ impl BrowserRuntime {
                         .and_then(|wid| self.session.window(wid))
                         .and_then(|w| w.active_tab_id())
                 });
+                let bypass_cache = req
+                    .args
+                    .get(1)
+                    .and_then(|v| v.get("bypassCache"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 if let Some(id) = tid {
                     if let Some((wid, _, _)) = self.session.find_tab(id) {
                         if let Some(wv) = self
@@ -2433,8 +2944,178 @@ impl BrowserRuntime {
                             .get(&wid)
                             .and_then(|inst| inst.tab_webviews.get(&id))
                         {
-                            let _ = wv.evaluate_script("location.reload();");
+                            let js = if bypass_cache {
+                                "location.reload(true);"
+                            } else {
+                                "location.reload();"
+                            };
+                            let _ = wv.evaluate_script(js);
                         }
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "tabs.duplicate" => {
+                let Some(tab_id) = req.args.first().and_then(|v| v.as_u64()) else {
+                    return ExtensionRpcResponse::err("tabId manquant");
+                };
+                let (info, mutation) = self.session.duplicate_tab(tab_id);
+                if let Some((wid, new_id)) = info {
+                    self.apply_mutation(wid, mutation);
+                    let tj = self
+                        .session
+                        .find_tab(new_id)
+                        .map(|(w, ws, t)| self.tab_to_chrome_json(w, ws, t))
+                        .unwrap_or(Value::Null);
+                    self.bridge
+                        .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                    ExtensionRpcResponse::ok(tj)
+                } else {
+                    ExtensionRpcResponse::err(format!("Onglet {tab_id} introuvable"))
+                }
+            }
+
+            "tabs.discard" => {
+                let tid = req.args.first().and_then(|v| v.as_u64()).or_else(|| {
+                    self.target_window_id()
+                        .and_then(|wid| self.session.window(wid))
+                        .and_then(|w| w.active_tab_id())
+                });
+                let Some(tab_id) = tid else {
+                    return ExtensionRpcResponse::err("Aucun onglet à décharger");
+                };
+                let (wid, mutation) = self.session.unload_tab(tab_id);
+                if let Some(w) = wid {
+                    self.apply_mutation(w, mutation);
+                    self.broadcast_tab_updated(
+                        tab_id,
+                        json!({ "discarded": true, "status": "unloaded" }),
+                    );
+                    let tj = self
+                        .session
+                        .find_tab(tab_id)
+                        .map(|(w, ws, t)| self.tab_to_chrome_json(w, ws, t))
+                        .unwrap_or(Value::Null);
+                    ExtensionRpcResponse::ok(tj)
+                } else {
+                    ExtensionRpcResponse::err(format!("Onglet {tab_id} introuvable"))
+                }
+            }
+
+            "tabs.move" => {
+                let ids: Vec<u64> = req
+                    .args
+                    .first()
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_u64()).collect())
+                    .unwrap_or_default();
+                let props = req.args.get(1).cloned().unwrap_or_else(|| json!({}));
+                let target_win = self.resolve_rpc_window_id(props.get("windowId"));
+                let target_idx = props.get("index").and_then(|v| v.as_i64()).unwrap_or(-1);
+
+                let mut moved = Vec::new();
+                for (offset, tid) in ids.iter().copied().enumerate() {
+                    if let Some(dst_wid) = target_win {
+                        if let Some((src_wid, _, _)) = self.session.find_tab(tid) {
+                            if src_wid != dst_wid {
+                                if let Some((sw, m)) = self.session.move_tab_to_window(tid, dst_wid)
+                                {
+                                    for dt in &m.destroy_webviews {
+                                        self.remove_tab_webview_anywhere(*dt);
+                                    }
+                                    self.sync_active_webview(sw);
+                                    self.sync_active_webview(dst_wid);
+                                    if m.dirty {
+                                        self.save_session();
+                                    }
+                                    self.push_ui_state_all();
+                                }
+                            }
+                        }
+                    }
+                    if target_idx >= 0 {
+                        let idx = (target_idx as usize).saturating_add(offset);
+                        let (wid, m) = self.session.reorder_tab(tid, idx);
+                        if let Some(w) = wid {
+                            self.apply_mutation(w, m);
+                            self.bridge.broadcast_event(
+                                "tabs.onMoved",
+                                json!({ "tabId": tid, "windowId": w, "toIndex": idx }),
+                                None,
+                            );
+                        }
+                    }
+                    if let Some((w, ws, t)) = self.session.find_tab(tid) {
+                        moved.push(self.tab_to_chrome_json(w, ws, t));
+                    }
+                }
+                if moved.len() == 1 {
+                    ExtensionRpcResponse::ok(moved.remove(0))
+                } else {
+                    ExtensionRpcResponse::ok(Value::Array(moved))
+                }
+            }
+
+            "tabs.ungroup" => {
+                let ids: Vec<u64> = req
+                    .args
+                    .first()
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_u64()).collect())
+                    .unwrap_or_default();
+                for tid in ids {
+                    if let Some((wid, cur_ws, _)) = self.session.find_tab(tid) {
+                        let first_ws = self
+                            .session
+                            .window(wid)
+                            .and_then(|w| w.workspaces.first().map(|ws| ws.id));
+                        if let Some(dst_ws) = first_ws.filter(|&id| id != cur_ws) {
+                            let (w, m) = self.session.move_tab_to_workspace(tid, dst_ws);
+                            if let Some(w) = w {
+                                self.apply_mutation(w, m);
+                            }
+                        }
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "tabs.getZoom" => {
+                let tid = req.args.first().and_then(|v| v.as_u64()).or_else(|| {
+                    self.target_window_id()
+                        .and_then(|wid| self.session.window(wid))
+                        .and_then(|w| w.active_tab_id())
+                });
+                let factor = tid
+                    .and_then(|id| self.session.find_tab(id))
+                    .map(|(_, _, t)| self.session.effective_tab_zoom(t) as f64 / 100.0)
+                    .unwrap_or(self.session.settings.default_zoom_percent as f64 / 100.0);
+                ExtensionRpcResponse::ok(json!(factor))
+            }
+
+            "tabs.setZoom" => {
+                let tid = req.args.first().and_then(|v| v.as_u64()).or_else(|| {
+                    self.target_window_id()
+                        .and_then(|wid| self.session.window(wid))
+                        .and_then(|w| w.active_tab_id())
+                });
+                let factor = req.args.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                if let Some(tab_id) = tid {
+                    let zoom_opt = if factor <= 0.0 {
+                        None
+                    } else {
+                        Some((factor * 100.0).round().clamp(25.0, 500.0) as u16)
+                    };
+                    if let Some((wid, effective)) = self.session.set_tab_zoom(tab_id, zoom_opt) {
+                        if let Some(wv) = self
+                            .windows
+                            .get(&wid)
+                            .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                        {
+                            apply_tab_zoom(wv, effective);
+                        }
+                        self.push_ui_state(wid);
                     }
                 }
                 ExtensionRpcResponse::ok(Value::Null)
@@ -2505,10 +3186,25 @@ impl BrowserRuntime {
                         "purple".into(),
                     );
                     self.apply_mutation(win_id, m);
-                    self.session
+                    let new_gid = self
+                        .session
                         .window(win_id)
                         .map(|w| w.active_workspace_id)
-                        .unwrap_or(0)
+                        .unwrap_or(0);
+                    self.bridge.broadcast_event(
+                        "tabGroups.onCreated",
+                        json!({
+                            "group": {
+                                "id": new_gid,
+                                "title": "Espace",
+                                "color": "purple",
+                                "collapsed": false,
+                                "windowId": win_id,
+                            }
+                        }),
+                        None,
+                    );
+                    new_gid
                 };
                 for tid in tab_ids {
                     let (wid, m) = self.session.move_tab_to_workspace(tid, target_ws);
@@ -2520,7 +3216,20 @@ impl BrowserRuntime {
             }
 
             "tabs.highlight" => {
-                let wid = self.target_window_id().unwrap_or(1);
+                let info = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let wid = self
+                    .resolve_rpc_window_id(info.get("windowId"))
+                    .or_else(|| self.target_window_id())
+                    .unwrap_or(1);
+                let first_idx = match info.get("tabs") {
+                    Some(Value::Number(n)) => n.as_u64().map(|v| v as usize),
+                    Some(Value::Array(arr)) => arr.first().and_then(|v| v.as_u64()).map(|v| v as usize),
+                    _ => None,
+                };
+                if let Some(idx) = first_idx {
+                    let m = self.session.activate_tab_index(wid, idx);
+                    self.apply_mutation(wid, m);
+                }
                 ExtensionRpcResponse::ok(self.window_chrome_json(wid, false))
             }
 
@@ -2539,10 +3248,8 @@ impl BrowserRuntime {
             }
 
             "windows.get" => {
-                let wid = req
-                    .args
-                    .first()
-                    .and_then(|v| v.as_u64())
+                let wid = self
+                    .resolve_rpc_window_id(req.args.first())
                     .or_else(|| self.target_window_id());
                 let populate = req
                     .args
@@ -2583,6 +3290,40 @@ impl BrowserRuntime {
                     .get("focused")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(true);
+                if let Some(move_tid) = data.get("tabId").and_then(|v| v.as_u64()) {
+                    if let Some((src_wid, new_wid, mutation)) =
+                        self.session.move_tab_to_new_window(move_tid)
+                    {
+                        for tid in &mutation.destroy_webviews {
+                            self.remove_tab_webview_anywhere(*tid);
+                        }
+                        let cascade_from = self
+                            .windows
+                            .get(&src_wid)
+                            .and_then(|w| w.window.outer_position().ok())
+                            .map(|p| (p.x, p.y));
+                        if self
+                            .spawn_window_instance(new_wid, elwt, focused, false, true, cascade_from)
+                            .is_ok()
+                        {
+                            self.sync_active_webview(src_wid);
+                            self.sync_active_webview(new_wid);
+                            if mutation.dirty {
+                                self.save_session();
+                            }
+                            self.push_ui_state_all();
+                            let win_json = self.window_chrome_json(new_wid, true);
+                            self.bridge.broadcast_event(
+                                "windows.onCreated",
+                                json!({ "window": win_json }),
+                                None,
+                            );
+                            return ExtensionRpcResponse::ok(win_json);
+                        } else {
+                            let _ = self.session.close_window(new_wid);
+                        }
+                    }
+                }
                 let urls: Vec<String> = match data.get("url") {
                     Some(Value::String(s)) if !s.trim().is_empty() => vec![s.clone()],
                     Some(Value::Array(arr)) => arr
@@ -2602,15 +3343,55 @@ impl BrowserRuntime {
             }
 
             "windows.update" => {
-                let wid = req
-                    .args
-                    .first()
-                    .and_then(|v| v.as_u64())
+                let wid = self
+                    .resolve_rpc_window_id(req.args.first())
                     .or_else(|| self.target_window_id());
                 let info = req.args.get(1).cloned().unwrap_or_else(|| json!({}));
                 let Some(wid) = wid.filter(|id| self.windows.contains_key(id)) else {
                     return ExtensionRpcResponse::err("Fenêtre introuvable");
                 };
+                if let Some(state_str) = info.get("state").and_then(|v| v.as_str()) {
+                    let headless = self.headless;
+                    if let Some(inst) = self.windows.get_mut(&wid) {
+                        match state_str {
+                            "minimized" => {
+                                if !headless {
+                                    inst.window.set_minimized(true);
+                                }
+                                inst.window_minimized = true;
+                            }
+                            "maximized" => {
+                                if !headless {
+                                    inst.window.set_minimized(false);
+                                    inst.window.set_maximized(true);
+                                }
+                                inst.window_minimized = false;
+                                inst.window_maximized = true;
+                            }
+                            "normal" => {
+                                if !headless {
+                                    inst.window.set_fullscreen(None);
+                                    inst.window.set_minimized(false);
+                                    inst.window.set_maximized(false);
+                                }
+                                inst.window_fullscreen = false;
+                                inst.window_minimized = false;
+                                inst.window_maximized = false;
+                            }
+                            "fullscreen" => {
+                                if !headless {
+                                    inst.window.set_fullscreen(Some(
+                                        tao::window::Fullscreen::Borderless(None),
+                                    ));
+                                }
+                                inst.window_fullscreen = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    self.resize_window(wid);
+                    self.push_ui_state(wid);
+                }
                 if info.get("focused").and_then(|v| v.as_bool()) == Some(true) {
                     self.focus_window(wid);
                 }
@@ -2618,14 +3399,10 @@ impl BrowserRuntime {
             }
 
             "windows.remove" => {
-                let wid = req
-                    .args
-                    .first()
-                    .and_then(|v| v.as_u64())
+                let wid = self
+                    .resolve_rpc_window_id(req.args.first())
                     .or_else(|| self.target_window_id());
                 if let Some(id) = wid.filter(|id| self.windows.contains_key(id)) {
-                    // Never allow an extension RPC to kill the last remaining window unexpectedly
-                    // unless requested; if multiple windows exist, close cleanly.
                     if self.windows.len() > 1 {
                         self.close_window(id);
                     }
@@ -2637,11 +3414,10 @@ impl BrowserRuntime {
 
             // ==================== chrome.tabGroups.* -> Chromanion Workspaces ====================
             "tabGroups.query" => {
-                let filter_wid = req
-                    .args
-                    .first()
-                    .and_then(|v| v.get("windowId"))
-                    .and_then(|v| v.as_u64());
+                let q = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let filter_wid = self.resolve_rpc_window_id(q.get("windowId"));
+                let filter_title = q.get("title").and_then(|v| v.as_str());
+                let filter_color = q.get("color").and_then(|v| v.as_str());
                 let mut groups = Vec::new();
                 for win in &self.session.windows {
                     if let Some(wid) = filter_wid {
@@ -2650,6 +3426,16 @@ impl BrowserRuntime {
                         }
                     }
                     for ws in &win.workspaces {
+                        if let Some(t) = filter_title {
+                            if !url_matches_pattern(&ws.name, t) {
+                                continue;
+                            }
+                        }
+                        if let Some(c) = filter_color {
+                            if !ws.color.eq_ignore_ascii_case(c) {
+                                continue;
+                            }
+                        }
                         groups.push(json!({
                             "id": ws.id,
                             "title": ws.name,
@@ -2706,13 +3492,19 @@ impl BrowserRuntime {
                         color.clone(),
                     );
                     self.apply_mutation(win_id, m);
-                    ExtensionRpcResponse::ok(json!({
+                    let group_json = json!({
                         "id": gid,
                         "title": name,
                         "color": color,
                         "collapsed": false,
                         "windowId": win_id,
-                    }))
+                    });
+                    self.bridge.broadcast_event(
+                        "tabGroups.onUpdated",
+                        json!({ "group": group_json }),
+                        None,
+                    );
+                    ExtensionRpcResponse::ok(group_json)
                 } else {
                     ExtensionRpcResponse::err("Groupe introuvable")
                 }
@@ -2720,14 +3512,18 @@ impl BrowserRuntime {
 
             // ==================== chrome.action.* -> Chromanion Toolbar ====================
             "action.setBadgeText" => {
-                let text = req
-                    .args
-                    .first()
-                    .and_then(|v| v.get("text"))
+                let details = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let text = details
+                    .get("text")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if let Ok(mut mgr) = self.ext_manager.write() {
+                if let Some(tab_id) = details.get("tabId").and_then(|v| v.as_u64()) {
+                    self.action_tab_overrides
+                        .entry((req.ext_key.clone(), tab_id))
+                        .or_default()
+                        .badge_text = Some(text);
+                } else if let Ok(mut mgr) = self.ext_manager.write() {
                     if let Some(ext) = mgr.find_mut(&req.ext_key) {
                         ext.badge_text = text;
                     }
@@ -2737,19 +3533,36 @@ impl BrowserRuntime {
             }
 
             "action.getBadgeText" => {
-                let text = self
-                    .ext_manager
-                    .read()
-                    .ok()
-                    .and_then(|m| m.find(&req.ext_key).map(|e| e.badge_text.clone()))
-                    .unwrap_or_default();
+                let tab_id = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("tabId"))
+                    .and_then(|v| v.as_u64());
+                let text = tab_id
+                    .and_then(|tid| self.action_tab_overrides.get(&(req.ext_key.clone(), tid)))
+                    .and_then(|ov| ov.badge_text.clone())
+                    .unwrap_or_else(|| {
+                        self.ext_manager
+                            .read()
+                            .ok()
+                            .and_then(|m| m.find(&req.ext_key).map(|e| e.badge_text.clone()))
+                            .unwrap_or_default()
+                    });
                 ExtensionRpcResponse::ok(json!(text))
             }
 
             "action.setBadgeBackgroundColor" => {
-                let color_val = req.args.first().and_then(|v| v.get("color"));
+                let details = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let color_val = details.get("color");
                 let css = match color_val {
                     Some(Value::String(s)) => s.clone(),
+                    Some(Value::Array(arr)) if arr.len() >= 4 => {
+                        let r = arr[0].as_u64().unwrap_or(37);
+                        let g = arr[1].as_u64().unwrap_or(99);
+                        let b = arr[2].as_u64().unwrap_or(235);
+                        let a = arr[3].as_f64().unwrap_or(255.0) / 255.0;
+                        format!("rgba({r},{g},{b},{a:.3})")
+                    }
                     Some(Value::Array(arr)) if arr.len() >= 3 => {
                         let r = arr[0].as_u64().unwrap_or(37);
                         let g = arr[1].as_u64().unwrap_or(99);
@@ -2758,7 +3571,12 @@ impl BrowserRuntime {
                     }
                     _ => String::new(),
                 };
-                if let Ok(mut mgr) = self.ext_manager.write() {
+                if let Some(tab_id) = details.get("tabId").and_then(|v| v.as_u64()) {
+                    self.action_tab_overrides
+                        .entry((req.ext_key.clone(), tab_id))
+                        .or_default()
+                        .badge_color = Some(css);
+                } else if let Ok(mut mgr) = self.ext_manager.write() {
                     if let Some(ext) = mgr.find_mut(&req.ext_key) {
                         ext.badge_color = css;
                     }
@@ -2767,15 +3585,38 @@ impl BrowserRuntime {
                 ExtensionRpcResponse::ok(Value::Null)
             }
 
-            "action.setTitle" => {
-                let title = req
+            "action.getBadgeBackgroundColor" => {
+                let tab_id = req
                     .args
                     .first()
-                    .and_then(|v| v.get("title"))
+                    .and_then(|v| v.get("tabId"))
+                    .and_then(|v| v.as_u64());
+                let color = tab_id
+                    .and_then(|tid| self.action_tab_overrides.get(&(req.ext_key.clone(), tid)))
+                    .and_then(|ov| ov.badge_color.clone())
+                    .unwrap_or_else(|| {
+                        self.ext_manager
+                            .read()
+                            .ok()
+                            .and_then(|m| m.find(&req.ext_key).map(|e| e.badge_color.clone()))
+                            .unwrap_or_default()
+                    });
+                ExtensionRpcResponse::ok(json!(parse_css_color_rgba(&color)))
+            }
+
+            "action.setTitle" => {
+                let details = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let title = details
+                    .get("title")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if let Ok(mut mgr) = self.ext_manager.write() {
+                if let Some(tab_id) = details.get("tabId").and_then(|v| v.as_u64()) {
+                    self.action_tab_overrides
+                        .entry((req.ext_key.clone(), tab_id))
+                        .or_default()
+                        .title = Some(title);
+                } else if let Ok(mut mgr) = self.ext_manager.write() {
                     if let Some(ext) = mgr.find_mut(&req.ext_key) {
                         ext.title = title;
                     }
@@ -2785,25 +3626,39 @@ impl BrowserRuntime {
             }
 
             "action.getTitle" => {
-                let title = self
-                    .ext_manager
-                    .read()
-                    .ok()
-                    .and_then(|m| m.find(&req.ext_key).map(|e| e.display_title().to_string()))
-                    .unwrap_or_default();
+                let tab_id = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("tabId"))
+                    .and_then(|v| v.as_u64());
+                let title = tab_id
+                    .and_then(|tid| self.action_tab_overrides.get(&(req.ext_key.clone(), tid)))
+                    .and_then(|ov| ov.title.clone())
+                    .unwrap_or_else(|| {
+                        self.ext_manager
+                            .read()
+                            .ok()
+                            .and_then(|m| m.find(&req.ext_key).map(|e| e.display_title().to_string()))
+                            .unwrap_or_default()
+                    });
                 ExtensionRpcResponse::ok(json!(title))
             }
 
             "action.setPopup" => {
-                let popup = req
-                    .args
-                    .first()
-                    .and_then(|v| v.get("popup"))
+                let details = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let popup = details
+                    .get("popup")
                     .and_then(|v| v.as_str())
-                    .map(|s| s.trim_start_matches('/').to_string());
-                if let Ok(mut mgr) = self.ext_manager.write() {
+                    .map(|s| s.trim_start_matches('/').to_string())
+                    .unwrap_or_default();
+                if let Some(tab_id) = details.get("tabId").and_then(|v| v.as_u64()) {
+                    self.action_tab_overrides
+                        .entry((req.ext_key.clone(), tab_id))
+                        .or_default()
+                        .popup = Some(popup);
+                } else if let Ok(mut mgr) = self.ext_manager.write() {
                     if let Some(ext) = mgr.find_mut(&req.ext_key) {
-                        ext.runtime_popup = popup;
+                        ext.runtime_popup = Some(popup);
                         mgr.save();
                     }
                 }
@@ -2812,16 +3667,48 @@ impl BrowserRuntime {
             }
 
             "action.getPopup" => {
-                let popup = self
-                    .ext_manager
-                    .read()
-                    .ok()
-                    .and_then(|m| {
-                        m.find(&req.ext_key)
-                            .and_then(|e| e.effective_popup().map(|s| s.to_string()))
-                    })
-                    .unwrap_or_default();
+                let tab_id = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("tabId"))
+                    .and_then(|v| v.as_u64());
+                let popup = if let Some(ov_popup) = tab_id
+                    .and_then(|tid| self.action_tab_overrides.get(&(req.ext_key.clone(), tid)))
+                    .and_then(|ov| ov.popup.clone())
+                {
+                    ov_popup
+                } else {
+                    self.ext_manager
+                        .read()
+                        .ok()
+                        .and_then(|m| {
+                            m.find(&req.ext_key)
+                                .and_then(|e| e.effective_popup().map(|s| s.to_string()))
+                        })
+                        .unwrap_or_default()
+                };
                 ExtensionRpcResponse::ok(json!(popup))
+            }
+
+            "action.setEnabled" => {
+                let tab_id = req.args.first().and_then(|v| v.as_u64());
+                let enabled = req.args.get(1).and_then(|v| v.as_bool()).unwrap_or(true);
+                if let Some(tid) = tab_id {
+                    self.action_tab_overrides
+                        .entry((req.ext_key.clone(), tid))
+                        .or_default()
+                        .enabled = Some(enabled);
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "action.isEnabled" => {
+                let tab_id = req.args.first().and_then(|v| v.as_u64());
+                let enabled = tab_id
+                    .and_then(|tid| self.action_tab_overrides.get(&(req.ext_key.clone(), tid)))
+                    .and_then(|ov| ov.enabled)
+                    .unwrap_or(true);
+                ExtensionRpcResponse::ok(json!(enabled))
             }
 
             "action.openPopup" => {
@@ -2841,13 +3728,80 @@ impl BrowserRuntime {
                 ExtensionRpcResponse::ok(Value::Null)
             }
 
+            "action.closePopup" => {
+                self.close_all_extension_popups(Some(&req.ext_key));
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            // ==================== chrome.runtime.* ====================
+            "runtime.openOptionsPage" => {
+                let opt_url = self
+                    .ext_manager
+                    .read()
+                    .ok()
+                    .and_then(|m| m.find(&req.ext_key).and_then(|e| e.options_url()));
+                let Some(url) = opt_url else {
+                    return ExtensionRpcResponse::err("Aucune page d'options déclarée");
+                };
+                let target_wid = self
+                    .target_window_id()
+                    .filter(|wid| !self.session.is_window_private(*wid))
+                    .or_else(|| {
+                        self.session
+                            .windows
+                            .iter()
+                            .find(|w| !w.is_private && self.windows.contains_key(&w.id))
+                            .map(|w| w.id)
+                    });
+                if let Some(wid) = target_wid {
+                    self.close_extension_popup(wid);
+                    if let Some(ws_id) = self.session.window(wid).map(|w| w.active_workspace_id) {
+                        let (tab_id, m) = self.session.open_tab(wid, ws_id, url, false);
+                        self.apply_mutation(wid, m);
+                        if let Some((w, ws, t)) = self.session.find_tab(tab_id) {
+                            let tj = self.tab_to_chrome_json(w, ws, t);
+                            self.bridge
+                                .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                        }
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
             // ==================== chrome.contextMenus.* ====================
             "contextMenus.create" => {
                 if let Some(item) = req.args.first().cloned() {
-                    self.context_menus
-                        .entry(req.ext_key)
-                        .or_default()
-                        .push(item);
+                    let list = self.context_menus.entry(req.ext_key).or_default();
+                    if let Some(new_id) = item.get("id") {
+                        list.retain(|existing| existing.get("id") != Some(new_id));
+                    }
+                    list.push(item);
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+            "contextMenus.update" => {
+                if let (Some(target_id), Some(props)) = (req.args.first(), req.args.get(1)) {
+                    if let Some(list) = self.context_menus.get_mut(&req.ext_key) {
+                        if let Some(existing) =
+                            list.iter_mut().find(|it| it.get("id") == Some(target_id))
+                        {
+                            if let (Some(dst), Some(src)) =
+                                (existing.as_object_mut(), props.as_object())
+                            {
+                                for (k, v) in src {
+                                    dst.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+            "contextMenus.remove" => {
+                if let Some(target_id) = req.args.first() {
+                    if let Some(list) = self.context_menus.get_mut(&req.ext_key) {
+                        list.retain(|it| it.get("id") != Some(target_id));
+                    }
                 }
                 ExtensionRpcResponse::ok(Value::Null)
             }
@@ -2855,19 +3809,26 @@ impl BrowserRuntime {
                 self.context_menus.remove(&req.ext_key);
                 ExtensionRpcResponse::ok(Value::Null)
             }
-            "contextMenus.update" | "contextMenus.remove" => {
-                ExtensionRpcResponse::ok(Value::Null)
-            }
 
             // ==================== chrome.sessions.* ====================
             "sessions.getRecentlyClosed" => {
+                let max_results = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("maxResults"))
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize)
+                    .unwrap_or(25);
                 let items: Vec<Value> = self
                     .recently_closed
                     .iter()
-                    .map(|r| {
+                    .take(max_results)
+                    .enumerate()
+                    .map(|(idx, r)| {
                         json!({
                             "lastModified": r.closed_at,
                             "tab": {
+                                "sessionId": idx.to_string(),
                                 "url": r.url,
                                 "title": r.title,
                                 "windowId": self.target_window_id().unwrap_or(1),
@@ -2878,12 +3839,425 @@ impl BrowserRuntime {
                 ExtensionRpcResponse::ok(Value::Array(items))
             }
 
-            other => ExtensionRpcResponse::err(format!("Méthode non mappée : {other}")),
+            "sessions.restore" => {
+                let idx = req
+                    .args
+                    .first()
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let rec = if idx < self.recently_closed.len() {
+                    self.recently_closed.remove(idx)
+                } else {
+                    self.recently_closed.pop_front()
+                };
+                let Some(rec) = rec else {
+                    return ExtensionRpcResponse::err("Aucune session récente à restaurer");
+                };
+                let Some(wid) = self.target_window_id() else {
+                    return ExtensionRpcResponse::err("Aucune fenêtre");
+                };
+                let Some(ws_id) = self.session.window(wid).map(|w| w.active_workspace_id) else {
+                    return ExtensionRpcResponse::err("Aucun espace actif");
+                };
+                let (tab_id, m) = self.session.open_tab(wid, ws_id, rec.url, false);
+                self.apply_mutation(wid, m);
+                let tj = self
+                    .session
+                    .find_tab(tab_id)
+                    .map(|(w, ws, t)| self.tab_to_chrome_json(w, ws, t))
+                    .unwrap_or(Value::Null);
+                self.bridge
+                    .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                ExtensionRpcResponse::ok(json!({ "lastModified": rec.closed_at, "tab": tj }))
+            }
+
+            // ==================== chrome.bookmarks.* ====================
+            "bookmarks.getTree" => ExtensionRpcResponse::ok(self.bookmarks_tree_json()),
+
+            "bookmarks.getChildren" => {
+                let id = req.args.first().and_then(|v| v.as_str()).unwrap_or("0");
+                let tree = self.bookmarks_tree_json();
+                let children = find_bookmark_node(&tree, id)
+                    .and_then(|n| n.get("children"))
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new()));
+                ExtensionRpcResponse::ok(children)
+            }
+
+            "bookmarks.get" => {
+                let ids: Vec<String> = req
+                    .args
+                    .first()
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let tree = self.bookmarks_tree_json();
+                let found: Vec<Value> = ids
+                    .iter()
+                    .filter_map(|id| find_bookmark_node(&tree, id).cloned())
+                    .collect();
+                ExtensionRpcResponse::ok(Value::Array(found))
+            }
+
+            "bookmarks.search" => {
+                let q_val = req.args.first().cloned().unwrap_or(Value::Null);
+                let (q_text, q_url, q_title) = match &q_val {
+                    Value::String(s) => (Some(s.to_ascii_lowercase()), None, None),
+                    Value::Object(map) => (
+                        map.get("query")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_ascii_lowercase()),
+                        map.get("url").and_then(|v| v.as_str()),
+                        map.get("title").and_then(|v| v.as_str()),
+                    ),
+                    _ => (None, None, None),
+                };
+                let matches: Vec<Value> = self
+                    .places
+                    .bookmarks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, bm)| {
+                        if let Some(u) = q_url {
+                            if bm.url != u {
+                                return false;
+                            }
+                        }
+                        if let Some(t) = q_title {
+                            if bm.title != t {
+                                return false;
+                            }
+                        }
+                        if let Some(ref qt) = q_text {
+                            if !qt.is_empty()
+                                && !bm.title.to_ascii_lowercase().contains(qt)
+                                && !bm.url.to_ascii_lowercase().contains(qt)
+                            {
+                                return false;
+                            }
+                        }
+                        true
+                    })
+                    .map(|(i, bm)| Self::bookmark_to_chrome_json(bm, "1", i))
+                    .collect();
+                ExtensionRpcResponse::ok(Value::Array(matches))
+            }
+
+            "bookmarks.create" => {
+                let props = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let title = props
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let url = props
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if let Some(bm) = self.places.add_or_update_bookmark(url, title, None) {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                    let node = Self::bookmark_to_chrome_json(&bm, "1", 0);
+                    self.bridge.broadcast_event(
+                        "bookmarks.onCreated",
+                        json!({ "id": format!("bm_{}", bm.id), "bookmark": node }),
+                        None,
+                    );
+                    ExtensionRpcResponse::ok(node)
+                } else {
+                    ExtensionRpcResponse::err("Impossible de créer le favori")
+                }
+            }
+
+            "bookmarks.update" => {
+                let raw_id = req.args.first().and_then(|v| v.as_str()).unwrap_or("");
+                let bm_id = raw_id
+                    .strip_prefix("bm_")
+                    .unwrap_or(raw_id)
+                    .parse::<u64>()
+                    .ok();
+                let changes = req.args.get(1).cloned().unwrap_or_else(|| json!({}));
+                let Some(id) = bm_id else {
+                    return ExtensionRpcResponse::err("Identifiant de favori invalide");
+                };
+                let existing = self.places.bookmarks.iter().find(|b| b.id == id).cloned();
+                let Some(ex) = existing else {
+                    return ExtensionRpcResponse::err("Favori introuvable");
+                };
+                let next_title = changes
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or(ex.title);
+                let next_url = changes
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or(ex.url);
+                if self
+                    .places
+                    .update_bookmark(id, next_title.clone(), next_url.clone(), ex.folder)
+                {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                    let updated = self
+                        .places
+                        .bookmarks
+                        .iter()
+                        .find(|b| b.id == id)
+                        .map(|b| Self::bookmark_to_chrome_json(b, "1", 0))
+                        .unwrap_or(Value::Null);
+                    self.bridge.broadcast_event(
+                        "bookmarks.onChanged",
+                        json!({
+                            "id": format!("bm_{id}"),
+                            "changeInfo": { "title": next_title, "url": next_url }
+                        }),
+                        None,
+                    );
+                    ExtensionRpcResponse::ok(updated)
+                } else {
+                    ExtensionRpcResponse::err("Échec de la mise à jour du favori")
+                }
+            }
+
+            "bookmarks.remove" => {
+                let raw_id = req.args.first().and_then(|v| v.as_str()).unwrap_or("");
+                let bm_id = raw_id
+                    .strip_prefix("bm_")
+                    .unwrap_or(raw_id)
+                    .parse::<u64>()
+                    .ok();
+                if let Some(id) = bm_id {
+                    if self.places.remove_bookmark(id) {
+                        self.save_bookmarks();
+                        self.push_ui_state_all();
+                        self.bridge.broadcast_event(
+                            "bookmarks.onRemoved",
+                            json!({ "id": format!("bm_{id}"), "removeInfo": { "parentId": "1", "index": 0 } }),
+                            None,
+                        );
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            // ==================== chrome.history.* ====================
+            "history.search" => {
+                let q = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let text = q.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                let max_results = q
+                    .get("maxResults")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| (n as usize).clamp(1, 2000))
+                    .unwrap_or(100);
+                let start_time = q.get("startTime").and_then(|v| v.as_f64()).map(|n| n as u64);
+                let end_time = q.get("endTime").and_then(|v| v.as_f64()).map(|n| n as u64);
+
+                let items: Vec<Value> = self
+                    .places
+                    .search_history(text, max_results)
+                    .into_iter()
+                    .filter(|h| {
+                        start_time.map(|s| h.last_visited_ms >= s).unwrap_or(true)
+                            && end_time.map(|e| h.last_visited_ms <= e).unwrap_or(true)
+                    })
+                    .map(|h| {
+                        json!({
+                            "id": h.id.to_string(),
+                            "url": h.url,
+                            "title": h.title,
+                            "lastVisitTime": h.last_visited_ms,
+                            "visitCount": h.visit_count,
+                            "typedCount": 0,
+                        })
+                    })
+                    .collect();
+                ExtensionRpcResponse::ok(Value::Array(items))
+            }
+
+            "history.getVisits" => {
+                let target_url = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let visits: Vec<Value> = self
+                    .places
+                    .history
+                    .iter()
+                    .filter(|h| h.url == target_url)
+                    .map(|h| {
+                        json!({
+                            "id": h.id.to_string(),
+                            "visitId": h.id.to_string(),
+                            "visitTime": h.last_visited_ms,
+                            "referringVisitId": "0",
+                            "transition": "link",
+                        })
+                    })
+                    .collect();
+                ExtensionRpcResponse::ok(Value::Array(visits))
+            }
+
+            "history.addUrl" => {
+                let url = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if self.places.record_visit(url, "") {
+                    self.save_history();
+                    self.push_ui_state_all();
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "history.deleteUrl" => {
+                let url = req
+                    .args
+                    .first()
+                    .and_then(|v| v.get("url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let matching_ids: Vec<u64> = self
+                    .places
+                    .history
+                    .iter()
+                    .filter(|h| h.url == url)
+                    .map(|h| h.id)
+                    .collect();
+                let mut removed_any = false;
+                for id in matching_ids {
+                    removed_any |= self.places.delete_history_entry(id);
+                }
+                if removed_any {
+                    self.save_history();
+                    self.push_ui_state_all();
+                    self.bridge.broadcast_event(
+                        "history.onVisitRemoved",
+                        json!({ "removed": { "allHistory": false, "urls": [url] } }),
+                        None,
+                    );
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "history.deleteAll" => {
+                self.places.clear_history(ClearHistoryRange::All);
+                self.save_history();
+                self.push_ui_state_all();
+                self.bridge.broadcast_event(
+                    "history.onVisitRemoved",
+                    json!({ "removed": { "allHistory": true, "urls": [] } }),
+                    None,
+                );
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            // ==================== chrome.downloads.* ====================
+            "downloads.search" => {
+                let q = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let filter_id = q.get("id").and_then(|v| v.as_u64());
+                let filter_state = q.get("state").and_then(|v| v.as_str());
+                let limit = q
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize)
+                    .unwrap_or(100);
+                let items: Vec<Value> = self
+                    .downloads
+                    .items
+                    .iter()
+                    .filter(|d| !d.is_private)
+                    .filter(|d| filter_id.map(|id| d.id == id).unwrap_or(true))
+                    .map(Self::download_to_chrome_json)
+                    .filter(|v| {
+                        filter_state
+                            .map(|st| v.get("state").and_then(|s| s.as_str()) == Some(st))
+                            .unwrap_or(true)
+                    })
+                    .take(limit)
+                    .collect();
+                ExtensionRpcResponse::ok(Value::Array(items))
+            }
+
+            "downloads.cancel" => {
+                if let Some(id) = req.args.first().and_then(|v| v.as_u64()) {
+                    let _ = cancel_native_download(id);
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "downloads.open" => {
+                if let Some(id) = req.args.first().and_then(|v| v.as_u64()) {
+                    if let Some(item) = self.downloads.find(id) {
+                        let _ = open_file_in_os(&item.file_path);
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "downloads.show" => {
+                if let Some(id) = req.args.first().and_then(|v| v.as_u64()) {
+                    if let Some(item) = self.downloads.find(id) {
+                        let _ = reveal_in_folder(&item.file_path);
+                    }
+                }
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "downloads.showDefaultFolder" => {
+                let dir = effective_downloads_dir(&self.session.settings.download_dir);
+                let _ = open_folder_in_os(&dir);
+                ExtensionRpcResponse::ok(Value::Null)
+            }
+
+            "downloads.erase" => {
+                let q = req.args.first().cloned().unwrap_or_else(|| json!({}));
+                let filter_id = q.get("id").and_then(|v| v.as_u64());
+                let mut erased = Vec::new();
+                if let Some(id) = filter_id {
+                    if self.downloads.remove_item(id) {
+                        erased.push(json!(id));
+                    }
+                } else {
+                    let ids: Vec<u64> = self
+                        .downloads
+                        .items
+                        .iter()
+                        .filter(|d| {
+                            !d.is_private && d.status != downloads::DownloadStatus::InProgress
+                        })
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        if self.downloads.remove_item(id) {
+                            erased.push(json!(id));
+                        }
+                    }
+                }
+                if !erased.is_empty() {
+                    self.save_downloads();
+                    self.push_ui_state_all();
+                }
+                ExtensionRpcResponse::ok(Value::Array(erased))
+            }
+
+            other => ExtensionRpcResponse::err(format!("Méthode non prise en charge : {other}")),
         }
     }
 
     fn start_store_install(&mut self, input: String) {
-        self.ext_status = Some("Téléchargement depuis le Chrome Web Store…".to_string());
+        self.ext_status = Some("Téléchargement de l'extension…".to_string());
         self.push_ui_state_all();
 
         let data_dir = self.data_dir.clone();
@@ -3054,7 +4428,9 @@ impl BrowserRuntime {
                         .unwrap_or(false)
                 {
                     if let Some(inst) = self.windows.get(&win_id) {
-                        let _ = inst.shell_webview.focus();
+                        if !self.headless {
+                            let _ = inst.shell_webview.focus();
+                        }
                         let _ = inst.shell_webview.evaluate_script(
                             "window.__chromanionFocusOmnibox && window.__chromanionFocusOmnibox();",
                         );
@@ -3227,7 +4603,9 @@ impl BrowserRuntime {
                 self.close_app_menu(win_id, false);
                 self.close_extension_popup(win_id);
                 if let Some(inst) = self.windows.get(&win_id) {
-                    let _ = inst.shell_webview.focus();
+                    if !self.headless {
+                        let _ = inst.shell_webview.focus();
+                    }
                     let _ = inst.shell_webview.evaluate_script(
                         "window.__chromanionOpenTabSearch && window.__chromanionOpenTabSearch();",
                     );
@@ -3359,7 +4737,9 @@ impl BrowserRuntime {
                     .unwrap_or(0);
                 if self.session.settings.confirm_close_multiple_tabs && tab_count > 1 {
                     if let Some(inst) = self.windows.get(&win_id) {
-                        let _ = inst.shell_webview.focus();
+                        if !self.headless {
+                            let _ = inst.shell_webview.focus();
+                        }
                         let _ = inst.shell_webview.evaluate_script(
                             "window.__chromanionRequestCloseConfirm && window.__chromanionRequestCloseConfirm();",
                         );
@@ -3370,8 +4750,11 @@ impl BrowserRuntime {
                 }
             }
             FromUi::MinimizeWindow => {
+                let headless = self.headless;
                 if let Some(inst) = self.windows.get_mut(&win_id) {
-                    inst.window.set_minimized(true);
+                    if !headless {
+                        inst.window.set_minimized(true);
+                    }
                     inst.window_minimized = true;
                 }
             }
@@ -3468,8 +4851,25 @@ impl BrowserRuntime {
                 self.apply_mutation(win_id, mutation);
             }
             FromUi::CreateWorkspace { name, icon, color } => {
-                let mutation = self.session.create_workspace(win_id, name, icon, color);
+                let mutation =
+                    self.session
+                        .create_workspace(win_id, name.clone(), icon, color.clone());
                 self.apply_mutation(win_id, mutation);
+                if let Some(gid) = self.session.window(win_id).map(|w| w.active_workspace_id) {
+                    self.bridge.broadcast_event(
+                        "tabGroups.onCreated",
+                        json!({
+                            "group": {
+                                "id": gid,
+                                "title": name,
+                                "color": color,
+                                "collapsed": false,
+                                "windowId": win_id,
+                            }
+                        }),
+                        None,
+                    );
+                }
             }
             FromUi::UpdateWorkspace {
                 workspace_id,
@@ -3477,14 +4877,48 @@ impl BrowserRuntime {
                 icon,
                 color,
             } => {
-                let mutation =
-                    self.session
-                        .update_workspace(win_id, workspace_id, name, icon, color);
+                let mutation = self.session.update_workspace(
+                    win_id,
+                    workspace_id,
+                    name.clone(),
+                    icon,
+                    color.clone(),
+                );
                 self.apply_mutation(win_id, mutation);
+                self.bridge.broadcast_event(
+                    "tabGroups.onUpdated",
+                    json!({
+                        "group": {
+                            "id": workspace_id,
+                            "title": name,
+                            "color": color,
+                            "collapsed": false,
+                            "windowId": win_id,
+                        }
+                    }),
+                    None,
+                );
             }
             FromUi::DeleteWorkspace { workspace_id } => {
+                let removed_group = self
+                    .session
+                    .window(win_id)
+                    .and_then(|w| w.workspaces.iter().find(|ws| ws.id == workspace_id))
+                    .map(|ws| {
+                        json!({
+                            "id": ws.id,
+                            "title": ws.name,
+                            "color": ws.color,
+                            "collapsed": false,
+                            "windowId": win_id,
+                        })
+                    });
                 let mutation = self.session.delete_workspace(win_id, workspace_id);
                 self.apply_mutation(win_id, mutation);
+                if let Some(group) = removed_group {
+                    self.bridge
+                        .broadcast_event("tabGroups.onRemoved", json!({ "group": group }), None);
+                }
             }
             FromUi::SetLayout { layout } => {
                 self.session.settings.layout = layout;
@@ -4024,6 +5458,59 @@ impl BrowserRuntime {
                 let mutation = self.session.activate_tab_index(win_id, index);
                 self.apply_mutation(win_id, mutation);
             }
+            FromUi::MoveActiveTab { delta } => {
+                let mutation = self.session.move_active_tab_by(win_id, delta);
+                self.apply_mutation(win_id, mutation);
+            }
+            FromUi::OpenClearBrowsingData => {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    if !inst.window.is_minimized() {
+                        inst.has_ever_focused = true;
+                    }
+                    inst.overlay_open = false;
+                }
+                self.settings_status = None;
+                let url = format!("{}#privacy", state::SETTINGS_URL);
+                let mutation = self.session.open_or_focus_internal_page(win_id, &url);
+                self.resources = measure_browser_ram();
+                self.apply_mutation(win_id, mutation);
+                if let Some(inst) = self.windows.get(&win_id) {
+                    let _ = inst.shell_webview.evaluate_script(
+                        "window.__chromanionJumpSetting && window.__chromanionJumpSetting('privacy', 'clear_browsing_data');",
+                    );
+                }
+            }
+            FromUi::ExtOpenPopup => {
+                if !self.session.is_window_private(win_id) {
+                    let first_popup_key = self.ext_manager.read().ok().and_then(|m| {
+                        m.extensions
+                            .iter()
+                            .find(|e| e.enabled && e.effective_popup().is_some())
+                            .map(|e| e.key.clone())
+                    });
+                    if let Some(key) = first_popup_key {
+                        self.open_extension_popup(win_id, &key);
+                    }
+                }
+            }
+            FromUi::ExtAutofillLogin => {
+                if !self.session.is_window_private(win_id) {
+                    let active_tab_json = self
+                        .session
+                        .window(win_id)
+                        .and_then(|w| {
+                            w.active_tab().map(|t| {
+                                self.tab_to_chrome_json(win_id, w.active_workspace_id, t)
+                            })
+                        })
+                        .unwrap_or(Value::Null);
+                    self.bridge.broadcast_event(
+                        "commands.onCommand",
+                        json!({ "command": "autofill_login", "tab": active_tab_json }),
+                        None,
+                    );
+                }
+            }
             FromUi::InstallExtensionStore { input } => {
                 if !self.session.is_window_private(win_id) {
                     self.start_store_install(input);
@@ -4180,6 +5667,232 @@ impl BrowserRuntime {
         false
     }
 
+    fn open_link_with_disposition(
+        &mut self,
+        win_id: u64,
+        ws_id: u64,
+        source_tab_id: u64,
+        url: String,
+        disposition: LinkDisposition,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+    ) {
+        let final_url = upgrade_url_https_if_needed(&url, self.session.settings.https_only_mode);
+        match disposition {
+            LinkDisposition::NewWindow => {
+                let is_private = self.session.is_window_private(win_id);
+                let _ = self.handle_ui_command(
+                    win_id,
+                    FromUi::NewWindow {
+                        private: is_private,
+                        url: Some(final_url),
+                    },
+                    elwt,
+                );
+            }
+            LinkDisposition::BackgroundTab => {
+                let (new_id, mutation) =
+                    self.session
+                        .open_tab_after(win_id, ws_id, source_tab_id, final_url, true);
+                self.apply_mutation(win_id, mutation);
+                if let Some((wid, w, t)) = self.session.find_tab(new_id) {
+                    let tj = self.tab_to_chrome_json(wid, w, t);
+                    self.bridge
+                        .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                }
+            }
+            LinkDisposition::ForegroundTab | LinkDisposition::Default => {
+                let (new_id, mutation) =
+                    self.session
+                        .open_tab_after(win_id, ws_id, source_tab_id, final_url, false);
+                self.apply_mutation(win_id, mutation);
+                if let Some((wid, w, t)) = self.session.find_tab(new_id) {
+                    let tj = self.tab_to_chrome_json(wid, w, t);
+                    self.bridge
+                        .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
+                }
+            }
+        }
+    }
+
+    /// Returns `true` if the application should exit (no windows remain).
+    fn handle_shortcut_action(
+        &mut self,
+        win_id: u64,
+        action: &str,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+    ) -> bool {
+        match action {
+            "escape" => {
+                self.close_app_menu(win_id, false);
+                self.close_extension_popup(win_id);
+                false
+            }
+            "new_window" => self.handle_ui_command(
+                win_id,
+                FromUi::NewWindow {
+                    private: false,
+                    url: None,
+                },
+                elwt,
+            ),
+            "new_private_window" => self.handle_ui_command(
+                win_id,
+                FromUi::NewWindow {
+                    private: true,
+                    url: None,
+                },
+                elwt,
+            ),
+            "close_window" => {
+                let tab_count = self
+                    .session
+                    .window(win_id)
+                    .map(|w| w.tab_counts().0)
+                    .unwrap_or(0);
+                if self.session.settings.confirm_close_multiple_tabs && tab_count > 1 {
+                    if let Some(inst) = self.windows.get(&win_id) {
+                        if !self.headless {
+                            let _ = inst.shell_webview.focus();
+                        }
+                        let _ = inst.shell_webview.evaluate_script(
+                            "window.__chromanionRequestCloseConfirm && window.__chromanionRequestCloseConfirm();",
+                        );
+                    }
+                    false
+                } else {
+                    self.handle_ui_command(win_id, FromUi::CloseWindow, elwt)
+                }
+            }
+            "reopen_closed_tab" => self.handle_ui_command(win_id, FromUi::ReopenClosedTab, elwt),
+            "tab_search" => {
+                self.close_extension_popup(win_id);
+                if let Some(inst) = self.windows.get(&win_id) {
+                    if !self.headless {
+                        let _ = inst.shell_webview.focus();
+                    }
+                    let _ = inst.shell_webview.evaluate_script(
+                        "window.__chromanionOpenTabSearch && window.__chromanionOpenTabSearch();",
+                    );
+                }
+                false
+            }
+            "reload" => self.handle_ui_command(win_id, FromUi::Reload, elwt),
+            "hard_reload" => self.handle_ui_command(win_id, FromUi::HardReload, elwt),
+            "toggle_fullscreen" => self.handle_ui_command(win_id, FromUi::ToggleFullscreen, elwt),
+            "open_devtools" => self.handle_ui_command(win_id, FromUi::OpenDevTools, elwt),
+            "print_page" => self.handle_ui_command(win_id, FromUi::PrintPage, elwt),
+            "view_source" => self.handle_ui_command(win_id, FromUi::ViewPageSource, elwt),
+            "toggle_mute_tab" => {
+                if let Some(aid) = self.session.window(win_id).and_then(|w| w.active_tab_id()) {
+                    self.handle_ui_command(win_id, FromUi::ToggleMuteTab { tab_id: aid }, elwt)
+                } else {
+                    false
+                }
+            }
+            "zoom_in" => self.handle_ui_command(win_id, FromUi::ZoomIn, elwt),
+            "zoom_out" => self.handle_ui_command(win_id, FromUi::ZoomOut, elwt),
+            "zoom_reset" => self.handle_ui_command(win_id, FromUi::ZoomReset, elwt),
+            "go_home" => {
+                self.handle_ui_command(win_id, FromUi::GoHome { background: false }, elwt)
+            }
+            "ext_open_popup" => self.handle_ui_command(win_id, FromUi::ExtOpenPopup, elwt),
+            "ext_autofill_login" => self.handle_ui_command(win_id, FromUi::ExtAutofillLogin, elwt),
+            "new_tab" => self.handle_ui_command(
+                win_id,
+                FromUi::NewTab {
+                    url: None,
+                    background: Some(false),
+                },
+                elwt,
+            ),
+            "close_tab" => {
+                if let Some(aid) = self.session.window(win_id).and_then(|w| w.active_tab_id()) {
+                    self.handle_ui_command(win_id, FromUi::CloseTab { tab_id: aid }, elwt)
+                } else {
+                    false
+                }
+            }
+            "focus_omnibox" => {
+                self.close_extension_popup(win_id);
+                if let Some(inst) = self.windows.get(&win_id) {
+                    if !self.headless {
+                        let _ = inst.shell_webview.focus();
+                    }
+                    let _ = inst.shell_webview.evaluate_script(
+                        "window.__chromanionFocusOmnibox && window.__chromanionFocusOmnibox();",
+                    );
+                }
+                false
+            }
+            "focus_omnibox_search" => {
+                self.close_extension_popup(win_id);
+                if let Some(inst) = self.windows.get(&win_id) {
+                    if !self.headless {
+                        let _ = inst.shell_webview.focus();
+                    }
+                    let _ = inst.shell_webview.evaluate_script(
+                        "window.__chromanionFocusOmniboxSearch && window.__chromanionFocusOmniboxSearch();",
+                    );
+                }
+                false
+            }
+            "toggle_sidebar" => {
+                self.handle_ui_command(win_id, FromUi::ToggleSidebarCollapsed, elwt)
+            }
+            "toggle_bookmarks_bar" => {
+                let next = !self.session.settings.show_bookmarks_bar;
+                self.handle_ui_command(win_id, FromUi::SetShowBookmarksBar { show: next }, elwt)
+            }
+            "bookmark_current" => {
+                self.close_extension_popup(win_id);
+                if let Some(inst) = self.windows.get(&win_id) {
+                    if !self.headless {
+                        let _ = inst.shell_webview.focus();
+                    }
+                    let _ = inst.shell_webview.evaluate_script(
+                        "window.__chromanionBookmarkCurrent && window.__chromanionBookmarkCurrent();",
+                    );
+                }
+                false
+            }
+            "open_bookmarks" => self.handle_ui_command(win_id, FromUi::OpenBookmarks, elwt),
+            "open_history" => self.handle_ui_command(win_id, FromUi::OpenHistory, elwt),
+            "open_downloads" => self.handle_ui_command(win_id, FromUi::OpenDownloads, elwt),
+            "open_clear_browsing_data" => {
+                self.handle_ui_command(win_id, FromUi::OpenClearBrowsingData, elwt)
+            }
+            "open_settings" => self.handle_ui_command(
+                win_id,
+                FromUi::OpenSettings {
+                    section: Some("resources".to_string()),
+                },
+                elwt,
+            ),
+            "next_tab" => self.handle_ui_command(win_id, FromUi::NextTab, elwt),
+            "prev_tab" => self.handle_ui_command(win_id, FromUi::PrevTab, elwt),
+            "move_tab_prev" => {
+                self.handle_ui_command(win_id, FromUi::MoveActiveTab { delta: -1 }, elwt)
+            }
+            "move_tab_next" => {
+                self.handle_ui_command(win_id, FromUi::MoveActiveTab { delta: 1 }, elwt)
+            }
+            "tab_1" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 0 }, elwt),
+            "tab_2" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 1 }, elwt),
+            "tab_3" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 2 }, elwt),
+            "tab_4" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 3 }, elwt),
+            "tab_5" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 4 }, elwt),
+            "tab_6" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 5 }, elwt),
+            "tab_7" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 6 }, elwt),
+            "tab_8" => self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 7 }, elwt),
+            "tab_last" => {
+                self.handle_ui_command(win_id, FromUi::ActivateTabIndex { index: 8 }, elwt)
+            }
+            "back" => self.handle_ui_command(win_id, FromUi::Back, elwt),
+            "forward" => self.handle_ui_command(win_id, FromUi::Forward, elwt),
+            _ => false,
+        }
+    }
+
     /// Returns `true` if the application should exit (no windows remain).
     fn handle_content_message(
         &mut self,
@@ -4195,180 +5908,27 @@ impl BrowserRuntime {
         };
         match msg {
             FromContent::OpenBackgroundLink { url } => {
-                let (new_id, mutation) =
-                    self.session.open_tab_after(win_id, ws_id, tab_id, url, true);
-                self.apply_mutation(win_id, mutation);
-                if let Some((wid, w, t)) = self.session.find_tab(new_id) {
-                    let tj = self.tab_to_chrome_json(wid, w, t);
-                    self.bridge
-                        .broadcast_event("tabs.onCreated", json!({ "tab": tj }), None);
-                }
+                self.open_link_with_disposition(
+                    win_id,
+                    ws_id,
+                    tab_id,
+                    url,
+                    LinkDisposition::BackgroundTab,
+                    elwt,
+                );
                 false
             }
-            FromContent::Shortcut { action } => match action.as_str() {
-                "escape" => {
-                    self.close_app_menu(win_id, false);
-                    self.close_extension_popup(win_id);
-                    false
-                }
-                "new_window" => self.handle_ui_command(
-                    win_id,
-                    FromUi::NewWindow {
-                        private: false,
-                        url: None,
-                    },
-                    elwt,
-                ),
-                "new_private_window" => self.handle_ui_command(
-                    win_id,
-                    FromUi::NewWindow {
-                        private: true,
-                        url: None,
-                    },
-                    elwt,
-                ),
-                "close_window" => {
-                    let tab_count = self
-                        .session
-                        .window(win_id)
-                        .map(|w| w.tab_counts().0)
-                        .unwrap_or(0);
-                    if self.session.settings.confirm_close_multiple_tabs && tab_count > 1 {
-                        if let Some(inst) = self.windows.get(&win_id) {
-                            let _ = inst.shell_webview.focus();
-                            let _ = inst.shell_webview.evaluate_script(
-                                "window.__chromanionRequestCloseConfirm && window.__chromanionRequestCloseConfirm();",
-                            );
-                        }
-                        false
-                    } else {
-                        self.handle_ui_command(win_id, FromUi::CloseWindow, elwt)
-                    }
-                }
-                "reopen_closed_tab" => {
-                    self.handle_ui_command(win_id, FromUi::ReopenClosedTab, elwt)
-                }
-                "tab_search" => {
-                    self.close_extension_popup(win_id);
-                    if let Some(inst) = self.windows.get(&win_id) {
-                        let _ = inst.shell_webview.focus();
-                        let _ = inst.shell_webview.evaluate_script(
-                            "window.__chromanionOpenTabSearch && window.__chromanionOpenTabSearch();",
-                        );
-                    }
-                    false
-                }
-                "hard_reload" => self.handle_ui_command(win_id, FromUi::HardReload, elwt),
-                "toggle_fullscreen" => {
-                    self.handle_ui_command(win_id, FromUi::ToggleFullscreen, elwt)
-                }
-                "open_devtools" => self.handle_ui_command(win_id, FromUi::OpenDevTools, elwt),
-                "print_page" => self.handle_ui_command(win_id, FromUi::PrintPage, elwt),
-                "view_source" => self.handle_ui_command(win_id, FromUi::ViewPageSource, elwt),
-                "toggle_mute_tab" => {
-                    if let Some(aid) = self.session.window(win_id).and_then(|w| w.active_tab_id()) {
-                        self.handle_ui_command(win_id, FromUi::ToggleMuteTab { tab_id: aid }, elwt)
-                    } else {
-                        false
-                    }
-                }
-                "zoom_in" => self.handle_ui_command(win_id, FromUi::ZoomIn, elwt),
-                "zoom_out" => self.handle_ui_command(win_id, FromUi::ZoomOut, elwt),
-                "zoom_reset" => self.handle_ui_command(win_id, FromUi::ZoomReset, elwt),
-                "go_home" => {
-                    self.handle_ui_command(win_id, FromUi::GoHome { background: false }, elwt)
-                }
-                "ext_open_popup" => {
-                    if !self.session.is_window_private(win_id) {
-                        let first_popup_key = self.ext_manager.read().ok().and_then(|m| {
-                            m.extensions
-                                .iter()
-                                .find(|e| e.enabled && e.effective_popup().is_some())
-                                .map(|e| e.key.clone())
-                        });
-                        if let Some(key) = first_popup_key {
-                            self.open_extension_popup(win_id, &key);
-                        }
-                    }
-                    false
-                }
-                "ext_autofill_login" => {
-                    if !self.session.is_window_private(win_id) {
-                        let active_tab_json = self
-                            .session
-                            .window(win_id)
-                            .and_then(|w| {
-                                w.active_tab().map(|t| {
-                                    self.tab_to_chrome_json(win_id, w.active_workspace_id, t)
-                                })
-                            })
-                            .unwrap_or(Value::Null);
-                        self.bridge.broadcast_event(
-                            "commands.onCommand",
-                            json!({ "command": "autofill_login", "tab": active_tab_json }),
-                            None,
-                        );
-                    }
-                    false
-                }
-                "new_tab" => self.handle_ui_command(
-                    win_id,
-                    FromUi::NewTab {
-                        url: None,
-                        background: Some(false),
-                    },
-                    elwt,
-                ),
-                "close_tab" => {
-                    if let Some(aid) = self.session.window(win_id).and_then(|w| w.active_tab_id()) {
-                        self.handle_ui_command(win_id, FromUi::CloseTab { tab_id: aid }, elwt)
-                    } else {
-                        false
-                    }
-                }
-                "focus_omnibox" => {
-                    self.close_extension_popup(win_id);
-                    if let Some(inst) = self.windows.get(&win_id) {
-                        let _ = inst.shell_webview.focus();
-                        let _ = inst.shell_webview.evaluate_script(
-                            "window.__chromanionFocusOmnibox && window.__chromanionFocusOmnibox();",
-                        );
-                    }
-                    false
-                }
-                "toggle_sidebar" => {
-                    self.handle_ui_command(win_id, FromUi::ToggleSidebarCollapsed, elwt)
-                }
-                "toggle_bookmarks_bar" => {
-                    let next = !self.session.settings.show_bookmarks_bar;
-                    self.handle_ui_command(win_id, FromUi::SetShowBookmarksBar { show: next }, elwt)
-                }
-                "bookmark_current" => {
-                    self.close_extension_popup(win_id);
-                    if let Some(inst) = self.windows.get(&win_id) {
-                        let _ = inst.shell_webview.focus();
-                        let _ = inst.shell_webview.evaluate_script(
-                            "window.__chromanionBookmarkCurrent && window.__chromanionBookmarkCurrent();",
-                        );
-                    }
-                    false
-                }
-                "open_bookmarks" => self.handle_ui_command(win_id, FromUi::OpenBookmarks, elwt),
-                "open_history" => self.handle_ui_command(win_id, FromUi::OpenHistory, elwt),
-                "open_downloads" => self.handle_ui_command(win_id, FromUi::OpenDownloads, elwt),
-                "open_settings" => self.handle_ui_command(
-                    win_id,
-                    FromUi::OpenSettings {
-                        section: Some("resources".to_string()),
-                    },
-                    elwt,
-                ),
-                "next_tab" => self.handle_ui_command(win_id, FromUi::NextTab, elwt),
-                "prev_tab" => self.handle_ui_command(win_id, FromUi::PrevTab, elwt),
-                "back" => self.handle_ui_command(win_id, FromUi::Back, elwt),
-                "forward" => self.handle_ui_command(win_id, FromUi::Forward, elwt),
-                _ => false,
-            },
+            FromContent::OpenLink { url, disposition } => {
+                let disp = match disposition.as_str() {
+                    "background_tab" => LinkDisposition::BackgroundTab,
+                    "foreground_tab" => LinkDisposition::ForegroundTab,
+                    "new_window" => LinkDisposition::NewWindow,
+                    _ => LinkDisposition::Default,
+                };
+                self.open_link_with_disposition(win_id, ws_id, tab_id, url, disp, elwt);
+                false
+            }
+            FromContent::Shortcut { action } => self.handle_shortcut_action(win_id, &action, elwt),
         }
     }
 }
@@ -4404,6 +5964,57 @@ fn url_matches_pattern(url: &str, pattern: &str) -> bool {
     true
 }
 
+fn find_bookmark_node<'a>(val: &'a Value, target_id: &str) -> Option<&'a Value> {
+    match val {
+        Value::Array(arr) => arr.iter().find_map(|item| find_bookmark_node(item, target_id)),
+        Value::Object(map) => {
+            if map.get("id").and_then(|v| v.as_str()) == Some(target_id) {
+                return Some(val);
+            }
+            if let Some(children) = map.get("children") {
+                return find_bookmark_node(children, target_id);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn parse_css_color_rgba(css: &str) -> [u8; 4] {
+    let trimmed = css.trim();
+    if let Some(hex) = trimmed.strip_prefix('#') {
+        if hex.len() == 6 {
+            let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(37);
+            let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(99);
+            let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(235);
+            return [r, g, b, 255];
+        }
+        if hex.len() == 3 {
+            let dup = |c: &str| u8::from_str_radix(c, 16).map(|n| n * 17).unwrap_or(0);
+            return [dup(&hex[0..1]), dup(&hex[1..2]), dup(&hex[2..3]), 255];
+        }
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix("rgb(")
+        .or_else(|| trimmed.strip_prefix("rgba("))
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
+        if parts.len() >= 3 {
+            let r = parts[0].parse::<u8>().unwrap_or(37);
+            let g = parts[1].parse::<u8>().unwrap_or(99);
+            let b = parts[2].parse::<u8>().unwrap_or(235);
+            let a = parts
+                .get(3)
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|f| (f * 255.0).round().clamp(0.0, 255.0) as u8)
+                .unwrap_or(255);
+            return [r, g, b, a];
+        }
+    }
+    [0, 0, 0, 0]
+}
+
 fn main() -> wry::Result<()> {
     let data_dir = default_data_dir();
     let session_path = data_dir.join("session.json");
@@ -4436,6 +6047,11 @@ fn main() -> wry::Result<()> {
 
     let start_minimized = std::env::args().any(|a| a == "--start-minimized")
         || std::env::var("CHROMANION_SHELL_START_MINIMIZED")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
+    let headless = std::env::args().any(|a| a == "--headless")
+        || std::env::var("CHROMANION_SHELL_HEADLESS")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
@@ -4555,6 +6171,8 @@ fn main() -> wry::Result<()> {
         extensions_loaded_in_wv2: false,
         recently_closed: VecDeque::new(),
         context_menus: HashMap::new(),
+        action_tab_overrides: HashMap::new(),
+        headless,
     };
 
     for (idx, wid) in startup_win_ids.iter().copied().enumerate() {
@@ -4612,7 +6230,9 @@ fn main() -> wry::Result<()> {
                             .unwrap_or(0);
                         if runtime.session.settings.confirm_close_multiple_tabs && tab_count > 1 {
                             if let Some(inst) = runtime.windows.get(&win_id) {
-                                let _ = inst.shell_webview.focus();
+                                if !runtime.headless {
+                                    let _ = inst.shell_webview.focus();
+                                }
                                 let _ = inst.shell_webview.evaluate_script(
                                     "window.__chromanionRequestCloseConfirm && window.__chromanionRequestCloseConfirm();",
                                 );
@@ -4675,6 +6295,13 @@ fn main() -> wry::Result<()> {
                             );
                         } else {
                             runtime.close_app_menu(win_id, true);
+                            if !runtime.windows.values().any(|w| w.window_focused) {
+                                runtime.bridge.broadcast_event(
+                                    "windows.onFocusChanged",
+                                    json!({ "windowId": -1 }),
+                                    None,
+                                );
+                            }
                         }
                         if woke {
                             runtime.sync_active_webview(win_id);
@@ -4706,6 +6333,18 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::ContentMessage { tab_id, body } => {
                     if runtime.handle_content_message(tab_id, &body, elwt) {
+                        *control_flow = ControlFlow::Exit;
+                    }
+                }
+                UserEvent::TabAccelerator { tab_id, action } => {
+                    if let Some((win_id, _, _)) = runtime.session.find_tab(tab_id) {
+                        if runtime.handle_shortcut_action(win_id, action, elwt) {
+                            *control_flow = ControlFlow::Exit;
+                        }
+                    }
+                }
+                UserEvent::WindowAccelerator { win_id, action } => {
+                    if runtime.handle_shortcut_action(win_id, action, elwt) {
                         *control_flow = ControlFlow::Exit;
                     }
                 }
@@ -4818,6 +6457,7 @@ fn main() -> wry::Result<()> {
                         runtime.record_tab_visit(tab_id, &url);
                         if let Some((win_id, ch)) = nav_res {
                             if ch {
+                                runtime.action_tab_overrides.retain(|(_, tid), _| *tid != tab_id);
                                 if !runtime.session.is_window_private(win_id) {
                                     runtime.save_session();
                                 }
@@ -4902,35 +6542,48 @@ fn main() -> wry::Result<()> {
                         );
                     }
                 }
-                UserEvent::TabNewWindow { source_tab_id, url } => {
+                UserEvent::TabNewWindow {
+                    source_tab_id,
+                    url,
+                    disposition,
+                    user_modifier,
+                } => {
                     if !url.is_empty() && !url.starts_with("about:") {
                         if let Some((win_id, ws_id, _)) = runtime.session.find_tab(source_tab_id) {
-                            if runtime.session.settings.block_popups {
+                            if runtime.session.settings.block_popups && !user_modifier {
                                 if let Some(inst) = runtime.windows.get_mut(&win_id) {
                                     inst.blocked_popup_url = Some(url);
                                 }
                                 runtime.push_ui_state(win_id);
                             } else {
-                                let final_url = upgrade_url_https_if_needed(
-                                    &url,
-                                    runtime.session.settings.https_only_mode,
-                                );
-                                let (new_id, mutation) = runtime.session.open_tab_after(
+                                runtime.open_link_with_disposition(
                                     win_id,
                                     ws_id,
                                     source_tab_id,
-                                    final_url,
-                                    false,
+                                    url,
+                                    disposition,
+                                    elwt,
                                 );
-                                runtime.apply_mutation(win_id, mutation);
-                                if let Some((wid, w, t)) = runtime.session.find_tab(new_id) {
-                                    let tj = runtime.tab_to_chrome_json(wid, w, t);
-                                    runtime.bridge.broadcast_event(
-                                        "tabs.onCreated",
-                                        json!({ "tab": tj }),
-                                        None,
-                                    );
-                                }
+                            }
+                        }
+                    }
+                }
+                UserEvent::PopupNewWindow { win_id, url } => {
+                    if !url.is_empty() && !url.starts_with("about:") {
+                        runtime.close_extension_popup(win_id);
+                        if let Some(ws_id) =
+                            runtime.session.window(win_id).map(|w| w.active_workspace_id)
+                        {
+                            let (new_id, mutation) =
+                                runtime.session.open_tab(win_id, ws_id, url, false);
+                            runtime.apply_mutation(win_id, mutation);
+                            if let Some((wid, w, t)) = runtime.session.find_tab(new_id) {
+                                let tj = runtime.tab_to_chrome_json(wid, w, t);
+                                runtime.bridge.broadcast_event(
+                                    "tabs.onCreated",
+                                    json!({ "tab": tj }),
+                                    None,
+                                );
                             }
                         }
                     }
@@ -4952,8 +6605,7 @@ fn main() -> wry::Result<()> {
                         } else {
                             runtime.data_dir.join("Extensions").join(&key)
                         };
-                        runtime.ext_status =
-                            Some(format!("Chargement de « {name} » dans WebView2…"));
+                        runtime.ext_status = Some(format!("Installation de « {name} »…"));
                         runtime.push_ui_state_all();
 
                         let proxy = runtime.proxy.clone();
@@ -4964,20 +6616,26 @@ fn main() -> wry::Result<()> {
                                     let _ = proxy.send_event(UserEvent::ExtensionLoadedInWebView2 {
                                         key: k_clone,
                                         result: res,
+                                        from_install: true,
                                     });
                                 })
                             {
-                                runtime.ext_status = Some(format!("Erreur WebView2 : {err}"));
+                                runtime.ext_status =
+                                    Some(format!("Impossible de charger l'extension : {err}"));
                                 runtime.push_ui_state_all();
                             }
                         }
                     }
                     Err(err) => {
-                        runtime.ext_status = Some(format!("Erreur installation : {err}"));
+                        runtime.ext_status = Some(format!("Erreur d'installation : {err}"));
                         runtime.push_ui_state_all();
                     }
                 },
-                UserEvent::ExtensionLoadedInWebView2 { key, result } => match result {
+                UserEvent::ExtensionLoadedInWebView2 {
+                    key,
+                    result,
+                    from_install,
+                } => match result {
                     Ok((wv2_id, wv2_name)) => {
                         #[cfg(debug_assertions)]
                         eprintln!(
@@ -5000,15 +6658,17 @@ fn main() -> wry::Result<()> {
                                     set_extension_enabled_in_webview2(shell_wv, &wv2_id, false);
                             }
                         }
-                        runtime.ext_status = Some(format!(
-                            "Extension « {display_name} » active (pont Chrome API connecté)."
-                        ));
+                        if from_install {
+                            runtime.ext_status =
+                                Some(format!("Extension « {display_name} » installée et active."));
+                        }
                         runtime.push_ui_state_all();
                     }
                     Err(err) => {
                         #[cfg(debug_assertions)]
                         eprintln!("[chromanion-ext] FAILED key={key}: {err}");
-                        runtime.ext_status = Some(format!("Échec chargement WebView2 : {err}"));
+                        runtime.ext_status =
+                            Some(format!("Échec du chargement de l'extension : {err}"));
                         runtime.push_ui_state_all();
                     }
                 },

@@ -56,6 +56,24 @@ pub fn print_webview(webview: &WebView) {
     let _ = webview.evaluate_script("window.print();");
 }
 
+/// Attaches a native WebView2 `AcceleratorKeyPressed` handler on a content tab WebView so
+/// standard Chrome browser shortcuts work reliably inside web pages, iframes, PDFs, and SPAs
+/// (including French AZERTY & QWERTY layouts without conflicting with AltGr).
+pub fn attach_webview2_accelerator_handler<F>(webview: &WebView, on_action: F) -> Result<(), String>
+where
+    F: Fn(&'static str) + 'static,
+{
+    #[cfg(target_os = "windows")]
+    {
+        native::attach_accelerator_com(webview, on_action)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, on_action);
+        Ok(())
+    }
+}
+
 /// Opens Windows Default Apps settings so the user can configure Chromanion as default browser.
 pub fn open_default_apps_settings() -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -138,7 +156,7 @@ mod native {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
     use webview2_com::{
-        take_pwstr, ClearBrowsingDataCompletedHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler,
         Microsoft::Web::WebView2::Win32::{
             GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2Profile2,
             ICoreWebView2Profile3, ICoreWebView2Profile6, ICoreWebView2Settings4,
@@ -150,6 +168,7 @@ mod native {
             COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL,
             COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE,
+            COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
             COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
             COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
@@ -216,6 +235,152 @@ mod native {
             }
         }
         false
+    }
+
+    pub fn attach_accelerator_com<F>(webview: &WebView, on_action: F) -> Result<(), String>
+    where
+        F: Fn(&'static str) + 'static,
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyState, VK_ADD, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_BROWSER_HOME,
+            VK_BROWSER_REFRESH, VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_F11, VK_F12, VK_F4, VK_F5,
+            VK_F6, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2,
+            VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9,
+            VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RIGHT, VK_SHIFT, VK_SUBTRACT,
+            VK_TAB,
+        };
+
+        let controller = webview.controller();
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_ctrl, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+            if unsafe { args.KeyEventKind(&mut kind) }.is_err() {
+                return Ok(());
+            }
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+            {
+                return Ok(());
+            }
+
+            let mut vk: u32 = 0;
+            if unsafe { args.VirtualKey(&mut vk) }.is_err() {
+                return Ok(());
+            }
+
+            let (ctrl, shift, alt) = unsafe {
+                (
+                    GetKeyState(VK_CONTROL as i32) < 0,
+                    GetKeyState(VK_SHIFT as i32) < 0,
+                    GetKeyState(VK_MENU as i32) < 0,
+                )
+            };
+
+            // Never hijack AltGr combinations (Ctrl+Alt on European/AZERTY keyboards)
+            if ctrl && alt {
+                return Ok(());
+            }
+
+            let vk_u16 = vk as u16;
+
+            // Escape: notify shell to close popups/menus without blocking page Escape handlers
+            if vk_u16 == VK_ESCAPE && !ctrl && !shift && !alt {
+                on_action("escape");
+                return Ok(());
+            }
+
+            let action: Option<&'static str> = if !ctrl && !alt && !shift {
+                match vk_u16 {
+                    x if x == VK_BROWSER_BACK => Some("back"),
+                    x if x == VK_BROWSER_FORWARD => Some("forward"),
+                    x if x == VK_BROWSER_REFRESH || x == VK_F5 => Some("reload"),
+                    x if x == VK_BROWSER_HOME => Some("go_home"),
+                    x if x == VK_F6 => Some("focus_omnibox"),
+                    x if x == VK_F11 => Some("toggle_fullscreen"),
+                    x if x == VK_F12 => Some("open_devtools"),
+                    _ => None,
+                }
+            } else if shift && !ctrl && !alt {
+                match vk_u16 {
+                    x if x == VK_F5 => Some("hard_reload"),
+                    _ => None,
+                }
+            } else if alt && !ctrl && !shift {
+                match vk_u16 {
+                    x if x == VK_LEFT => Some("back"),
+                    x if x == VK_RIGHT => Some("forward"),
+                    x if x == VK_HOME => Some("go_home"),
+                    0x44 => Some("focus_omnibox"), // Alt+D
+                    _ => None,
+                }
+            } else if ctrl && shift && !alt {
+                match vk_u16 {
+                    0x4E => Some("new_private_window"),            // Ctrl+Shift+N
+                    0x57 => Some("close_window"),                  // Ctrl+Shift+W
+                    0x54 => Some("reopen_closed_tab"),             // Ctrl+Shift+T
+                    0x41 => Some("tab_search"),                    // Ctrl+Shift+A
+                    0x52 => Some("hard_reload"),                   // Ctrl+Shift+R
+                    0x49 | 0x4A | 0x43 => Some("open_devtools"),   // Ctrl+Shift+I / J / C
+                    0x4F => Some("open_bookmarks"),                // Ctrl+Shift+O
+                    0x42 => Some("toggle_bookmarks_bar"),          // Ctrl+Shift+B
+                    0x59 => Some("ext_open_popup"),                // Ctrl+Shift+Y
+                    0x4C => Some("ext_autofill_login"),            // Ctrl+Shift+L
+                    x if x == VK_DELETE => Some("open_clear_browsing_data"),
+                    x if x == VK_TAB => Some("prev_tab"),
+                    x if x == VK_PRIOR => Some("move_tab_prev"),   // Ctrl+Shift+PageUp
+                    x if x == VK_NEXT => Some("move_tab_next"),    // Ctrl+Shift+PageDown
+                    x if x == VK_OEM_PLUS || x == VK_ADD => Some("zoom_in"), // AZERTY Ctrl++
+                    _ => None,
+                }
+            } else if ctrl && !shift && !alt {
+                match vk_u16 {
+                    0x4E => Some("new_window"),          // Ctrl+N
+                    0x54 => Some("new_tab"),             // Ctrl+T
+                    0x57 => Some("close_tab"),           // Ctrl+W
+                    x if x == VK_F4 => Some("close_tab"), // Ctrl+F4
+                    0x4C => Some("focus_omnibox"),       // Ctrl+L
+                    0x52 => Some("reload"),              // Ctrl+R
+                    x if x == VK_F5 => Some("hard_reload"),
+                    0x42 => Some("toggle_sidebar"),      // Ctrl+B
+                    0x44 => Some("bookmark_current"),    // Ctrl+D
+                    0x48 => Some("open_history"),        // Ctrl+H
+                    0x4A => Some("open_downloads"),      // Ctrl+J
+                    0x4D => Some("toggle_mute_tab"),     // Ctrl+M
+                    0x50 => Some("print_page"),          // Ctrl+P
+                    0x55 => Some("view_source"),         // Ctrl+U
+                    x if x == VK_TAB || x == VK_NEXT => Some("next_tab"),
+                    x if x == VK_PRIOR => Some("prev_tab"),
+                    x if x == 0x31 || x == VK_NUMPAD1 => Some("tab_1"),
+                    x if x == 0x32 || x == VK_NUMPAD2 => Some("tab_2"),
+                    x if x == 0x33 || x == VK_NUMPAD3 => Some("tab_3"),
+                    x if x == 0x34 || x == VK_NUMPAD4 => Some("tab_4"),
+                    x if x == 0x35 || x == VK_NUMPAD5 => Some("tab_5"),
+                    x if x == 0x36 || x == VK_NUMPAD6 => Some("tab_6"),
+                    x if x == 0x37 || x == VK_NUMPAD7 => Some("tab_7"),
+                    x if x == 0x38 || x == VK_NUMPAD8 => Some("tab_8"),
+                    x if x == 0x39 || x == VK_NUMPAD9 => Some("tab_last"),
+                    x if x == 0x30 || x == VK_NUMPAD0 => Some("zoom_reset"),
+                    x if x == VK_OEM_PLUS || x == VK_ADD => Some("zoom_in"),
+                    x if x == VK_OEM_MINUS || x == VK_SUBTRACT => Some("zoom_out"),
+                    x if x == VK_OEM_COMMA => Some("open_settings"),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
+            if let Some(act) = action {
+                let _ = unsafe { args.SetHandled(true) };
+                on_action(act);
+            }
+            Ok(())
+        }));
+
+        let mut token = 0i64;
+        unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) }
+            .map_err(|e| format!("add_AcceleratorKeyPressed failed: {e}"))
     }
 
     pub fn apply_profile_com_settings(

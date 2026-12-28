@@ -2209,10 +2209,17 @@ impl SessionState {
         let Some(ws) = win.active_workspace_mut() else {
             return StateMutation::default();
         };
-        let target_idx = if index >= ws.tabs.len() {
-            ws.tabs.len().checked_sub(1)
-        } else {
+        if ws.tabs.is_empty() {
+            return StateMutation::default();
+        }
+        // Chrome behavior: Ctrl+9 (index >= 8) always jumps to the LAST tab;
+        // Ctrl+1..8 jump to that exact tab if it exists (no-op otherwise).
+        let target_idx = if index >= 8 {
+            Some(ws.tabs.len() - 1)
+        } else if index < ws.tabs.len() {
             Some(index)
+        } else {
+            None
         };
         if let Some(i) = target_idx {
             let tid = ws.tabs[i].id;
@@ -2226,6 +2233,26 @@ impl SessionState {
                     ..Default::default()
                 };
             }
+        }
+        StateMutation::default()
+    }
+
+    /// Moves the active tab left (`delta < 0`) or right (`delta > 0`) within its pinned/unpinned group
+    /// (Chrome `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown`).
+    pub fn move_active_tab_by(&mut self, win_id: u64, delta: isize) -> StateMutation {
+        let target = self
+            .window(win_id)
+            .and_then(|win| win.active_workspace())
+            .and_then(|ws| {
+                let aid = ws.active_tab_id?;
+                let idx = ws.tabs.iter().position(|t| t.id == aid)?;
+                let next = (idx as isize + delta).clamp(0, ws.tabs.len().saturating_sub(1) as isize)
+                    as usize;
+                (next != idx).then_some((aid, next))
+            });
+        if let Some((tab_id, target_idx)) = target {
+            let (_, m) = self.reorder_tab(tab_id, target_idx);
+            return m;
         }
         StateMutation::default()
     }
@@ -3060,5 +3087,65 @@ mod tests {
         state.find_tab_mut(tb).unwrap().2.last_active_at = Some(now);
         state.close_tab(tb);
         assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t1));
+    }
+
+    #[test]
+    fn activate_tab_index_and_move_active_tab_match_chrome_shortcuts() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let t0 = state.window(w1).unwrap().active_tab_id().unwrap();
+        let mut ids = vec![t0];
+        for i in 1..=10 {
+            let (tid, _) = state.open_tab(w1, ws, format!("https://tab{i}.example"), true);
+            ids.push(tid);
+        }
+
+        // Ctrl+9 (index 8) always jumps to the LAST tab (index 10 here)
+        let m9 = state.activate_tab_index(w1, 8);
+        assert!(m9.active_tab_changed);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(ids[10]));
+
+        // Ctrl+2 (index 1) jumps to second tab
+        let m2 = state.activate_tab_index(w1, 1);
+        assert!(m2.active_tab_changed);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(ids[1]));
+
+        // Ctrl+Shift+PageDown moves active tab right by 1
+        let m_right = state.move_active_tab_by(w1, 1);
+        assert!(m_right.dirty);
+        let order: Vec<u64> = state
+            .window(w1)
+            .unwrap()
+            .active_workspace()
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(order[2], ids[1]);
+
+        // Ctrl+Shift+PageUp moves active tab back left by 1
+        let _ = state.move_active_tab_by(w1, -1);
+        let order2: Vec<u64> = state
+            .window(w1)
+            .unwrap()
+            .active_workspace()
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(order2[1], ids[1]);
+
+        // Out-of-range Ctrl+7 on a 3-tab workspace is a no-op (Chrome behavior)
+        let mut small = SessionState::new_default();
+        let sw = small.active_window_id;
+        let sws = small.window(sw).unwrap().active_workspace_id;
+        let st0 = small.window(sw).unwrap().active_tab_id().unwrap();
+        let _ = small.open_tab(sw, sws, "https://a.example".into(), true);
+        let m_oob = small.activate_tab_index(sw, 6);
+        assert!(!m_oob.active_tab_changed);
+        assert_eq!(small.window(sw).unwrap().active_tab_id(), Some(st0));
     }
 }
