@@ -3490,6 +3490,185 @@
   }
 
   /* Settings navigation search & enriched controls */
+  .import-profiles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .import-profile-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+  .import-profile-card:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+  .import-profile-card.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg-subtle));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .import-profile-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .import-browser-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .import-browser-dot.chrome { background: linear-gradient(135deg, #2563eb, #16a34a); }
+  .import-browser-dot.firefox { background: linear-gradient(135deg, #ea580c, #f59e0b); }
+  .import-browser-dot.opera_gx { background: linear-gradient(135deg, #e11d48, #9333ea); }
+  .import-browser-dot.edge { background: linear-gradient(135deg, #0284c7, #10b981); }
+  .import-browser-dot.brave { background: linear-gradient(135deg, #ea580c, #dc2626); }
+  .import-browser-dot.opera { background: linear-gradient(135deg, #dc2626, #f43f5e); }
+  .import-profile-titles {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .import-profile-browser {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .import-profile-name {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .import-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .import-chip {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .import-options-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 8px 14px;
+    width: 100%;
+  }
+  .import-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .import-check-row input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: var(--accent);
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .import-check-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .import-check-sub {
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .import-custom-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    align-items: center;
+  }
+  .import-custom-row select,
+  .import-custom-row input {
+    height: 32px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+    color: var(--text);
+    padding: 0 10px;
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+  .import-custom-row input {
+    flex: 1;
+    min-width: 220px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .import-report-box {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--ws-green) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-green) 8%, var(--bg-subtle));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .import-report-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .import-report-head svg.icon {
+    color: var(--ws-green);
+  }
+  .import-report-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .import-report-warn {
+    margin-top: 2px;
+    padding: 7px 10px;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--ws-amber) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ws-amber) 30%, transparent);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
   .settings-nav-search {
     position: relative;
     display: flex;
@@ -5414,6 +5593,22 @@
   let dismissedExtStatus = null;
   let confirmClearData = false;
   let confirmResetSettings = false;
+  let browserProfiles = [];
+  let browserProfilesLoaded = false;
+  let browserProfilesScanning = false;
+  let selectedImportProfileId = null;
+  let importCustomOpen = false;
+  let importCustomBrowser = "chrome";
+  let importCustomPath = "";
+  const importDraft = {
+    bookmarks: true,
+    history: true,
+    cookies: true,
+    open_tabs: true,
+    tabs_in_new_workspace: true,
+    downloads: true,
+    search_engine: false,
+  };
   const clearDataDraft = {
     range: "last_24_hours",
     clear_history: true,
@@ -6669,8 +6864,8 @@
     const impBtn = document.createElement("button");
     impBtn.className = "btn-ghost btn-sm";
     impBtn.style.flex = "1";
-    impBtn.title = "Importer des favoris depuis Chrome, Edge, Firefox ou Brave (fichier HTML)";
-    impBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer</span>`;
+    impBtn.title = "Importer des favoris depuis un fichier HTML Netscape";
+    impBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>HTML</span>`;
     impBtn.addEventListener("click", () => triggerBookmarksHtmlImport());
     const expBtn = document.createElement("button");
     expBtn.className = "btn-ghost btn-sm";
@@ -6680,7 +6875,17 @@
     expBtn.addEventListener("click", () => send({ cmd: "export_bookmarks_html" }));
     ioRow.append(impBtn, expBtn);
 
-    footer.append(addBmBtn, toggleBarBtn, ioRow);
+    const impBrowserBtn = document.createElement("button");
+    impBrowserBtn.className = "btn-secondary btn-sm";
+    impBrowserBtn.style.width = "100%";
+    impBrowserBtn.title = "Importer directement depuis Chrome, Firefox ou Opera GX";
+    impBrowserBtn.innerHTML = `${iconSvg("upload", "icon-xs")}<span>Importer d'un navigateur…</span>`;
+    impBrowserBtn.addEventListener("click", () => {
+      pendingHighlightSettingId = "browser_import";
+      send({ cmd: "open_settings", section: "system" });
+    });
+
+    footer.append(addBmBtn, toggleBarBtn, impBrowserBtn, ioRow);
     nav.appendChild(footer);
 
     if (!keepSearchFocus) {
@@ -7131,6 +7336,7 @@
     // Raccourcis clavier
     { id: "shortcuts_list", section: "shortcuts", title: "Raccourcis clavier", hint: "Navigation, gestion d'onglets, zoom, fenêtres, favoris et extensions.", keywords: "raccourcis clavier touches ctrl alt shortcuts" },
     // Profil & Système
+    { id: "browser_import", section: "system", title: "Importer depuis un autre navigateur", hint: "Importer directement favoris, historique, cookies, onglets et téléchargements depuis Chrome, Firefox ou Opera GX.", keywords: "importer navigateur chrome firefox opera gx edge brave cookies historique favoris onglets migration profil" },
     { id: "default_browser", section: "system", title: "Navigateur par défaut Windows", hint: "Ouvre les paramètres Windows « Applications par défaut ».", keywords: "navigateur defaut windows applications par defaut association" },
     { id: "bookmarks_portability", section: "system", title: "Importer / Exporter les favoris (HTML)", hint: "Compatible avec Chrome, Edge, Firefox, Brave et Opera.", keywords: "importer exporter favoris bookmarks html chrome edge firefox" },
     { id: "settings_portability", section: "system", title: "Sauvegarder / Restaurer les paramètres (JSON)", hint: "Exporte ou importe la configuration complète de Chromanion.", keywords: "sauvegarder restaurer exporter importer parametres json backup" },
@@ -7471,7 +7677,10 @@
       return `shortcuts|q:${shortcutSearchQuery}`;
     }
     if (settingsSection === "system") {
-      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
+      const repSig = state.last_import_report
+        ? `${state.last_import_report.browser_label}:${state.last_import_report.bookmarks_imported}:${state.last_import_report.history_imported}:${state.last_import_report.cookies_imported}:${state.last_import_report.tabs_imported}:${state.last_import_report.downloads_imported}:${(state.last_import_report.warnings || []).length}`
+        : "";
+      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}|imp:${!!state.import_in_progress}|rep:${repSig}|bp:${browserProfiles.length}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}`;
     }
     return settingsSection;
   }
@@ -9410,13 +9619,270 @@
 
     /* -------- SECTION 7: PROFIL & SYSTÈME -------- */
     if (settingsSection === "system") {
+      if (!browserProfilesLoaded && !browserProfilesScanning && !state.is_private) {
+        browserProfilesScanning = true;
+        send({ cmd: "scan_browser_profiles" });
+      }
       container.innerHTML = `
         <div class="page-header">
           <h1 class="page-title">Profil &amp; Système</h1>
-          <p class="page-sub">Données locales, réinitialisation des réglages et informations techniques Chromanion.</p>
+          <p class="page-sub">Import direct depuis vos autres navigateurs, données locales et informations techniques Chromanion.</p>
         </div>
       `;
       appendSettingsStatus();
+
+      // Group 0: Direct Browser Import (Chrome, Firefox, Opera GX, etc.)
+      if (!state.is_private) {
+        const impGroup = document.createElement("div");
+        impGroup.className = "pref-group";
+        impGroup.dataset.settingId = "browser_import";
+
+        const impHead = document.createElement("div");
+        impHead.className = "pref-group-head";
+        impHead.innerHTML = `<h2 class="pref-group-title">Importer depuis un autre navigateur</h2>`;
+        const rescanBtn = document.createElement("button");
+        rescanBtn.className = "btn-ghost btn-sm";
+        rescanBtn.disabled = browserProfilesScanning || !!state.import_in_progress;
+        rescanBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>${browserProfilesScanning ? "Recherche…" : "Actualiser"}</span>`;
+        rescanBtn.addEventListener("click", () => {
+          browserProfilesScanning = true;
+          renderSettingsPage(true);
+          send({ cmd: "scan_browser_profiles" });
+        });
+        impHead.appendChild(rescanBtn);
+        impGroup.appendChild(impHead);
+
+        const rSource = document.createElement("div");
+        rSource.className = "pref-row stack";
+        rSource.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">Navigateur et profil source</div>
+            <div class="pref-row-hint">Détection automatique sur Windows : Google Chrome, Mozilla Firefox, Opera GX (ainsi qu'Edge, Brave et Opera si installés). Fermez le navigateur source avant l'import pour lire ses cookies sans verrou.</div>
+          </div>
+        `;
+
+        if (browserProfilesScanning && !browserProfilesLoaded) {
+          const loading = document.createElement("div");
+          loading.className = "pref-row-hint";
+          loading.textContent = "Recherche des profils Chrome, Firefox et Opera GX sur cet ordinateur…";
+          rSource.appendChild(loading);
+        } else if (browserProfiles.length > 0) {
+          const grid = document.createElement("div");
+          grid.className = "import-profiles-grid";
+          const shortCode = (kind) => ({
+            chrome: "Cr",
+            firefox: "Fx",
+            opera_gx: "GX",
+            edge: "Ed",
+            brave: "Br",
+            opera: "Op",
+          }[kind] || "Br");
+
+          browserProfiles.forEach((prof) => {
+            const card = document.createElement("button");
+            card.type = "button";
+            const isSel = !importCustomOpen && selectedImportProfileId === prof.id;
+            card.className = "import-profile-card" + (isSel ? " selected" : "");
+            const chips = [];
+            if (prof.has_bookmarks) chips.push("Favoris");
+            if (prof.has_history) chips.push("Historique");
+            if (prof.has_cookies) chips.push("Cookies");
+            if (prof.has_open_tabs) chips.push("Onglets");
+            if (prof.has_downloads) chips.push("Téléch.");
+            card.innerHTML = `
+              <div class="import-profile-head">
+                <span class="import-browser-dot ${escapeHtml(prof.browser)}">${shortCode(prof.browser)}</span>
+                <div class="import-profile-titles">
+                  <div class="import-profile-browser">${escapeHtml(prof.browser_label)}</div>
+                  <div class="import-profile-name">${escapeHtml(prof.profile_name)}</div>
+                </div>
+              </div>
+              <div class="import-chips">${chips.map(c => `<span class="import-chip">${c}</span>`).join("")}</div>
+            `;
+            card.addEventListener("click", () => {
+              importCustomOpen = false;
+              selectedImportProfileId = prof.id;
+              renderSettingsPage(true);
+            });
+            grid.appendChild(card);
+          });
+          rSource.appendChild(grid);
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "pref-row-hint";
+          empty.textContent = "Aucun profil Chrome, Firefox ou Opera GX détecté automatiquement. Utilisez un dossier de profil personnalisé ci-dessous.";
+          rSource.appendChild(empty);
+        }
+
+        // Custom profile directory toggle
+        const customToggle = document.createElement("button");
+        customToggle.type = "button";
+        customToggle.className = "btn-ghost btn-sm";
+        customToggle.style.alignSelf = "flex-start";
+        customToggle.innerHTML = `${iconSvg("folder", "icon-xs")}<span>${importCustomOpen ? "Utiliser un profil détecté" : "Choisir un dossier de profil personnalisé…"}</span>`;
+        customToggle.addEventListener("click", () => {
+          importCustomOpen = !importCustomOpen;
+          renderSettingsPage(true);
+        });
+        rSource.appendChild(customToggle);
+
+        if (importCustomOpen) {
+          const cRow = document.createElement("div");
+          cRow.className = "import-custom-row";
+          const sel = document.createElement("select");
+          [
+            ["chrome", "Google Chrome"],
+            ["firefox", "Mozilla Firefox"],
+            ["opera_gx", "Opera GX"],
+            ["edge", "Microsoft Edge"],
+            ["brave", "Brave"],
+            ["opera", "Opera"],
+          ].forEach(([val, lbl]) => {
+            const opt = document.createElement("option");
+            opt.value = val;
+            opt.textContent = lbl;
+            opt.selected = importCustomBrowser === val;
+            sel.appendChild(opt);
+          });
+          sel.addEventListener("change", () => {
+            importCustomBrowser = sel.value;
+          });
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.placeholder = "Chemin du dossier de profil (ex. C:\\Users\\...\\Default)";
+          inp.value = importCustomPath;
+          inp.addEventListener("input", () => {
+            importCustomPath = inp.value;
+            const btn = impGroup.querySelector("[data-action='run-browser-import']");
+            if (btn) btn.disabled = !!state.import_in_progress || importCustomPath.trim().length === 0;
+          });
+          cRow.append(sel, inp);
+          rSource.appendChild(cRow);
+        }
+        impGroup.appendChild(rSource);
+
+        // Data kinds checkboxes
+        const rOpts = document.createElement("div");
+        rOpts.className = "pref-row stack";
+        rOpts.innerHTML = `
+          <div class="pref-row-copy">
+            <div class="pref-row-label">Données à importer</div>
+          </div>
+        `;
+        const optGrid = document.createElement("div");
+        optGrid.className = "import-options-grid";
+        const optDefs = [
+          ["bookmarks", "Favoris & dossiers", "Conserve la barre de favoris, les dossiers et le Speed Dial Opera GX."],
+          ["history", "Historique de navigation", "Fusionne les visites récentes et alimente la barre d'adresse."],
+          ["cookies", "Cookies & sessions", "Injecte les cookies actifs directement dans le moteur WebView2."],
+          ["open_tabs", "Onglets ouverts (mode différé)", "Importe vos onglets ouverts et épinglés à 0 Mo RAM jusqu'au clic."],
+          ["downloads", "Historique des téléchargements", "Ajoute la liste des fichiers téléchargés récemment."],
+          ["search_engine", "Moteur de recherche par défaut", "Applique le moteur configuré dans le navigateur source (Chromium/Opera)."],
+        ];
+        optDefs.forEach(([key, label, sub]) => {
+          const lbl = document.createElement("label");
+          lbl.className = "import-check-row";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !!importDraft[key];
+          cb.disabled = !!state.import_in_progress;
+          cb.addEventListener("change", () => {
+            importDraft[key] = cb.checked;
+            if (key === "open_tabs") {
+              wsSubCb.disabled = !cb.checked || !!state.import_in_progress;
+            }
+          });
+          const copy = document.createElement("div");
+          copy.className = "import-check-copy";
+          copy.innerHTML = `<span>${label}</span><span class="import-check-sub">${sub}</span>`;
+          lbl.append(cb, copy);
+          optGrid.appendChild(lbl);
+        });
+        rOpts.appendChild(optGrid);
+
+        // Dedicated workspace option for imported tabs
+        const wsSubLbl = document.createElement("label");
+        wsSubLbl.className = "import-check-row";
+        wsSubLbl.style.marginTop = "4px";
+        const wsSubCb = document.createElement("input");
+        wsSubCb.type = "checkbox";
+        wsSubCb.checked = !!importDraft.tabs_in_new_workspace;
+        wsSubCb.disabled = !importDraft.open_tabs || !!state.import_in_progress;
+        wsSubCb.addEventListener("change", () => {
+          importDraft.tabs_in_new_workspace = wsSubCb.checked;
+        });
+        const wsSubCopy = document.createElement("div");
+        wsSubCopy.className = "import-check-copy";
+        wsSubCopy.innerHTML = `<span>Placer les onglets importés dans un nouvel espace dédié</span><span class="import-check-sub">Ex. « Import Chrome », « Import Firefox » ou « Import Opera GX » (sinon ajoutés à l'espace actif).</span>`;
+        wsSubLbl.append(wsSubCb, wsSubCopy);
+        rOpts.appendChild(wsSubLbl);
+
+        // Action row
+        const actBar = document.createElement("div");
+        actBar.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap;";
+        const runBtn = document.createElement("button");
+        runBtn.type = "button";
+        runBtn.className = "btn-primary";
+        runBtn.dataset.action = "run-browser-import";
+        const hasSource = importCustomOpen
+          ? importCustomPath.trim().length > 0
+          : !!selectedImportProfileId && browserProfiles.some(p => p.id === selectedImportProfileId);
+        runBtn.disabled = !!state.import_in_progress || !hasSource;
+        runBtn.innerHTML = `${iconSvg("upload", "icon-sm")}<span>${state.import_in_progress ? "Import en cours…" : "Importer maintenant"}</span>`;
+        runBtn.addEventListener("click", () => {
+          const anySelected =
+            importDraft.bookmarks ||
+            importDraft.history ||
+            importDraft.cookies ||
+            importDraft.open_tabs ||
+            importDraft.downloads ||
+            importDraft.search_engine;
+          if (!anySelected) return;
+          send({
+            cmd: "import_from_browser",
+            profile_id: importCustomOpen ? "" : (selectedImportProfileId || ""),
+            custom_browser: importCustomOpen ? importCustomBrowser : null,
+            custom_path: importCustomOpen ? importCustomPath.trim() : null,
+            options: { ...importDraft },
+          });
+        });
+        const noteSpan = document.createElement("span");
+        noteSpan.className = "pref-row-hint";
+        noteSpan.textContent = "Lecture seule : aucun fichier de votre autre navigateur n'est modifié.";
+        actBar.append(runBtn, noteSpan);
+        rOpts.appendChild(actBar);
+
+        // Last import report card
+        if (state.last_import_report) {
+          const rep = state.last_import_report;
+          const box = document.createElement("div");
+          box.className = "import-report-box";
+          const statChips = [
+            `${rep.bookmarks_imported || 0} favori(s)`,
+            `${rep.history_imported || 0} historique`,
+            `${rep.cookies_imported || 0} cookie(s)`,
+            `${rep.tabs_imported || 0} onglet(s) différé(s)`,
+          ];
+          if (rep.downloads_imported > 0) statChips.push(`${rep.downloads_imported} téléchargement(s)`);
+          if (rep.workspace_created) statChips.push(`Espace « ${rep.workspace_created} »`);
+          if (rep.search_engine_updated) statChips.push("Moteur de recherche mis à jour");
+          const warnsHtml = (rep.warnings || []).length > 0
+            ? `<div class="import-report-warn">${(rep.warnings || []).map(w => `• ${escapeHtml(w)}`).join("<br>")}</div>`
+            : "";
+          box.innerHTML = `
+            <div class="import-report-head">
+              ${iconSvg("check", "icon-sm")}
+              <span>Dernier import : ${escapeHtml(rep.browser_label)} (${escapeHtml(rep.profile_name)})</span>
+            </div>
+            <div class="import-report-stats">${statChips.map(s => `<span class="import-chip">${escapeHtml(s)}</span>`).join("")}</div>
+            ${warnsHtml}
+          `;
+          rOpts.appendChild(box);
+        }
+
+        impGroup.appendChild(rOpts);
+        container.appendChild(impGroup);
+      }
 
       // Group 1: Windows Integration & Data Portability
       const portGroup = document.createElement("div");
@@ -12601,6 +13067,20 @@
     historyData = payload;
     if (historyPageActive) {
       renderHistoryListOnly();
+    }
+  };
+
+  window.__chromanionBrowserProfiles = (payload) => {
+    if (!payload) return;
+    browserProfiles = Array.isArray(payload.profiles) ? payload.profiles : [];
+    browserProfilesLoaded = true;
+    browserProfilesScanning = false;
+    if (!selectedImportProfileId || !browserProfiles.some(p => p.id === selectedImportProfileId)) {
+      selectedImportProfileId = browserProfiles.length > 0 ? browserProfiles[0].id : null;
+    }
+    if (settingsSection === "system") {
+      lastSettingsStructSig = "";
+      renderSettingsPage(true);
     }
   };
 

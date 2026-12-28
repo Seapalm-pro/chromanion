@@ -1220,6 +1220,117 @@ impl SessionState {
         }
     }
 
+    /// Imports open tabs from an external browser strictly in `TabLoadState::Deferred` mode
+    /// (zero WebViews, zero HTTP requests, zero RAM until individually activated).
+    ///
+    /// When `new_workspace` is `Some((name, icon, color))`, creates a dedicated background
+    /// workspace holding the imported tabs without switching away from the active page.
+    /// Otherwise appends the deferred tabs to the window's active workspace.
+    pub fn import_deferred_tabs(
+        &mut self,
+        win_id: u64,
+        tabs: &[crate::importer::ImportedTab],
+        new_workspace: Option<(String, String, String)>,
+    ) -> (usize, Option<String>, StateMutation) {
+        if tabs.is_empty() || self.window(win_id).is_none() {
+            return (0, None, StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+
+        // Build all imported tabs as strictly Deferred (background = true)
+        let mut built_tabs: Vec<Tab> = Vec::with_capacity(tabs.len());
+        for src in tabs {
+            let clean_url = src.url.trim();
+            if !(clean_url.starts_with("https://") || clean_url.starts_with("http://")) {
+                continue;
+            }
+            let tab_id = self.alloc_id();
+            let mut tab = Tab::from_url(tab_id, clean_url.to_string(), true);
+            if !src.title.trim().is_empty() {
+                tab.title = src.title.trim().to_string();
+            }
+            tab.pinned = src.pinned;
+            tab.load_state = TabLoadState::Deferred;
+            built_tabs.push(tab);
+        }
+
+        if built_tabs.is_empty() {
+            return (0, None, StateMutation::default());
+        }
+
+        // Keep pinned tabs first, preserving relative order
+        built_tabs.sort_by_key(|t| !t.pinned);
+        let imported_count = built_tabs.len();
+
+        let created_ws_name = if let Some((base_name, icon, color)) = new_workspace {
+            let ws_id = self.alloc_id();
+            let ws_count = self.window(win_id).map(|w| w.workspaces.len()).unwrap_or(0);
+            let existing_names: Vec<String> = self
+                .window(win_id)
+                .map(|w| w.workspaces.iter().map(|ws| ws.name.clone()).collect())
+                .unwrap_or_default();
+            let mut candidate = base_name.trim().to_string();
+            if candidate.is_empty() {
+                candidate = format!("Import {}", ws_count + 1);
+            }
+            let mut final_name = candidate.clone();
+            let mut suffix = 2usize;
+            while existing_names
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(&final_name))
+            {
+                final_name = format!("{candidate} ({suffix})");
+                suffix += 1;
+            }
+
+            let clean_icon = sanitize_workspace_icon(&icon).unwrap_or_else(default_workspace_icon);
+            let clean_color = normalize_workspace_color(&color)
+                .unwrap_or_else(|| WORKSPACE_COLORS[ws_count % WORKSPACE_COLORS.len()].to_string());
+            let first_tab_id = built_tabs.first().map(|t| t.id);
+
+            if let Some(win) = self.window_mut(win_id) {
+                win.workspaces.push(Workspace {
+                    id: ws_id,
+                    name: final_name.clone(),
+                    icon: clean_icon,
+                    color: clean_color,
+                    tabs: built_tabs,
+                    active_tab_id: first_tab_id,
+                });
+            }
+            Some(final_name)
+        } else {
+            if let Some(win) = self.window_mut(win_id) {
+                if let Some(ws) = win.active_workspace_mut() {
+                    let mut pinned_new: Vec<Tab> = Vec::new();
+                    let mut normal_new: Vec<Tab> = Vec::new();
+                    for t in built_tabs {
+                        if t.pinned {
+                            pinned_new.push(t);
+                        } else {
+                            normal_new.push(t);
+                        }
+                    }
+                    let pinned_insert_at = ws.tabs.iter().take_while(|t| t.pinned).count();
+                    for (offset, t) in pinned_new.into_iter().enumerate() {
+                        ws.tabs.insert(pinned_insert_at + offset, t);
+                    }
+                    ws.tabs.extend(normal_new);
+                }
+            }
+            None
+        };
+
+        (
+            imported_count,
+            created_ws_name,
+            StateMutation {
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
     pub fn update_workspace(
         &mut self,
         win_id: u64,

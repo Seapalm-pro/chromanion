@@ -3,6 +3,7 @@
 mod downloads;
 mod extensions;
 mod favicons;
+mod importer;
 mod ipc;
 mod places;
 mod resources;
@@ -24,6 +25,10 @@ use extensions::{
     ExtensionManager, InstalledExtension,
 };
 use favicons::{attach_webview2_favicon_handler, request_webview2_favicon, FaviconStore};
+use importer::{
+    discover_browser_profiles, extract_profile_data, inspect_custom_profile, BrowserKind,
+    DetectedProfile, ExtractedBrowserData, ImportOptions, ImportReport,
+};
 use ipc::{FromContent, FromUi, UiSnapshot};
 use places::{AutocompleteFilters, ClearHistoryRange, OpenTabCandidate, PlacesStore};
 use resources::{is_webview_playing_audio, measure_browser_ram, ResourceSnapshot};
@@ -36,8 +41,9 @@ use state::{
 };
 use webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
-    attach_webview2_accelerator_handler, clear_webview2_browsing_data, open_default_apps_settings,
-    open_webview_devtools, print_webview, set_webview_muted, webview2_runtime_version,
+    attach_webview2_accelerator_handler, clear_webview2_browsing_data,
+    inject_cookies_into_webview2, open_default_apps_settings, open_webview_devtools,
+    print_webview, set_webview_muted, webview2_runtime_version,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1077,6 +1083,16 @@ enum UserEvent {
     BrowsingDataCleared {
         summary: String,
     },
+    BrowserProfilesScanned {
+        win_id: u64,
+        profiles: Vec<DetectedProfile>,
+    },
+    BrowserImportFinished {
+        win_id: u64,
+        profile: DetectedProfile,
+        options: ImportOptions,
+        extracted: ExtractedBrowserData,
+    },
     ExitClearComplete {
         win_id: u64,
     },
@@ -1256,6 +1272,9 @@ struct BrowserRuntime {
     next_download_id: Arc<AtomicU64>,
     download_status: Option<String>,
     settings_status: Option<String>,
+    detected_profiles: Vec<DetectedProfile>,
+    import_in_progress: bool,
+    last_import_report: Option<ImportReport>,
     webview2_version: String,
     data_dir: PathBuf,
     system_dark: bool,
@@ -1853,6 +1872,8 @@ impl BrowserRuntime {
             &data_dir_str,
             &self.webview2_version,
             self.settings_status.as_deref(),
+            self.import_in_progress,
+            self.last_import_report.clone(),
             !inst.has_ever_focused,
             inst.window.is_maximized(),
             inst.window_fullscreen,
@@ -2061,6 +2082,188 @@ impl BrowserRuntime {
                 }
             }
         }
+    }
+
+    fn push_detected_profiles(&self, win_id: u64) {
+        let Some(inst) = self.windows.get(&win_id) else {
+            return;
+        };
+        let payload = json!({
+            "profiles": self.detected_profiles,
+            "importing": self.import_in_progress,
+        });
+        if let Ok(serialized) = serde_json::to_string(&payload) {
+            let script = format!(
+                "window.__chromanionBrowserProfiles && window.__chromanionBrowserProfiles({serialized});"
+            );
+            let _ = inst.shell_webview.evaluate_script(&script);
+        }
+    }
+
+    fn scan_browser_profiles_async(&self, win_id: u64) {
+        let proxy = self.proxy.clone();
+        std::thread::Builder::new()
+            .name("chromanion-browser-scan".into())
+            .spawn(move || {
+                let profiles = discover_browser_profiles();
+                let _ = proxy.send_event(UserEvent::BrowserProfilesScanned { win_id, profiles });
+            })
+            .ok();
+    }
+
+    fn start_browser_import(
+        &mut self,
+        win_id: u64,
+        profile: DetectedProfile,
+        options: ImportOptions,
+    ) {
+        if self.import_in_progress {
+            self.settings_status = Some("Un import est déjà en cours…".to_string());
+            self.push_ui_state(win_id);
+            return;
+        }
+        self.import_in_progress = true;
+        self.settings_status = Some(format!(
+            "Import depuis {} ({}) en cours…",
+            profile.browser_label, profile.profile_name
+        ));
+        self.push_ui_state_all();
+
+        let proxy = self.proxy.clone();
+        std::thread::Builder::new()
+            .name("chromanion-browser-import".into())
+            .spawn(move || {
+                let extracted = extract_profile_data(&profile, &options);
+                let _ = proxy.send_event(UserEvent::BrowserImportFinished {
+                    win_id,
+                    profile,
+                    options,
+                    extracted,
+                });
+            })
+            .ok();
+    }
+
+    fn finish_browser_import(
+        &mut self,
+        win_id: u64,
+        profile: DetectedProfile,
+        options: ImportOptions,
+        extracted: ExtractedBrowserData,
+    ) -> ImportReport {
+        self.import_in_progress = false;
+
+        let mut report = ImportReport {
+            browser_label: profile.browser_label.clone(),
+            profile_name: profile.profile_name.clone(),
+            cookies_skipped_app_bound: extracted.cookies_skipped_app_bound,
+            cookies_failed: extracted.cookies_skipped_unreadable,
+            warnings: extracted.warnings,
+            ..Default::default()
+        };
+
+        // 1. Bookmarks
+        if options.bookmarks && !extracted.bookmarks.is_empty() {
+            let added = self.places.merge_imported_bookmarks(&extracted.bookmarks);
+            report.bookmarks_imported = added;
+            if added > 0 {
+                self.save_bookmarks();
+            }
+        }
+
+        // 2. History
+        if options.history && !extracted.history.is_empty() {
+            let added = self.places.merge_imported_history(&extracted.history);
+            report.history_imported = added;
+            if added > 0 {
+                self.save_history();
+            }
+        }
+
+        // 3. Cookies -> inject into unified WebView2 profile via ICoreWebView2CookieManager
+        if options.cookies && !extracted.cookies.is_empty() {
+            if let Some(shell_wv) = self.any_normal_shell_webview() {
+                match inject_cookies_into_webview2(shell_wv, &extracted.cookies) {
+                    Ok((ok_count, err_count)) => {
+                        report.cookies_imported = ok_count;
+                        report.cookies_failed = report.cookies_failed.saturating_add(err_count);
+                    }
+                    Err(e) => {
+                        report.warnings.push(format!("Injection des cookies WebView2 : {e}"));
+                    }
+                }
+            } else {
+                report.warnings.push(
+                    "Impossible d'injecter les cookies : aucune fenêtre normale ouverte."
+                        .to_string(),
+                );
+            }
+        }
+
+        // 4. Open tabs -> strictly Deferred (0 WebView, 0 HTTP request, 0 RAM until clicked!)
+        let mut session_dirty = false;
+        if options.open_tabs && !extracted.open_tabs.is_empty() {
+            let target_win = self
+                .windows
+                .get(&win_id)
+                .filter(|w| !w.is_private)
+                .map(|_| win_id)
+                .or_else(|| {
+                    self.session
+                        .windows
+                        .iter()
+                        .find(|w| !w.is_private)
+                        .map(|w| w.id)
+                });
+            if let Some(tw) = target_win {
+                let new_ws = if options.tabs_in_new_workspace {
+                    Some((
+                        profile.browser.workspace_name().to_string(),
+                        profile.browser.workspace_icon().to_string(),
+                        profile.browser.workspace_color().to_string(),
+                    ))
+                } else {
+                    None
+                };
+                let (added_tabs, created_ws, mutation) =
+                    self.session
+                        .import_deferred_tabs(tw, &extracted.open_tabs, new_ws);
+                report.tabs_imported = added_tabs;
+                report.workspace_created = created_ws;
+                session_dirty |= mutation.dirty;
+            }
+        }
+
+        // 5. Downloads history
+        if options.downloads && !extracted.downloads.is_empty() {
+            let added = self
+                .downloads
+                .merge_imported_downloads(&extracted.downloads);
+            report.downloads_imported = added;
+            if added > 0 {
+                self.next_download_id
+                    .fetch_max(self.downloads.next_id, std::sync::atomic::Ordering::Relaxed);
+                self.save_downloads();
+            }
+        }
+
+        // 6. Optional default search engine
+        if options.search_engine {
+            if let Some(tpl) = extracted.search_engine_template {
+                self.session.settings.search_engine_url = tpl;
+                report.search_engine_updated = true;
+                session_dirty = true;
+            }
+        }
+
+        if session_dirty {
+            self.save_session();
+        }
+
+        self.settings_status = Some(report.summary_line());
+        self.last_import_report = Some(report.clone());
+        self.push_ui_state_all();
+        report
     }
 
     fn record_tab_visit(&mut self, tab_id: u64, url: &str) {
@@ -5765,6 +5968,57 @@ impl BrowserRuntime {
                 }
                 self.push_ui_state_all();
             }
+            FromUi::ScanBrowserProfiles => {
+                self.scan_browser_profiles_async(win_id);
+            }
+            FromUi::ImportFromBrowser {
+                profile_id,
+                custom_browser,
+                custom_path,
+                options,
+            } => {
+                let target_profile = if let Some(path_str) = custom_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let browser = custom_browser.unwrap_or(BrowserKind::Chrome);
+                    match inspect_custom_profile(browser, std::path::Path::new(path_str)) {
+                        Ok(p) => Some(p),
+                        Err(err) => {
+                            self.settings_status = Some(err);
+                            self.push_ui_state(win_id);
+                            None
+                        }
+                    }
+                } else {
+                    self.detected_profiles
+                        .iter()
+                        .find(|p| p.id == profile_id)
+                        .cloned()
+                        .or_else(|| {
+                            let fresh = discover_browser_profiles();
+                            let hit = fresh.iter().find(|p| p.id == profile_id).cloned();
+                            self.detected_profiles = fresh;
+                            hit
+                        })
+                };
+
+                if let Some(profile) = target_profile {
+                    self.start_browser_import(win_id, profile, options);
+                } else if custom_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_none()
+                {
+                    self.settings_status = Some(
+                        "Profil source introuvable. Cliquez sur Actualiser pour relancer la détection."
+                            .to_string(),
+                    );
+                    self.push_ui_state(win_id);
+                }
+            }
             FromUi::ExportSettingsJson => {
                 let dir = effective_downloads_dir(&self.session.settings.download_dir);
                 let target =
@@ -6801,6 +7055,9 @@ fn main() -> wry::Result<()> {
         next_download_id,
         download_status: None,
         settings_status: None,
+        detected_profiles: Vec::new(),
+        import_in_progress: false,
+        last_import_report: None,
         webview2_version: webview2_runtime_version(),
         data_dir,
         system_dark,
@@ -6836,6 +7093,33 @@ fn main() -> wry::Result<()> {
             false,
             cascade,
         )?;
+    }
+
+    // Optional automated test hook: CHROMANION_IMPORT_AUTO_BROWSER=all|chrome|firefox|opera_gx
+    // Runs the full direct browser import pipeline synchronously on startup and writes
+    // `import-reports.json` into `data_dir` (used by tests/verify-browser-import.mjs).
+    if let Ok(auto_target) = std::env::var("CHROMANION_IMPORT_AUTO_BROWSER") {
+        let filter = auto_target.trim().to_ascii_lowercase();
+        if !filter.is_empty() {
+            let profiles = discover_browser_profiles();
+            runtime.detected_profiles = profiles.clone();
+            let mut reports: Vec<ImportReport> = Vec::new();
+            let opts = ImportOptions::default();
+            for prof in profiles {
+                let matches = filter == "all"
+                    || (filter == "chrome" && prof.browser == BrowserKind::Chrome)
+                    || (filter == "firefox" && prof.browser == BrowserKind::Firefox)
+                    || (filter == "opera_gx" && prof.browser == BrowserKind::OperaGx);
+                if matches {
+                    let extracted = extract_profile_data(&prof, &opts);
+                    let rep = runtime.finish_browser_import(active_win_id, prof, opts.clone(), extracted);
+                    reports.push(rep);
+                }
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&reports) {
+                let _ = std::fs::write(runtime.data_dir.join("import-reports.json"), json);
+            }
+        }
     }
 
     // Start automatic Memory Saver background ticker (default 5s; configurable via env for tests)
@@ -7360,6 +7644,18 @@ fn main() -> wry::Result<()> {
                 UserEvent::BrowsingDataCleared { summary } => {
                     runtime.settings_status = Some(summary);
                     runtime.push_ui_state_all();
+                }
+                UserEvent::BrowserProfilesScanned { win_id, profiles } => {
+                    runtime.detected_profiles = profiles;
+                    runtime.push_detected_profiles(win_id);
+                }
+                UserEvent::BrowserImportFinished {
+                    win_id,
+                    profile,
+                    options,
+                    extracted,
+                } => {
+                    runtime.finish_browser_import(win_id, profile, options, extracted);
                 }
                 UserEvent::ExitClearComplete { win_id } => {
                     if runtime.close_window_immediate(win_id) {

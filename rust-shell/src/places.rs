@@ -298,6 +298,135 @@ impl PlacesStore {
         self.bookmarks.len() != before
     }
 
+    /// Batch-merges bookmarks imported from another browser, deduplicating by normalized URL
+    /// while preserving original creation timestamps when available.
+    pub fn merge_imported_bookmarks(
+        &mut self,
+        items: &[crate::importer::ImportedBookmark],
+    ) -> usize {
+        if items.is_empty() {
+            return 0;
+        }
+        let mut existing_idx: std::collections::HashMap<String, usize> = self
+            .bookmarks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (normalize_url_key(&b.url), i))
+            .collect();
+
+        let mut imported = 0usize;
+        for item in items {
+            let clean_url = item.url.trim();
+            if !is_recordable_url(clean_url) {
+                continue;
+            }
+            let key = normalize_url_key(clean_url);
+            if key.is_empty() {
+                continue;
+            }
+            let clean_title = clean_title_or_host(&item.title, clean_url);
+            let clean_folder = if item.folder.trim().is_empty() {
+                default_folder()
+            } else {
+                item.folder.trim().to_string()
+            };
+
+            if let Some(&idx) = existing_idx.get(&key) {
+                let existing = &mut self.bookmarks[idx];
+                if existing.title.trim().is_empty()
+                    || looks_like_raw_url(&existing.title, &existing.url)
+                {
+                    existing.title = clean_title;
+                }
+            } else {
+                let bm = Bookmark {
+                    id: self.alloc_bookmark_id(),
+                    url: clean_url.to_string(),
+                    title: clean_title,
+                    folder: clean_folder,
+                    created_at_ms: if item.created_at_ms > 0 {
+                        item.created_at_ms
+                    } else {
+                        now_ms()
+                    },
+                };
+                let idx = self.bookmarks.len();
+                self.bookmarks.push(bm);
+                existing_idx.insert(key, idx);
+                imported += 1;
+            }
+        }
+        imported
+    }
+
+    /// Batch-merges browsing history imported from another browser, deduplicating by
+    /// normalized URL, keeping the highest visit count / latest timestamp, and capping
+    /// to `MAX_HISTORY_ENTRIES`.
+    pub fn merge_imported_history(
+        &mut self,
+        items: &[crate::importer::ImportedHistoryEntry],
+    ) -> usize {
+        if items.is_empty() {
+            return 0;
+        }
+        let mut existing_idx: std::collections::HashMap<String, usize> = self
+            .history
+            .iter()
+            .enumerate()
+            .map(|(i, h)| (normalize_url_key(&h.url), i))
+            .collect();
+
+        let mut imported = 0usize;
+        for item in items {
+            let clean_url = item.url.trim();
+            if !is_recordable_url(clean_url) {
+                continue;
+            }
+            let key = normalize_url_key(clean_url);
+            if key.is_empty() {
+                continue;
+            }
+            let clean_title = clean_title_or_host(&item.title, clean_url);
+            let ts = if item.last_visited_ms > 0 {
+                item.last_visited_ms
+            } else {
+                now_ms()
+            };
+            let visits = item.visit_count.max(1);
+
+            if let Some(&idx) = existing_idx.get(&key) {
+                let existing = &mut self.history[idx];
+                existing.last_visited_ms = existing.last_visited_ms.max(ts);
+                existing.visit_count = existing.visit_count.max(visits);
+                if (existing.title.trim().is_empty()
+                    || looks_like_raw_url(&existing.title, &existing.url))
+                    && !looks_like_raw_url(&clean_title, clean_url)
+                {
+                    existing.title = clean_title;
+                }
+            } else {
+                let entry = HistoryEntry {
+                    id: self.alloc_history_id(),
+                    url: clean_url.to_string(),
+                    title: clean_title,
+                    visit_count: visits,
+                    last_visited_ms: ts,
+                };
+                let idx = self.history.len();
+                self.history.push(entry);
+                existing_idx.insert(key, idx);
+                imported += 1;
+            }
+        }
+
+        self.history
+            .sort_by(|a, b| b.last_visited_ms.cmp(&a.last_visited_ms));
+        if self.history.len() > MAX_HISTORY_ENTRIES {
+            self.history.truncate(MAX_HISTORY_ENTRIES);
+        }
+        imported
+    }
+
     // ==================== HISTORY ====================
 
     /// Records a visit to `url` at `now_ms`. Deduplicates by normalized URL,

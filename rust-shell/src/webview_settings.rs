@@ -1,3 +1,4 @@
+use crate::importer::{CookieSameSite, ImportedCookie};
 use crate::places::ClearHistoryRange;
 use crate::state::{BrowserSettings, ThemePreference, TrackingPreventionLevel};
 use wry::WebView;
@@ -139,6 +140,26 @@ where
     }
 }
 
+/// Injects imported browser cookies directly into the shared WebView2 profile via
+/// `ICoreWebView2CookieManager`. Returns `(imported_count, failed_count)`.
+pub fn inject_cookies_into_webview2(
+    host_webview: &WebView,
+    cookies: &[ImportedCookie],
+) -> Result<(usize, usize), String> {
+    if cookies.is_empty() {
+        return Ok((0, 0));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        native::inject_cookies_com(host_webview, cookies)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (host_webview, cookies);
+        Ok((0, 0))
+    }
+}
+
 /// Returns the installed WebView2 Runtime version string (e.g. `"131.0.2903.112"`).
 pub fn webview2_runtime_version() -> String {
     #[cfg(target_os = "windows")]
@@ -159,25 +180,25 @@ mod native {
         take_pwstr, AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler,
         Microsoft::Web::WebView2::Win32::{
             GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2Profile2,
-            ICoreWebView2Profile3, ICoreWebView2Profile6, ICoreWebView2Settings4,
-            ICoreWebView2Settings5, ICoreWebView2Settings6, ICoreWebView2_13, ICoreWebView2_16,
-            ICoreWebView2_8, COREWEBVIEW2_BROWSING_DATA_KINDS,
-            COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
+            ICoreWebView2Profile3, ICoreWebView2Profile5, ICoreWebView2Profile6,
+            ICoreWebView2Settings4, ICoreWebView2Settings5, ICoreWebView2Settings6,
+            ICoreWebView2_13, ICoreWebView2_16, ICoreWebView2_2, ICoreWebView2_8,
+            COREWEBVIEW2_BROWSING_DATA_KINDS, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
-            COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES,
-            COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
+            COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL,
             COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE,
-            COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
-            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
-            COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
+            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+            COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+            COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+            COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER, COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BASIC,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE,
             COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
         },
     };
-    use windows::core::{Interface, PCWSTR, PWSTR};
+    use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
     use wry::WebViewExtWindows;
 
     pub fn apply_tab_com_settings(
@@ -516,6 +537,86 @@ mod native {
         }
 
         Ok(true)
+    }
+
+    pub fn inject_cookies_com(
+        host_webview: &WebView,
+        cookies: &[ImportedCookie],
+    ) -> Result<(usize, usize), String> {
+        let wv = host_webview.webview();
+        let manager = unsafe {
+            if let Ok(wv2) = wv.cast::<ICoreWebView2_2>() {
+                wv2.CookieManager()
+                    .map_err(|e| format!("CookieManager WebView2 inaccessible : {e}"))?
+            } else {
+                wv.cast::<ICoreWebView2_13>()
+                    .map_err(|e| format!("ICoreWebView2_13 non disponible : {e}"))?
+                    .Profile()
+                    .map_err(|e| format!("Profil WebView2 inaccessible : {e}"))?
+                    .cast::<ICoreWebView2Profile5>()
+                    .map_err(|e| format!("ICoreWebView2Profile5 non disponible : {e}"))?
+                    .CookieManager()
+                    .map_err(|e| format!("CookieManager du profil inaccessible : {e}"))?
+            }
+        };
+
+        let mut imported = 0usize;
+        let mut failed = 0usize;
+
+        for c in cookies {
+            if c.name.contains('\0')
+                || c.value.contains('\0')
+                || c.host.contains('\0')
+                || c.path.contains('\0')
+            {
+                failed += 1;
+                continue;
+            }
+            let h_name = HSTRING::from(&c.name);
+            let h_value = HSTRING::from(&c.value);
+            let h_domain = HSTRING::from(&c.host);
+            let h_path = HSTRING::from(&c.path);
+
+            let res = unsafe {
+                let cookie = manager.CreateCookie(
+                    PCWSTR(h_name.as_ptr()),
+                    PCWSTR(h_value.as_ptr()),
+                    PCWSTR(h_domain.as_ptr()),
+                    PCWSTR(h_path.as_ptr()),
+                );
+                match cookie {
+                    Ok(ck) => {
+                        if let Some(exp) = c.expires_unix_secs {
+                            let _ = ck.SetExpires(exp);
+                        }
+                        let _ = ck.SetIsSecure(c.is_secure);
+                        let _ = ck.SetIsHttpOnly(c.is_http_only);
+                        let same_site = match c.same_site {
+                            CookieSameSite::Strict => COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
+                            CookieSameSite::Lax => COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
+                            CookieSameSite::None => {
+                                if c.is_secure {
+                                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE
+                                } else {
+                                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX
+                                }
+                            }
+                        };
+                        let _ = ck.SetSameSite(same_site);
+                        manager.AddOrUpdateCookie(&ck)
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+
+            if res.is_ok() {
+                imported += 1;
+            } else {
+                failed += 1;
+            }
+        }
+
+        Ok((imported, failed))
     }
 
     pub fn runtime_version_com() -> String {

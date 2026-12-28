@@ -1,6 +1,7 @@
 use crate::downloads::{DownloadItem, DownloadStatus};
 use crate::extensions::{extract_store_listing_id, InstalledExtension};
 use crate::favicons::FaviconStore;
+use crate::importer::{BrowserKind, ImportOptions, ImportReport};
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
@@ -223,6 +224,15 @@ pub enum FromUi {
     ExportBookmarksHtml,
     ImportBookmarksHtml {
         html: String,
+    },
+    ScanBrowserProfiles,
+    ImportFromBrowser {
+        profile_id: String,
+        #[serde(default)]
+        custom_browser: Option<BrowserKind>,
+        #[serde(default)]
+        custom_path: Option<String>,
+        options: ImportOptions,
     },
     ExportSettingsJson,
     ImportSettingsJson {
@@ -466,6 +476,8 @@ pub struct UiSnapshot {
     pub app_version: String,
     pub webview2_version: String,
     pub settings_status: Option<String>,
+    pub import_in_progress: bool,
+    pub last_import_report: Option<ImportReport>,
     pub site_favicons: HashMap<String, String>,
 }
 
@@ -487,6 +499,8 @@ impl UiSnapshot {
         data_dir: &str,
         webview2_version: &str,
         settings_status: Option<&str>,
+        import_in_progress: bool,
+        last_import_report: Option<ImportReport>,
         awaiting_focus: bool,
         is_maximized: bool,
         is_fullscreen: bool,
@@ -724,6 +738,12 @@ impl UiSnapshot {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             webview2_version: webview2_version.to_string(),
             settings_status: settings_status.map(|s| s.to_string()),
+            import_in_progress,
+            last_import_report: if win.is_private {
+                None
+            } else {
+                last_import_report
+            },
             site_favicons,
         })
     }
