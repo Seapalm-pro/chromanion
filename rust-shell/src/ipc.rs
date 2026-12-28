@@ -351,6 +351,41 @@ pub enum FromUi {
     RemoveBookmarkByUrl {
         url: String,
     },
+    CreateBookmarkFolder {
+        name: String,
+    },
+    RenameBookmarkFolder {
+        old_name: String,
+        new_name: String,
+    },
+    DeleteBookmarkFolder {
+        name: String,
+        #[serde(default)]
+        delete_bookmarks: bool,
+    },
+    MoveBookmark {
+        id: u64,
+        folder: String,
+        #[serde(default)]
+        target_id: Option<u64>,
+        #[serde(default)]
+        place_after: bool,
+    },
+    MoveBookmarksToFolder {
+        ids: Vec<u64>,
+        folder: String,
+    },
+    RemoveBookmarks {
+        ids: Vec<u64>,
+    },
+    RestoreBookmarks {
+        bookmarks: Vec<Bookmark>,
+    },
+    OpenBookmarksBatch {
+        urls: Vec<String>,
+        #[serde(default = "default_ipc_true")]
+        background: bool,
+    },
     QueryAutocomplete {
         query: String,
     },
@@ -544,6 +579,7 @@ pub struct UiSnapshot {
     pub process_count: usize,
     pub active_is_bookmarked: bool,
     pub bookmarks: Vec<Bookmark>,
+    pub bookmark_folders: Vec<String>,
     pub recent_history: Vec<HistoryEntry>,
     pub history_count: usize,
     pub favicon_cache_count: usize,
@@ -819,6 +855,7 @@ impl UiSnapshot {
             process_count: resources.process_count,
             active_is_bookmarked,
             bookmarks: places.bookmarks.clone(),
+            bookmark_folders: places.all_folders(),
             recent_history,
             history_count: places.history.len(),
             favicon_cache_count: favicons.cached_origin_count(),

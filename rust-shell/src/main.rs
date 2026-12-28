@@ -3458,12 +3458,7 @@ impl BrowserRuntime {
     }
 
     fn bookmarks_tree_json(&self) -> Value {
-        let mut folders: Vec<String> = vec![places::DEFAULT_BOOKMARK_FOLDER.to_string()];
-        for bm in &self.places.bookmarks {
-            if !folders.iter().any(|f| f == &bm.folder) {
-                folders.push(bm.folder.clone());
-            }
-        }
+        let folders = self.places.all_folders();
         let mut folder_nodes = Vec::new();
         for (fi, folder) in folders.iter().enumerate() {
             let folder_id = if fi == 0 {
@@ -6826,6 +6821,79 @@ impl BrowserRuntime {
                 if self.places.remove_bookmark_by_url(&url) {
                     self.save_bookmarks();
                     self.push_ui_state_all();
+                }
+            }
+            FromUi::CreateBookmarkFolder { name } => {
+                if self.places.create_bookmark_folder(name).is_some() {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::RenameBookmarkFolder { old_name, new_name } => {
+                if self.places.rename_bookmark_folder(&old_name, new_name) {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::DeleteBookmarkFolder {
+                name,
+                delete_bookmarks,
+            } => {
+                if self.places.delete_bookmark_folder(&name, delete_bookmarks) {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::MoveBookmark {
+                id,
+                folder,
+                target_id,
+                place_after,
+            } => {
+                if self.places.move_bookmark(id, folder, target_id, place_after) {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::MoveBookmarksToFolder { ids, folder } => {
+                if self.places.move_bookmarks_to_folder(&ids, folder) > 0 {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::RemoveBookmarks { ids } => {
+                if self.places.remove_bookmarks(&ids) > 0 {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::RestoreBookmarks { bookmarks } => {
+                if self.places.restore_bookmarks(bookmarks) > 0 {
+                    self.save_bookmarks();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::OpenBookmarksBatch { urls, background } => {
+                let Some(ws_id) = self.session.window(win_id).map(|w| w.active_workspace_id) else {
+                    return false;
+                };
+                let mut first = true;
+                let mut opened = false;
+                for raw in urls.into_iter().take(40) {
+                    let clean = raw.trim().to_string();
+                    if clean.is_empty() {
+                        continue;
+                    }
+                    let target_url =
+                        upgrade_url_https_if_needed(&clean, self.session.settings.https_only_mode);
+                    let bg = if background { true } else { !first };
+                    first = false;
+                    let (_tab_id, mutation) = self.session.open_tab(win_id, ws_id, target_url, bg);
+                    self.apply_mutation(win_id, mutation);
+                    opened = true;
+                }
+                if opened {
+                    self.save_session();
                 }
             }
             FromUi::QueryAutocomplete { query } => {

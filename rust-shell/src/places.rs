@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_BOOKMARK_FOLDER: &str = "Barre de favoris";
+pub const OTHER_BOOKMARKS_FOLDER: &str = "Autres favoris";
 pub const MAX_HISTORY_ENTRIES: usize = 5000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -92,6 +93,8 @@ pub struct OpenTabCandidate {
 struct BookmarksFile {
     next_id: u64,
     items: Vec<Bookmark>,
+    #[serde(default)]
+    folders: Vec<String>,
 }
 
 impl Default for BookmarksFile {
@@ -99,6 +102,7 @@ impl Default for BookmarksFile {
         Self {
             next_id: 1,
             items: Vec::new(),
+            folders: Vec::new(),
         }
     }
 }
@@ -124,6 +128,7 @@ impl Default for HistoryFile {
 pub struct PlacesStore {
     next_bookmark_id: u64,
     pub bookmarks: Vec<Bookmark>,
+    pub bookmark_folders: Vec<String>,
     next_history_id: u64,
     pub history: Vec<HistoryEntry>,
 }
@@ -143,6 +148,7 @@ impl PlacesStore {
         let mut store = Self {
             next_bookmark_id: bm_file.next_id.max(1),
             bookmarks: bm_file.items,
+            bookmark_folders: bm_file.folders,
             next_history_id: hist_file.next_id.max(1),
             history: hist_file.items,
         };
@@ -156,9 +162,30 @@ impl PlacesStore {
             max_bm = max_bm.max(bm.id + 1);
             if bm.folder.trim().is_empty() {
                 bm.folder = default_folder();
+            } else {
+                bm.folder = bm.folder.trim().to_string();
             }
         }
         self.next_bookmark_id = max_bm;
+
+        let mut custom_folders: Vec<String> = Vec::new();
+        for f in self
+            .bookmark_folders
+            .iter()
+            .chain(self.bookmarks.iter().map(|b| &b.folder))
+        {
+            let trimmed = f.trim();
+            if trimmed.is_empty()
+                || trimmed == DEFAULT_BOOKMARK_FOLDER
+                || trimmed == OTHER_BOOKMARKS_FOLDER
+            {
+                continue;
+            }
+            if !custom_folders.iter().any(|existing| existing == trimmed) {
+                custom_folders.push(trimmed.to_string());
+            }
+        }
+        self.bookmark_folders = custom_folders;
 
         let mut max_h = self.next_history_id.max(1);
         for h in &mut self.history {
@@ -179,6 +206,7 @@ impl PlacesStore {
         let data = BookmarksFile {
             next_id: self.next_bookmark_id,
             items: self.bookmarks.clone(),
+            folders: self.bookmark_folders.clone(),
         };
         atomic_write_json(path, &data)
     }
@@ -201,6 +229,223 @@ impl PlacesStore {
         let id = self.next_history_id.max(1);
         self.next_history_id = id + 1;
         id
+    }
+
+    fn register_folder_if_custom(&mut self, folder: &str) {
+        let trimmed = folder.trim();
+        if trimmed.is_empty()
+            || trimmed == DEFAULT_BOOKMARK_FOLDER
+            || trimmed == OTHER_BOOKMARKS_FOLDER
+        {
+            return;
+        }
+        if !self.bookmark_folders.iter().any(|f| f == trimmed) {
+            self.bookmark_folders.push(trimmed.to_string());
+        }
+    }
+
+    pub fn all_folders(&self) -> Vec<String> {
+        let mut out = vec![
+            DEFAULT_BOOKMARK_FOLDER.to_string(),
+            OTHER_BOOKMARKS_FOLDER.to_string(),
+        ];
+        for f in &self.bookmark_folders {
+            let trimmed = f.trim();
+            if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
+        for bm in &self.bookmarks {
+            let trimmed = bm.folder.trim();
+            if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
+        out
+    }
+
+    pub fn create_bookmark_folder(&mut self, name: String) -> Option<String> {
+        let clean = name.trim().to_string();
+        if clean.is_empty() {
+            return None;
+        }
+        if clean == DEFAULT_BOOKMARK_FOLDER || clean == OTHER_BOOKMARKS_FOLDER {
+            return Some(clean);
+        }
+        if !self.bookmark_folders.iter().any(|f| f == &clean) {
+            self.bookmark_folders.push(clean.clone());
+        }
+        Some(clean)
+    }
+
+    pub fn rename_bookmark_folder(&mut self, old_name: &str, new_name: String) -> bool {
+        let old_clean = old_name.trim();
+        let new_clean = new_name.trim().to_string();
+        if old_clean.is_empty()
+            || new_clean.is_empty()
+            || old_clean == new_clean
+            || old_clean == DEFAULT_BOOKMARK_FOLDER
+            || old_clean == OTHER_BOOKMARKS_FOLDER
+        {
+            return false;
+        }
+        let had_folder = self.bookmark_folders.iter().any(|f| f == old_clean)
+            || self.bookmarks.iter().any(|b| b.folder == old_clean);
+        if !had_folder {
+            return false;
+        }
+        for bm in &mut self.bookmarks {
+            if bm.folder == old_clean {
+                bm.folder = new_clean.clone();
+            }
+        }
+        if let Some(pos) = self.bookmark_folders.iter().position(|f| f == old_clean) {
+            if new_clean == DEFAULT_BOOKMARK_FOLDER
+                || new_clean == OTHER_BOOKMARKS_FOLDER
+                || self.bookmark_folders.iter().any(|f| f == &new_clean)
+            {
+                self.bookmark_folders.remove(pos);
+            } else {
+                self.bookmark_folders[pos] = new_clean;
+            }
+        } else {
+            self.register_folder_if_custom(&new_clean);
+        }
+        true
+    }
+
+    pub fn delete_bookmark_folder(&mut self, name: &str, delete_bookmarks: bool) -> bool {
+        let clean = name.trim();
+        if clean.is_empty()
+            || clean == DEFAULT_BOOKMARK_FOLDER
+            || clean == OTHER_BOOKMARKS_FOLDER
+        {
+            return false;
+        }
+        let existed_in_list = self.bookmark_folders.iter().any(|f| f == clean);
+        let had_items = self.bookmarks.iter().any(|b| b.folder == clean);
+        if !existed_in_list && !had_items {
+            return false;
+        }
+        self.bookmark_folders.retain(|f| f != clean);
+        if delete_bookmarks {
+            self.bookmarks.retain(|b| b.folder != clean);
+        } else {
+            for bm in &mut self.bookmarks {
+                if bm.folder == clean {
+                    bm.folder = OTHER_BOOKMARKS_FOLDER.to_string();
+                }
+            }
+        }
+        true
+    }
+
+    pub fn move_bookmark(
+        &mut self,
+        id: u64,
+        target_folder: String,
+        target_id: Option<u64>,
+        place_after: bool,
+    ) -> bool {
+        let Some(src_pos) = self.bookmarks.iter().position(|b| b.id == id) else {
+            return false;
+        };
+        let clean_folder = if target_folder.trim().is_empty() {
+            default_folder()
+        } else {
+            target_folder.trim().to_string()
+        };
+        self.register_folder_if_custom(&clean_folder);
+
+        if target_id == Some(id) {
+            self.bookmarks[src_pos].folder = clean_folder;
+            return true;
+        }
+
+        let mut item = self.bookmarks.remove(src_pos);
+        item.folder = clean_folder;
+
+        if let Some(tid) = target_id {
+            if let Some(tpos) = self.bookmarks.iter().position(|b| b.id == tid) {
+                let insert_at = if place_after { tpos + 1 } else { tpos };
+                self.bookmarks.insert(insert_at, item);
+                return true;
+            }
+        }
+
+        self.bookmarks.push(item);
+        true
+    }
+
+    pub fn move_bookmarks_to_folder(&mut self, ids: &[u64], folder: String) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let clean_folder = if folder.trim().is_empty() {
+            default_folder()
+        } else {
+            folder.trim().to_string()
+        };
+        self.register_folder_if_custom(&clean_folder);
+        let id_set: HashSet<u64> = ids.iter().copied().collect();
+        let mut moved = 0usize;
+        for bm in &mut self.bookmarks {
+            if id_set.contains(&bm.id) && bm.folder != clean_folder {
+                bm.folder = clean_folder.clone();
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    pub fn remove_bookmarks(&mut self, ids: &[u64]) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let id_set: HashSet<u64> = ids.iter().copied().collect();
+        let before = self.bookmarks.len();
+        self.bookmarks.retain(|b| !id_set.contains(&b.id));
+        before.saturating_sub(self.bookmarks.len())
+    }
+
+    pub fn restore_bookmarks(&mut self, items: Vec<Bookmark>) -> usize {
+        if items.is_empty() {
+            return 0;
+        }
+        let mut restored = 0usize;
+        for mut item in items {
+            let clean_url = item.url.trim().to_string();
+            if !is_recordable_url(&clean_url) {
+                continue;
+            }
+            let key = normalize_url_key(&clean_url);
+            if self
+                .bookmarks
+                .iter()
+                .any(|b| normalize_url_key(&b.url) == key)
+            {
+                continue;
+            }
+            item.url = clean_url.clone();
+            item.title = clean_title_or_host(&item.title, &clean_url);
+            item.folder = if item.folder.trim().is_empty() {
+                default_folder()
+            } else {
+                item.folder.trim().to_string()
+            };
+            self.register_folder_if_custom(&item.folder);
+            if item.id == 0 || self.bookmarks.iter().any(|b| b.id == item.id) {
+                item.id = self.alloc_bookmark_id();
+            } else {
+                self.next_bookmark_id = self.next_bookmark_id.max(item.id + 1);
+            }
+            if item.created_at_ms == 0 {
+                item.created_at_ms = now_ms();
+            }
+            self.bookmarks.push(item);
+            restored += 1;
+        }
+        restored
     }
 
     // ==================== BOOKMARKS ====================
@@ -234,6 +479,7 @@ impl PlacesStore {
             .map(|f| f.trim().to_string())
             .filter(|f| !f.is_empty())
             .unwrap_or_else(default_folder);
+        self.register_folder_if_custom(&clean_folder);
 
         let key = normalize_url_key(&clean_url);
         if let Some(existing) = self
@@ -269,16 +515,18 @@ impl PlacesStore {
         if !is_recordable_url(&clean_url) {
             return false;
         }
+        let clean_folder = if folder.trim().is_empty() {
+            default_folder()
+        } else {
+            folder.trim().to_string()
+        };
+        self.register_folder_if_custom(&clean_folder);
         let Some(bm) = self.bookmarks.iter_mut().find(|b| b.id == id) else {
             return false;
         };
         bm.url = clean_url.clone();
         bm.title = clean_title_or_host(&title, &clean_url);
-        bm.folder = if folder.trim().is_empty() {
-            default_folder()
-        } else {
-            folder.trim().to_string()
-        };
+        bm.folder = clean_folder;
         true
     }
 
@@ -339,6 +587,7 @@ impl PlacesStore {
                     existing.title = clean_title;
                 }
             } else {
+                self.register_folder_if_custom(&clean_folder);
                 let bm = Bookmark {
                     id: self.alloc_bookmark_id(),
                     url: clean_url.to_string(),
@@ -1389,5 +1638,72 @@ mod tests {
             1_700_000_000_000,
         );
         assert!(filtered.is_empty());
+    }
+
+    #[test]
+    fn bookmark_folders_reorder_batch_and_undo_restore() {
+        let mut store = PlacesStore::default();
+        assert_eq!(
+            store.create_bookmark_folder("  Lecture  ".into()),
+            Some("Lecture".into())
+        );
+        assert!(store.all_folders().contains(&"Lecture".to_string()));
+
+        let b1 = store
+            .add_or_update_bookmark("https://a.example".into(), "Alpha".into(), None)
+            .unwrap();
+        let b2 = store
+            .add_or_update_bookmark("https://b.example".into(), "Beta".into(), None)
+            .unwrap();
+        let b3 = store
+            .add_or_update_bookmark("https://c.example".into(), "Gamma".into(), Some("Lecture".into()))
+            .unwrap();
+
+        // Reorder b3 before b1 into default folder
+        assert!(store.move_bookmark(b3.id, DEFAULT_BOOKMARK_FOLDER.into(), Some(b1.id), false));
+        let ids: Vec<u64> = store.bookmarks.iter().map(|b| b.id).collect();
+        assert_eq!(ids, vec![b3.id, b1.id, b2.id]);
+        assert_eq!(store.bookmarks[0].folder, DEFAULT_BOOKMARK_FOLDER);
+
+        // Batch move b1 and b2 into Lecture, then rename Lecture -> Veille
+        assert_eq!(
+            store.move_bookmarks_to_folder(&[b1.id, b2.id], "Lecture".into()),
+            2
+        );
+        assert!(store.rename_bookmark_folder("Lecture", "Veille".into()));
+        assert!(!store.all_folders().contains(&"Lecture".to_string()));
+        assert!(store.all_folders().contains(&"Veille".to_string()));
+        assert_eq!(
+            store.bookmarks.iter().filter(|b| b.folder == "Veille").count(),
+            2
+        );
+
+        // Protected folders cannot be renamed or deleted
+        assert!(!store.rename_bookmark_folder(DEFAULT_BOOKMARK_FOLDER, "Autre".into()));
+        assert!(!store.delete_bookmark_folder(OTHER_BOOKMARKS_FOLDER, false));
+
+        // Safe delete moves contained bookmarks to Autres favoris
+        assert!(store.delete_bookmark_folder("Veille", false));
+        assert!(!store.all_folders().contains(&"Veille".to_string()));
+        assert_eq!(
+            store
+                .bookmarks
+                .iter()
+                .filter(|b| b.folder == OTHER_BOOKMARKS_FOLDER)
+                .count(),
+            2
+        );
+
+        // Batch remove + restore undo
+        let snapshot: Vec<Bookmark> = store
+            .bookmarks
+            .iter()
+            .filter(|b| b.id == b1.id || b.id == b2.id)
+            .cloned()
+            .collect();
+        assert_eq!(store.remove_bookmarks(&[b1.id, b2.id]), 2);
+        assert_eq!(store.bookmarks.len(), 1);
+        assert_eq!(store.restore_bookmarks(snapshot), 2);
+        assert_eq!(store.bookmarks.len(), 3);
     }
 }
