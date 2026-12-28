@@ -554,6 +554,10 @@ const CONTENT_INIT_SCRIPT: &str = r#"
       if (!root) return;
       const style = document.createElement("style");
       style.id = "chromanion-cws-style";
+      const existingNonce = document.querySelector("style[nonce], script[nonce]");
+      if (existingNonce && existingNonce.nonce) {
+        style.setAttribute("nonce", existingNonce.nonce);
+      }
       style.textContent = `
         .chromanion-cws-wrap {
           display: inline-flex;
@@ -683,17 +687,51 @@ const CONTENT_INIT_SCRIPT: &str = r#"
       root.appendChild(style);
     }
 
-    function iconMarkup(kind) {
+    function createSvgIcon(paths, strokeWidth) {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("class", "chromanion-cws-icon");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", String(strokeWidth || 2));
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      for (const spec of paths) {
+        const el = document.createElementNS(ns, spec.tag);
+        for (const [k, v] of Object.entries(spec.attrs)) {
+          el.setAttribute(k, v);
+        }
+        svg.appendChild(el);
+      }
+      return svg;
+    }
+
+    function createIconNode(kind) {
       if (kind === "spinner") {
-        return `<span class="chromanion-cws-spinner" aria-hidden="true"></span>`;
+        const span = document.createElement("span");
+        span.className = "chromanion-cws-spinner";
+        span.setAttribute("aria-hidden", "true");
+        return span;
       }
       if (kind === "remove") {
-        return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
+        return createSvgIcon([
+          { tag: "polyline", attrs: { points: "3 6 5 6 21 6" } },
+          { tag: "path", attrs: { d: "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" } },
+          { tag: "path", attrs: { d: "M10 11v6" } },
+          { tag: "path", attrs: { d: "M14 11v6" } },
+        ], 2);
       }
       if (kind === "private") {
-        return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>`;
+        return createSvgIcon([
+          { tag: "path", attrs: { d: "M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z" } },
+        ], 2);
       }
-      return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`;
+      return createSvgIcon([
+        { tag: "path", attrs: { d: "M12 5v14" } },
+        { tag: "path", attrs: { d: "M5 12h14" } },
+      ], 2.2);
     }
 
     function hideSwitchBanner(el) {
@@ -764,7 +802,9 @@ const CONTENT_INIT_SCRIPT: &str = r#"
         btn.dataset.state = nextState;
         btn.dataset.label = label;
         btn.disabled = disabled;
-        btn.innerHTML = `${iconMarkup(icon)}<span>${label}</span>`;
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = label;
+        btn.replaceChildren(createIconNode(icon), labelSpan);
         btn.title =
           nextState === "private"
             ? (en ? "Switch to a normal window to install extensions" : "Ouvrez une fenêtre normale pour installer des extensions")
