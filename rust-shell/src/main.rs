@@ -16,6 +16,7 @@ use downloads::{
 };
 use extensions::{
     bridge::{ExtensionBridge, ExtensionRpcRequest, ExtensionRpcResponse},
+    extract_store_id, is_chrome_web_store_url,
     webview2_loader::{
         add_extension_to_webview2, remove_extension_from_webview2,
         set_extension_enabled_in_webview2,
@@ -39,7 +40,7 @@ use webview_settings::{
     open_webview_devtools, print_webview, set_webview_muted, webview2_runtime_version,
 };
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{mpsc, Arc, RwLock};
@@ -486,6 +487,453 @@ const CONTENT_INIT_SCRIPT: &str = r#"
       }
     }, true);
   }
+
+  // Native in-page Chrome Web Store integration:
+  // Replaces Google's disabled "Add to Chrome" / "Ajouter à Google Chrome" button with a
+  // live "Ajouter à Chromanion" / "Supprimer de Chromanion" CTA and syncs SPA navigations.
+  const isCwsHost =
+    window === window.top &&
+    (location.hostname === "chromewebstore.google.com" ||
+      (location.hostname === "chrome.google.com" && location.pathname.startsWith("/webstore")));
+
+  if (isCwsHost) {
+    const storeState = {
+      installedIds: new Set(),
+      installingIds: new Set(),
+      errors: {},
+      isPrivate: false,
+      synced: false,
+    };
+
+    const INSTALL_BTN_RE =
+      /^(?:ajouter\s+[àa]\s+(?:google\s+)?chrome|supprimer\s+de\s+(?:google\s+)?chrome|add\s+to\s+(?:google\s+)?chrome|remove\s+from\s+(?:google\s+)?chrome|a[ñn]adir\s+a\s+(?:google\s+)?chrome|eliminar\s+de\s+(?:google\s+)?chrome|zu\s+chrome\s+hinzuf[üu]gen|aus\s+chrome\s+entfernen|hinzuf[üu]gen|aggiungi\s+a\s+(?:google\s+)?chrome|rimuovi\s+da\s+(?:google\s+)?chrome|adicionar\s+ao\s+(?:google\s+)?chrome|remover\s+do\s+(?:google\s+)?chrome|toevoegen\s+aan\s+chrome|dodaj\s+do\s+chrome|добавить\s+в\s+chrome|chrome\s*に追加|chrome에\s*추가)$/i;
+
+    const SWITCH_BANNER_RE =
+      /(?:passez\s+[àa]\s+(?:google\s+)?chrome|switch\s+to\s+(?:google\s+)?chrome|t[ée]l[ée]charger\s+(?:google\s+)?chrome|download\s+(?:google\s+)?chrome|pour\s+installer\s+des\s+extensions|to\s+install\s+extensions|use\s+chrome\s+to\s+install)/i;
+
+    function normText(str) {
+      return (str || "").replace(/\s+/g, " ").trim();
+    }
+
+    function getListingIdFromUrl(href) {
+      try {
+        const u = new URL(href || location.href);
+        const path = u.pathname || "";
+        if (!/\/detail\//i.test(path)) return null;
+        const segs = path.split("/").filter(Boolean);
+        for (let i = segs.length - 1; i >= 0; i--) {
+          if (/^[a-p]{32}$/i.test(segs[i])) return segs[i].toLowerCase();
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function isEnglishPage() {
+      const lang = (document.documentElement && document.documentElement.lang || "").toLowerCase();
+      return lang.startsWith("en");
+    }
+
+    function isDarkPage() {
+      try {
+        const bg = getComputedStyle(document.body || document.documentElement).backgroundColor || "";
+        const m = bg.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/i);
+        if (m) {
+          const alpha = m[4] !== undefined ? parseFloat(m[4]) : 1;
+          if (alpha > 0.1) {
+            const lum = 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
+            return lum < 128;
+          }
+        }
+      } catch (_) {}
+      return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    }
+
+    function ensureStoreStyles() {
+      if (document.getElementById("chromanion-cws-style")) return;
+      const root = document.head || document.documentElement;
+      if (!root) return;
+      const style = document.createElement("style");
+      style.id = "chromanion-cws-style";
+      style.textContent = `
+        .chromanion-cws-wrap {
+          display: inline-flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 6px;
+          vertical-align: middle;
+          --chr-btn-bg: #0b57d0;
+          --chr-btn-bg-hover: #0a4ec0;
+          --chr-btn-bg-active: #0842a0;
+          --chr-btn-fg: #ffffff;
+          --chr-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+          --chr-btn-shadow-hover: 0 2px 6px rgba(11, 87, 208, 0.34);
+          --chr-rm-bg: #eef3fc;
+          --chr-rm-fg: #0b57d0;
+          --chr-rm-border: #c2d7fa;
+          --chr-rm-hover-bg: #fce8e6;
+          --chr-rm-hover-fg: #b3261e;
+          --chr-rm-hover-border: #f2b8b5;
+          --chr-dis-bg: rgba(31, 31, 31, 0.10);
+          --chr-dis-fg: rgba(31, 31, 31, 0.52);
+          --chr-err-fg: #b3261e;
+        }
+        .chromanion-cws-wrap[data-chromanion-cws-dark="1"] {
+          --chr-btn-bg: #a8c7fa;
+          --chr-btn-bg-hover: #bad3fb;
+          --chr-btn-bg-active: #93b8f6;
+          --chr-btn-fg: #062e6f;
+          --chr-btn-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
+          --chr-btn-shadow-hover: 0 2px 8px rgba(168, 199, 250, 0.28);
+          --chr-rm-bg: rgba(168, 199, 250, 0.12);
+          --chr-rm-fg: #a8c7fa;
+          --chr-rm-border: rgba(168, 199, 250, 0.34);
+          --chr-rm-hover-bg: rgba(242, 184, 181, 0.16);
+          --chr-rm-hover-fg: #f2b8b5;
+          --chr-rm-hover-border: rgba(242, 184, 181, 0.45);
+          --chr-dis-bg: rgba(227, 227, 227, 0.12);
+          --chr-dis-fg: rgba(227, 227, 227, 0.55);
+          --chr-err-fg: #f2b8b5;
+        }
+        .chromanion-cws-btn {
+          appearance: none;
+          border: 1px solid transparent;
+          outline: none;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          min-height: 44px;
+          padding: 0 22px;
+          border-radius: 9999px;
+          font-family: "Google Sans", "Segoe UI Variable Text", "Segoe UI", Roboto, Arial, sans-serif;
+          font-size: 14px;
+          font-weight: 500;
+          letter-spacing: 0.01em;
+          line-height: 1.2;
+          white-space: nowrap;
+          cursor: pointer;
+          user-select: none;
+          background: var(--chr-btn-bg);
+          color: var(--chr-btn-fg);
+          box-shadow: var(--chr-btn-shadow);
+          transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease, opacity 140ms ease;
+        }
+        .chromanion-cws-btn:hover:not(:disabled) {
+          background: var(--chr-btn-bg-hover);
+          box-shadow: var(--chr-btn-shadow-hover);
+        }
+        .chromanion-cws-btn:active:not(:disabled) {
+          background: var(--chr-btn-bg-active);
+          transform: scale(0.985);
+        }
+        .chromanion-cws-btn:focus-visible {
+          outline: 2px solid var(--chr-btn-bg);
+          outline-offset: 2px;
+        }
+        .chromanion-cws-btn[data-state="installed"] {
+          background: var(--chr-rm-bg);
+          color: var(--chr-rm-fg);
+          border-color: var(--chr-rm-border);
+          box-shadow: none;
+        }
+        .chromanion-cws-btn[data-state="installed"]:hover:not(:disabled) {
+          background: var(--chr-rm-hover-bg);
+          color: var(--chr-rm-hover-fg);
+          border-color: var(--chr-rm-hover-border);
+          box-shadow: none;
+        }
+        .chromanion-cws-btn[data-state="installing"] {
+          opacity: 0.86;
+          cursor: progress;
+        }
+        .chromanion-cws-btn[data-state="private"],
+        .chromanion-cws-btn:disabled:not([data-state="installing"]) {
+          background: var(--chr-dis-bg);
+          color: var(--chr-dis-fg);
+          box-shadow: none;
+          cursor: not-allowed;
+        }
+        .chromanion-cws-spinner {
+          width: 15px;
+          height: 15px;
+          border-radius: 50%;
+          border: 2px solid currentColor;
+          border-right-color: transparent;
+          display: inline-block;
+          flex-shrink: 0;
+          animation: chromanionCwsSpin 0.72s linear infinite;
+        }
+        @keyframes chromanionCwsSpin {
+          to { transform: rotate(360deg); }
+        }
+        .chromanion-cws-icon {
+          width: 16px;
+          height: 16px;
+          flex-shrink: 0;
+          display: inline-block;
+        }
+        .chromanion-cws-error {
+          font-family: "Segoe UI Variable Text", "Segoe UI", Roboto, Arial, sans-serif;
+          font-size: 12px;
+          line-height: 1.35;
+          color: var(--chr-err-fg);
+          max-width: 340px;
+        }
+      `;
+      root.appendChild(style);
+    }
+
+    function iconMarkup(kind) {
+      if (kind === "spinner") {
+        return `<span class="chromanion-cws-spinner" aria-hidden="true"></span>`;
+      }
+      if (kind === "remove") {
+        return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
+      }
+      if (kind === "private") {
+        return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>`;
+      }
+      return `<svg class="chromanion-cws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`;
+    }
+
+    function hideSwitchBanner(el) {
+      if (!el || el.nodeType !== 1) return;
+      if (el.dataset.chromanionHiddenBanner === "1") return;
+      const txt = normText(el.textContent);
+      if (!txt || txt.length > 320) return;
+      if (SWITCH_BANNER_RE.test(txt)) {
+        el.dataset.chromanionHiddenBanner = "1";
+        el.style.setProperty("display", "none", "important");
+      }
+    }
+
+    function findNativeInstallButtons() {
+      const scope = document.querySelector("main, [role='main']") || document.body;
+      if (!scope) return [];
+      const found = [];
+      const buttons = scope.querySelectorAll("button:not([data-chromanion-store-btn])");
+      for (const btn of buttons) {
+        const text = normText(btn.textContent);
+        const aria = normText(btn.getAttribute("aria-label"));
+        const matchesText = INSTALL_BTN_RE.test(text) || INSTALL_BTN_RE.test(aria);
+        const inActionSlot = !!(btn.closest(".OdjmDb, .kgmDH") && (btn.hasAttribute("aria-describedby") || /chrome/i.test(text)));
+        if (matchesText || inActionSlot) {
+          found.push(btn);
+        }
+      }
+      return found;
+    }
+
+    function updateInjectedButton(wrap, extId) {
+      const btn = wrap.querySelector("button[data-chromanion-store-btn]");
+      const errEl = wrap.querySelector(".chromanion-cws-error");
+      if (!btn) return;
+      const en = isEnglishPage();
+      const dark = isDarkPage();
+      wrap.dataset.chromanionCwsDark = dark ? "1" : "0";
+      btn.dataset.extId = extId;
+
+      const isPrivate = !!storeState.isPrivate;
+      const isInstalling = storeState.installingIds.has(extId);
+      const isInstalled = storeState.installedIds.has(extId);
+      const errMsg = storeState.errors && storeState.errors[extId];
+
+      let nextState = "install";
+      let label = en ? "Add to Chromanion" : "Ajouter à Chromanion";
+      let icon = "add";
+      let disabled = false;
+
+      if (isPrivate) {
+        nextState = "private";
+        label = en ? "Unavailable in Private mode" : "Indisponible en mode privé";
+        icon = "private";
+        disabled = true;
+      } else if (isInstalling) {
+        nextState = "installing";
+        label = en ? "Installing…" : "Installation…";
+        icon = "spinner";
+        disabled = true;
+      } else if (isInstalled) {
+        nextState = "installed";
+        label = en ? "Remove from Chromanion" : "Supprimer de Chromanion";
+        icon = "remove";
+        disabled = false;
+      }
+
+      if (btn.dataset.state !== nextState || btn.dataset.label !== label || btn.disabled !== disabled) {
+        btn.dataset.state = nextState;
+        btn.dataset.label = label;
+        btn.disabled = disabled;
+        btn.innerHTML = `${iconMarkup(icon)}<span>${label}</span>`;
+        btn.title =
+          nextState === "private"
+            ? (en ? "Switch to a normal window to install extensions" : "Ouvrez une fenêtre normale pour installer des extensions")
+            : label;
+      }
+
+      if (errEl) {
+        if (errMsg && !isInstalling && !isInstalled) {
+          errEl.textContent = errMsg;
+          errEl.style.display = "block";
+        } else {
+          errEl.textContent = "";
+          errEl.style.display = "none";
+        }
+      }
+    }
+
+    function enhanceStorePage() {
+      if (!document.body) return;
+      ensureStoreStyles();
+
+      // Hide Google's "Switch to Chrome to install extensions" notices cleanly
+      document.querySelectorAll(".gSrP5d, [role='alert'], [role='status']").forEach(hideSwitchBanner);
+
+      const extId = getListingIdFromUrl(location.href);
+      if (!extId) {
+        document.querySelectorAll("[data-chromanion-store-wrap]").forEach((el) => el.remove());
+        return;
+      }
+
+      const nativeBtns = findNativeInstallButtons();
+      document.querySelectorAll("[data-chromanion-store-wrap='1']").forEach((wrap) => {
+        const prev = wrap.previousElementSibling;
+        if (!prev || prev.dataset.chromanionOrig !== "1") {
+          wrap.remove();
+        }
+      });
+      for (const origBtn of nativeBtns) {
+        const descIds = (origBtn.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        for (const id of descIds) {
+          hideSwitchBanner(document.getElementById(id));
+        }
+        origBtn.style.setProperty("display", "none", "important");
+        origBtn.dataset.chromanionOrig = "1";
+
+        const parent = origBtn.parentElement;
+        if (!parent) continue;
+        let wrap = parent.querySelector(":scope > [data-chromanion-store-wrap='1']");
+        if (!wrap) {
+          wrap = document.createElement("div");
+          wrap.className = "chromanion-cws-wrap";
+          wrap.setAttribute("data-chromanion-store-wrap", "1");
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chromanion-cws-btn";
+          btn.setAttribute("data-chromanion-store-btn", "1");
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const currentId = btn.dataset.extId || getListingIdFromUrl(location.href);
+            if (!currentId || storeState.isPrivate) return;
+            if (storeState.installingIds.has(currentId)) return;
+            if (storeState.installedIds.has(currentId)) {
+              post({ cmd: "store_remove", ext_id: currentId });
+            } else {
+              storeState.installingIds.add(currentId);
+              if (storeState.errors) delete storeState.errors[currentId];
+              updateAllInjectedButtons(currentId);
+              post({ cmd: "store_install", ext_id: currentId });
+            }
+          });
+
+          const errEl = document.createElement("div");
+          errEl.className = "chromanion-cws-error";
+          errEl.style.display = "none";
+
+          wrap.appendChild(btn);
+          wrap.appendChild(errEl);
+          origBtn.insertAdjacentElement("afterend", wrap);
+        }
+        updateInjectedButton(wrap, extId);
+      }
+    }
+
+    function updateAllInjectedButtons(extId) {
+      if (!extId) return;
+      document.querySelectorAll("[data-chromanion-store-wrap='1']").forEach((wrap) => {
+        updateInjectedButton(wrap, extId);
+      });
+    }
+
+    window.__chromanionStoreSync = function (payload) {
+      if (!payload || typeof payload !== "object") return;
+      storeState.installedIds = new Set(Array.isArray(payload.installedIds) ? payload.installedIds : []);
+      storeState.installingIds = new Set(Array.isArray(payload.installingIds) ? payload.installingIds : []);
+      storeState.errors = payload.errors && typeof payload.errors === "object" ? payload.errors : {};
+      storeState.isPrivate = !!payload.isPrivate;
+      storeState.synced = true;
+      enhanceStorePage();
+    };
+
+    let lastHref = "";
+    let enhanceTimer = null;
+    function scheduleEnhance() {
+      if (enhanceTimer) return;
+      enhanceTimer = setTimeout(() => {
+        enhanceTimer = null;
+        enhanceStorePage();
+      }, 40);
+    }
+
+    function notifyStoreUrl(force) {
+      const href = location.href;
+      if (!force && href === lastHref) return;
+      lastHref = href;
+      post({ cmd: "store_sync", url: href });
+      scheduleEnhance();
+    }
+
+    const origPushState = history.pushState;
+    if (typeof origPushState === "function") {
+      history.pushState = function () {
+        const res = origPushState.apply(this, arguments);
+        notifyStoreUrl(false);
+        return res;
+      };
+    }
+    const origReplaceState = history.replaceState;
+    if (typeof origReplaceState === "function") {
+      history.replaceState = function () {
+        const res = origReplaceState.apply(this, arguments);
+        notifyStoreUrl(false);
+        return res;
+      };
+    }
+    let observerStarted = false;
+    function startObserver() {
+      if (observerStarted || !document.documentElement) return;
+      observerStarted = true;
+      const obs = new MutationObserver(() => {
+        if (location.href !== lastHref) {
+          notifyStoreUrl(false);
+        } else {
+          scheduleEnhance();
+        }
+      });
+      obs.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    window.addEventListener("popstate", () => notifyStoreUrl(false));
+    window.addEventListener("DOMContentLoaded", () => {
+      startObserver();
+      notifyStoreUrl(true);
+    });
+    window.addEventListener("load", () => {
+      startObserver();
+      notifyStoreUrl(true);
+    });
+    if (window.matchMedia) {
+      try {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleEnhance);
+      } catch (_) {}
+    }
+    if (document.readyState !== "loading") {
+      startObserver();
+      notifyStoreUrl(true);
+    }
+  }
 })();
 "#;
 
@@ -574,6 +1022,7 @@ enum UserEvent {
         reply_tx: mpsc::Sender<ExtensionRpcResponse>,
     },
     ExtensionStaged {
+        requested_id: Option<String>,
         result: Result<InstalledExtension, String>,
     },
     ExtensionLoadedInWebView2 {
@@ -776,6 +1225,8 @@ struct BrowserRuntime {
     ext_manager: Arc<RwLock<ExtensionManager>>,
     favicons: Arc<RwLock<FaviconStore>>,
     ext_status: Option<String>,
+    installing_extensions: HashSet<String>,
+    ext_install_errors: HashMap<String, String>,
     extensions_loaded_in_wv2: bool,
     recently_closed: VecDeque<ClosedTabRecord>,
     context_menus: HashMap<String, Vec<Value>>,
@@ -1344,6 +1795,8 @@ impl BrowserRuntime {
             return;
         };
         let data_dir_str = self.data_dir.to_string_lossy().to_string();
+        let mut installing_ids: Vec<String> = self.installing_extensions.iter().cloned().collect();
+        installing_ids.sort();
         let Some(snapshot) = UiSnapshot::from_window(
             &self.session,
             &self.places,
@@ -1351,6 +1804,7 @@ impl BrowserRuntime {
             win_id,
             self.system_dark,
             &exts,
+            &installing_ids,
             active_popup,
             self.ext_status.as_deref(),
             &self.downloads.items,
@@ -1393,6 +1847,90 @@ impl BrowserRuntime {
         for id in ids {
             self.push_ui_state(id);
         }
+    }
+
+    fn build_store_sync_script(&self, is_private: bool) -> Option<String> {
+        let installed_ids: Vec<String> = if is_private {
+            Vec::new()
+        } else {
+            self.ext_manager
+                .read()
+                .map(|m| m.extensions.iter().map(|e| e.key.clone()).collect())
+                .unwrap_or_default()
+        };
+        let installing_ids: Vec<String> = if is_private {
+            Vec::new()
+        } else {
+            self.installing_extensions.iter().cloned().collect()
+        };
+        let payload = json!({
+            "installedIds": installed_ids,
+            "installingIds": installing_ids,
+            "errors": if is_private { Value::Object(Default::default()) } else { json!(self.ext_install_errors) },
+            "isPrivate": is_private,
+        });
+        serde_json::to_string(&payload).ok().map(|encoded| {
+            format!("window.__chromanionStoreSync && window.__chromanionStoreSync({encoded});")
+        })
+    }
+
+    fn sync_chrome_web_store_tab(&self, win_id: u64, tab_id: u64) {
+        let Some(inst) = self.windows.get(&win_id) else {
+            return;
+        };
+        let Some(wv) = inst.tab_webviews.get(&tab_id) else {
+            return;
+        };
+        let actual_url = wv
+            .url()
+            .ok()
+            .or_else(|| self.session.find_tab(tab_id).map(|(_, _, t)| t.url.clone()))
+            .unwrap_or_default();
+        if !is_chrome_web_store_url(&actual_url) {
+            return;
+        }
+        if let Some(script) = self.build_store_sync_script(inst.is_private) {
+            let _ = wv.evaluate_script(&script);
+        }
+    }
+
+    fn sync_all_chrome_web_store_tabs(&self) {
+        for inst in self.windows.values() {
+            let Some(script) = self.build_store_sync_script(inst.is_private) else {
+                continue;
+            };
+            for (&tab_id, wv) in &inst.tab_webviews {
+                let actual_url = wv
+                    .url()
+                    .ok()
+                    .or_else(|| self.session.find_tab(tab_id).map(|(_, _, t)| t.url.clone()))
+                    .unwrap_or_default();
+                if is_chrome_web_store_url(&actual_url) {
+                    let _ = wv.evaluate_script(&script);
+                }
+            }
+        }
+    }
+
+    fn remove_extension_by_key(&mut self, key: &str) {
+        self.installing_extensions.remove(key);
+        self.ext_install_errors.remove(key);
+        self.close_all_extension_popups(Some(key));
+        let removed = self
+            .ext_manager
+            .write()
+            .ok()
+            .and_then(|mut mgr| mgr.remove_entry(key));
+        if let Some(ext) = removed {
+            if let Some(id) = ext.wv2_id {
+                if let Some(shell_wv) = self.any_normal_shell_webview() {
+                    let _ = remove_extension_from_webview2(shell_wv, &id);
+                }
+            }
+            self.ext_status = Some(format!("Extension « {} » supprimée.", ext.name));
+        }
+        self.push_ui_state_all();
+        self.sync_all_chrome_web_store_tabs();
     }
 
     fn save_session(&self) {
@@ -4257,8 +4795,17 @@ impl BrowserRuntime {
     }
 
     fn start_store_install(&mut self, input: String) {
+        let requested_id = extract_store_id(&input);
+        if let Some(ref id) = requested_id {
+            if self.installing_extensions.contains(id) {
+                return;
+            }
+            self.installing_extensions.insert(id.clone());
+            self.ext_install_errors.remove(id);
+        }
         self.ext_status = Some("Téléchargement de l'extension…".to_string());
         self.push_ui_state_all();
+        self.sync_all_chrome_web_store_tabs();
 
         let data_dir = self.data_dir.clone();
         let bridge_url = self.bridge.base_url();
@@ -4268,7 +4815,10 @@ impl BrowserRuntime {
         std::thread::spawn(move || {
             let mgr = ExtensionManager::load(&data_dir);
             let result = mgr.stage_from_chrome_web_store(&input, &bridge_url, &bridge_token);
-            let _ = proxy.send_event(UserEvent::ExtensionStaged { result });
+            let _ = proxy.send_event(UserEvent::ExtensionStaged {
+                requested_id,
+                result,
+            });
         });
     }
 
@@ -4291,7 +4841,10 @@ impl BrowserRuntime {
             let mgr = ExtensionManager::load(&data_dir);
             let result =
                 mgr.stage_local_folder(PathBuf::from(&trimmed).as_path(), &bridge_url, &bridge_token);
-            let _ = proxy.send_event(UserEvent::ExtensionStaged { result });
+            let _ = proxy.send_event(UserEvent::ExtensionStaged {
+                requested_id: None,
+                result,
+            });
         });
     }
 
@@ -5545,21 +6098,7 @@ impl BrowserRuntime {
                 self.push_ui_state_all();
             }
             FromUi::RemoveExtension { key } => {
-                self.close_all_extension_popups(Some(&key));
-                let removed = self
-                    .ext_manager
-                    .write()
-                    .ok()
-                    .and_then(|mut mgr| mgr.remove_entry(&key));
-                if let Some(ext) = removed {
-                    if let Some(id) = ext.wv2_id {
-                        if let Some(shell_wv) = self.any_normal_shell_webview() {
-                            let _ = remove_extension_from_webview2(shell_wv, &id);
-                        }
-                    }
-                    self.ext_status = Some(format!("Extension « {} » supprimée.", ext.name));
-                }
-                self.push_ui_state_all();
+                self.remove_extension_by_key(&key);
             }
             FromUi::ClickExtensionAction { key } => {
                 self.open_extension_popup(win_id, &key);
@@ -5929,6 +6468,69 @@ impl BrowserRuntime {
                 false
             }
             FromContent::Shortcut { action } => self.handle_shortcut_action(win_id, &action, elwt),
+            FromContent::StoreSync { url } => {
+                let verified_origin = self
+                    .windows
+                    .get(&win_id)
+                    .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                    .and_then(|wv| wv.url().ok())
+                    .or_else(|| self.session.find_tab(tab_id).map(|(_, _, t)| t.url.clone()))
+                    .map(|u| is_chrome_web_store_url(&u))
+                    .unwrap_or(false);
+                if verified_origin {
+                    if is_chrome_web_store_url(&url) {
+                        if let Some((wid, true)) = self.session.update_tab_url(tab_id, url.clone())
+                        {
+                            self.record_tab_visit(tab_id, &url);
+                            if !self.session.is_window_private(wid) {
+                                self.save_session();
+                            }
+                            self.broadcast_tab_updated(tab_id, json!({ "url": url }));
+                            self.push_ui_state(wid);
+                        }
+                    }
+                    self.sync_chrome_web_store_tab(win_id, tab_id);
+                }
+                false
+            }
+            FromContent::StoreInstall { ext_id } => {
+                let verified_origin = !self.session.is_window_private(win_id)
+                    && self
+                        .windows
+                        .get(&win_id)
+                        .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                        .and_then(|wv| wv.url().ok())
+                        .or_else(|| self.session.find_tab(tab_id).map(|(_, _, t)| t.url.clone()))
+                        .map(|u| is_chrome_web_store_url(&u))
+                        .unwrap_or(false);
+                if verified_origin {
+                    if let Some(clean_id) = extract_store_id(&ext_id) {
+                        if clean_id.eq_ignore_ascii_case(ext_id.trim()) {
+                            self.start_store_install(clean_id);
+                        }
+                    }
+                }
+                false
+            }
+            FromContent::StoreRemove { ext_id } => {
+                let verified_origin = !self.session.is_window_private(win_id)
+                    && self
+                        .windows
+                        .get(&win_id)
+                        .and_then(|inst| inst.tab_webviews.get(&tab_id))
+                        .and_then(|wv| wv.url().ok())
+                        .or_else(|| self.session.find_tab(tab_id).map(|(_, _, t)| t.url.clone()))
+                        .map(|u| is_chrome_web_store_url(&u))
+                        .unwrap_or(false);
+                if verified_origin {
+                    if let Some(clean_id) = extract_store_id(&ext_id) {
+                        if clean_id.eq_ignore_ascii_case(ext_id.trim()) {
+                            self.remove_extension_by_key(&clean_id);
+                        }
+                    }
+                }
+                false
+            }
         }
     }
 }
@@ -6168,6 +6770,8 @@ fn main() -> wry::Result<()> {
         ext_manager,
         favicons,
         ext_status: None,
+        installing_extensions: HashSet::new(),
+        ext_install_errors: HashMap::new(),
         extensions_loaded_in_wv2: false,
         recently_closed: VecDeque::new(),
         context_menus: HashMap::new(),
@@ -6496,6 +7100,13 @@ fn main() -> wry::Result<()> {
                         changed |= ch;
                     }
                     if !started {
+                        if is_chrome_web_store_url(&url) {
+                            if let Some(wid) = target_win
+                                .or_else(|| runtime.session.find_tab(tab_id).map(|(w, _, _)| w))
+                            {
+                                runtime.sync_chrome_web_store_tab(wid, tab_id);
+                            }
+                        }
                         if let Some((wid, needs_favicon)) = runtime
                             .session
                             .find_tab(tab_id)
@@ -6594,10 +7205,15 @@ fn main() -> wry::Result<()> {
                     let resp = runtime.handle_extension_rpc(req, elwt);
                     let _ = reply_tx.send(resp);
                 }
-                UserEvent::ExtensionStaged { result } => match result {
+                UserEvent::ExtensionStaged {
+                    requested_id,
+                    result,
+                } => match result {
                     Ok(ext) => {
                         let key = ext.key.clone();
                         let name = ext.name.clone();
+                        runtime.installing_extensions.insert(key.clone());
+                        runtime.ext_install_errors.remove(&key);
                         let staged_dir = if let Ok(mut mgr) = runtime.ext_manager.write() {
                             let d = mgr.staged_dir(&key);
                             mgr.register_or_update(ext);
@@ -6607,6 +7223,7 @@ fn main() -> wry::Result<()> {
                         };
                         runtime.ext_status = Some(format!("Installation de « {name} »…"));
                         runtime.push_ui_state_all();
+                        runtime.sync_all_chrome_web_store_tabs();
 
                         let proxy = runtime.proxy.clone();
                         let k_clone = key.clone();
@@ -6620,15 +7237,29 @@ fn main() -> wry::Result<()> {
                                     });
                                 })
                             {
+                                runtime.installing_extensions.remove(&key);
+                                runtime.ext_install_errors.insert(
+                                    key,
+                                    format!("Impossible de charger l'extension : {err}"),
+                                );
                                 runtime.ext_status =
                                     Some(format!("Impossible de charger l'extension : {err}"));
                                 runtime.push_ui_state_all();
+                                runtime.sync_all_chrome_web_store_tabs();
                             }
+                        } else {
+                            runtime.installing_extensions.remove(&key);
+                            runtime.sync_all_chrome_web_store_tabs();
                         }
                     }
                     Err(err) => {
+                        if let Some(id) = requested_id {
+                            runtime.installing_extensions.remove(&id);
+                            runtime.ext_install_errors.insert(id, err.clone());
+                        }
                         runtime.ext_status = Some(format!("Erreur d'installation : {err}"));
                         runtime.push_ui_state_all();
+                        runtime.sync_all_chrome_web_store_tabs();
                     }
                 },
                 UserEvent::ExtensionLoadedInWebView2 {
@@ -6641,6 +7272,8 @@ fn main() -> wry::Result<()> {
                         eprintln!(
                             "[chromanion-ext] loaded key={key} wv2_id={wv2_id} name={wv2_name}"
                         );
+                        runtime.installing_extensions.remove(&key);
+                        runtime.ext_install_errors.remove(&key);
                         let (display_name, should_disable) =
                             if let Ok(mut mgr) = runtime.ext_manager.write() {
                                 mgr.set_wv2_id(&key, wv2_id.clone(), Some(wv2_name));
@@ -6663,13 +7296,22 @@ fn main() -> wry::Result<()> {
                                 Some(format!("Extension « {display_name} » installée et active."));
                         }
                         runtime.push_ui_state_all();
+                        runtime.sync_all_chrome_web_store_tabs();
                     }
                     Err(err) => {
                         #[cfg(debug_assertions)]
                         eprintln!("[chromanion-ext] FAILED key={key}: {err}");
+                        runtime.installing_extensions.remove(&key);
+                        if from_install {
+                            runtime.ext_install_errors.insert(
+                                key.clone(),
+                                format!("Échec du chargement de l'extension : {err}"),
+                            );
+                        }
                         runtime.ext_status =
                             Some(format!("Échec du chargement de l'extension : {err}"));
                         runtime.push_ui_state_all();
+                        runtime.sync_all_chrome_web_store_tabs();
                     }
                 },
                 UserEvent::DownloadEvent { is_private, event } => {

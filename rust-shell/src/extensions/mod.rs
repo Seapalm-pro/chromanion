@@ -310,6 +310,51 @@ impl ExtensionManager {
     }
 }
 
+/// Returns `true` if `url` is a genuine HTTPS Chrome Web Store page
+/// (`chromewebstore.google.com` or `chrome.google.com/webstore...`).
+pub fn is_chrome_web_store_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("HTTPS://"))
+    else {
+        return false;
+    };
+    let (authority, path_and_more) = match rest.find(['/', '?', '#']) {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    if authority.contains('@') {
+        return false;
+    }
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    if host == "chromewebstore.google.com" {
+        return true;
+    }
+    if host == "chrome.google.com" {
+        let path = path_and_more
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        return path == "/webstore" || path.starts_with("/webstore/");
+    }
+    false
+}
+
+/// Extracts the 32-character store extension ID if `url` is a Chrome Web Store
+/// detail listing page (`/detail/.../<id>` or `/webstore/detail/.../<id>`).
+pub fn extract_store_listing_id(url: &str) -> Option<String> {
+    if !is_chrome_web_store_url(url) {
+        return None;
+    }
+    let lower = url.to_ascii_lowercase();
+    if !lower.contains("/detail/") {
+        return None;
+    }
+    extract_store_id(url)
+}
+
 /// Extracts a 32-character extension ID (lowercase letters a..=p)
 /// from either a raw ID or a store listing URL.
 pub fn extract_store_id(input: &str) -> Option<String> {
@@ -986,6 +1031,32 @@ mod tests {
             Some(id)
         );
         assert_eq!(extract_store_id("https://example.com/not-an-id"), None);
+    }
+
+    #[test]
+    fn validates_chrome_web_store_origins_strictly() {
+        assert!(is_chrome_web_store_url("https://chromewebstore.google.com/"));
+        assert!(is_chrome_web_store_url(
+            "https://chromewebstore.google.com/detail/bitwarden-password-manage/nngceckbapebfimnlniiiahkandclblb?hl=fr"
+        ));
+        assert!(is_chrome_web_store_url(
+            "https://chrome.google.com/webstore/detail/ublock/ddkjiahejlhfcafbddmgiahcphecmpfh"
+        ));
+        assert!(!is_chrome_web_store_url("http://chromewebstore.google.com/"));
+        assert!(!is_chrome_web_store_url("https://chromewebstore.google.com.evil.com/detail/a/nngceckbapebfimnlniiiahkandclblb"));
+        assert!(!is_chrome_web_store_url("https://chromewebstore.google.com@evil.com/detail/a/nngceckbapebfimnlniiiahkandclblb"));
+        assert!(!is_chrome_web_store_url("https://chrome.google.com/other"));
+        assert_eq!(
+            extract_store_listing_id(
+                "https://chromewebstore.google.com/detail/nngceckbapebfimnlniiiahkandclblb"
+            )
+            .as_deref(),
+            Some("nngceckbapebfimnlniiiahkandclblb")
+        );
+        assert_eq!(
+            extract_store_listing_id("https://chromewebstore.google.com/category/extensions"),
+            None
+        );
     }
 
     #[test]

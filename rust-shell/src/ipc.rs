@@ -1,5 +1,5 @@
 use crate::downloads::{DownloadItem, DownloadStatus};
-use crate::extensions::{extract_store_id, InstalledExtension};
+use crate::extensions::{extract_store_listing_id, InstalledExtension};
 use crate::favicons::FaviconStore;
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
@@ -345,6 +345,9 @@ pub enum FromContent {
     OpenBackgroundLink { url: String },
     OpenLink { url: String, disposition: String },
     Shortcut { action: String },
+    StoreSync { url: String },
+    StoreInstall { ext_id: String },
+    StoreRemove { ext_id: String },
 }
 
 #[derive(Debug, Serialize)]
@@ -444,6 +447,7 @@ pub struct UiSnapshot {
     pub extensions: Vec<UiExtension>,
     pub active_popup_ext: Option<String>,
     pub store_listing_id: Option<String>,
+    pub installing_store_ids: Vec<String>,
     pub ext_status: Option<String>,
     pub downloads: Vec<UiDownload>,
     pub active_downloads: usize,
@@ -474,6 +478,7 @@ impl UiSnapshot {
         win_id: u64,
         system_dark: bool,
         extensions: &[InstalledExtension],
+        installing_store_ids: &[String],
         active_popup_ext: Option<&str>,
         ext_status: Option<&str>,
         downloads: &[DownloadItem],
@@ -522,11 +527,8 @@ impl UiSnapshot {
             .unwrap_or(session.settings.default_zoom_percent);
         let (total_tabs, loaded_tabs, deferred_tabs) = win.tab_counts();
 
-        let store_listing_id = if !win.is_private
-            && (active_url.contains("chromewebstore.google.com/detail/")
-                || active_url.contains("chrome.google.com/webstore/detail/"))
-        {
-            extract_store_id(&active_url)
+        let store_listing_id = if !win.is_private {
+            extract_store_listing_id(&active_url)
         } else {
             None
         };
@@ -695,6 +697,11 @@ impl UiSnapshot {
                 active_popup_ext.map(|s| s.to_string())
             },
             store_listing_id,
+            installing_store_ids: if win.is_private {
+                Vec::new()
+            } else {
+                installing_store_ids.to_vec()
+            },
             ext_status: if win.is_private {
                 None
             } else {

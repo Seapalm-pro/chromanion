@@ -208,11 +208,11 @@
     transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow 140ms var(--ease-out);
   }
 
-  button:hover:not(:disabled) {
+  button:hover:where(:not(:disabled)) {
     background: var(--bg-hover);
   }
 
-  button:active:not(:disabled) {
+  button:active:where(:not(:disabled)) {
     background: var(--bg-active);
     transform: scale(0.975);
   }
@@ -1964,20 +1964,46 @@
     align-items: center;
     gap: 5px;
     height: 22px;
-    padding: 0 8px;
+    padding: 0 9px;
     border-radius: var(--radius-xs);
+    border: 1px solid transparent;
     background: var(--primary-bg);
     color: var(--primary-text);
     font-size: 11px;
     font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
     flex-shrink: 0;
   }
   .store-install-btn.visible {
     display: inline-flex;
   }
-  .store-install-btn:hover {
-    opacity: 0.88;
-    background: var(--primary-bg);
+  .store-install-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-bg) 88%, var(--text-muted));
+    color: var(--primary-text);
+  }
+  .store-install-btn:active:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-bg) 78%, var(--text-muted));
+    color: var(--primary-text);
+    transform: scale(0.97);
+  }
+  .store-install-btn.installed {
+    background: color-mix(in srgb, var(--ws-emerald) 16%, transparent);
+    color: var(--ws-emerald);
+    border-color: color-mix(in srgb, var(--ws-emerald) 34%, transparent);
+  }
+  .store-install-btn.installed:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ws-emerald) 24%, transparent);
+    color: var(--ws-emerald);
+    border-color: color-mix(in srgb, var(--ws-emerald) 48%, transparent);
+  }
+  .store-install-btn.installed:active:not(:disabled) {
+    background: color-mix(in srgb, var(--ws-emerald) 30%, transparent);
+    color: var(--ws-emerald);
+  }
+  .store-install-btn.installing {
+    opacity: 0.76;
+    cursor: progress;
   }
 
   .toolbar-right {
@@ -2905,6 +2931,10 @@
     flex-wrap: nowrap;
     gap: 10px;
   }
+  .pref-row.stack > .pref-row-copy {
+    flex: 0 0 auto;
+    width: 100%;
+  }
   .pref-row-head {
     display: flex;
     align-items: center;
@@ -2913,7 +2943,7 @@
     width: 100%;
   }
   .pref-row-copy {
-    flex: 1 1 220px;
+    flex: 1 1 200px;
     min-width: 0;
   }
   .pref-row-label {
@@ -2926,6 +2956,14 @@
     color: var(--text-muted);
     margin-top: 2px;
     line-height: 1.45;
+  }
+  .pref-row-hint code,
+  .pref-group-desc code {
+    font-size: 11.5px;
+    padding: 0 5px;
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+    border: 1px solid var(--border);
+    color: var(--text);
   }
 
   /* Accessible custom pill toggle switch */
@@ -3056,6 +3094,10 @@
     box-shadow: var(--shadow-sm);
     font-weight: 600;
   }
+  html[data-theme="dark"] .seg-btn.active {
+    background: #272a33;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  }
 
   /* Hide native number spin arrows for cleaner numeric fields */
   input[type="number"]::-webkit-outer-spin-button,
@@ -3149,6 +3191,10 @@
   .btn-primary:hover:not(:disabled) {
     background: var(--primary-bg);
     opacity: 0.88;
+  }
+  .btn-primary:active:not(:disabled) {
+    background: var(--primary-bg);
+    opacity: 0.8;
   }
   .btn-secondary {
     background: var(--bg-elevated);
@@ -6357,9 +6403,23 @@
 
     // Chrome Web Store install pill
     const storeBtn = document.getElementById("btn-store-install");
-    const alreadyInstalled = state.store_listing_id && (state.extensions || []).some(e => e.key === state.store_listing_id);
-    storeBtn.classList.toggle("visible", !!state.store_listing_id);
-    storeBtn.textContent = alreadyInstalled ? "Réinstaller" : "Ajouter à Chromanion";
+    const storeId = state.store_listing_id;
+    const isInstalling = !!(storeId && (state.installing_store_ids || []).includes(storeId));
+    const alreadyInstalled = !!(storeId && (state.extensions || []).some(e => e.key === storeId));
+    storeBtn.classList.toggle("visible", !!storeId);
+    storeBtn.classList.toggle("installing", isInstalling);
+    storeBtn.classList.toggle("installed", !isInstalling && alreadyInstalled);
+    storeBtn.disabled = isInstalling;
+    if (isInstalling) {
+      storeBtn.textContent = "Installation…";
+      storeBtn.title = "Installation de l'extension en cours…";
+    } else if (alreadyInstalled) {
+      storeBtn.textContent = "Installée";
+      storeBtn.title = "Extension installée dans Chromanion — cliquer pour gérer les extensions";
+    } else {
+      storeBtn.textContent = "Ajouter à Chromanion";
+      storeBtn.title = "Installer cette extension directement dans Chromanion";
+    }
 
     renderBookmarksBar();
     renderExtensionStrip();
@@ -12164,9 +12224,14 @@
   });
 
   document.getElementById("btn-store-install").addEventListener("click", () => {
-    if (state && state.store_listing_id) {
-      const id = state.store_listing_id;
+    if (!state || !state.store_listing_id) return;
+    const id = state.store_listing_id;
+    const isInstalling = (state.installing_store_ids || []).includes(id);
+    if (isInstalling) return;
+    const alreadyInstalled = (state.extensions || []).some(e => e.key === id);
+    if (alreadyInstalled) {
       send({ cmd: "open_settings", section: "extensions" });
+    } else {
       send({ cmd: "install_extension_store", input: id });
     }
   });
