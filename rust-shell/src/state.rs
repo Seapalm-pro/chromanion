@@ -17,6 +17,117 @@ pub const WORKSPACE_COLORS: &[&str] = &[
     "lime", "green", "emerald", "teal", "cyan", "slate",
 ];
 
+pub const NEWTAB_WALLPAPER_PRESETS: &[&str] = &[
+    "aurora",
+    "ocean",
+    "slate",
+    "dusk",
+    "forest",
+    "amber",
+    "cobalt",
+    "mist",
+    "quartz",
+    "midnight",
+];
+
+pub const MAX_NEWTAB_TILES: usize = 24;
+
+pub fn normalize_newtab_wallpaper_preset(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    if NEWTAB_WALLPAPER_PRESETS.contains(&lower.as_str()) {
+        lower
+    } else {
+        "aurora".to_string()
+    }
+}
+
+pub fn normalize_newtab_wallpaper_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let hex = trimmed.strip_prefix('#')?;
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(format!("#{hex}"));
+    }
+    if hex.len() == 3 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut expanded = String::with_capacity(7);
+        expanded.push('#');
+        for ch in hex.chars() {
+            expanded.push(ch);
+            expanded.push(ch);
+        }
+        return Some(expanded);
+    }
+    None
+}
+
+pub fn normalize_newtab_tile_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("vbscript:")
+    {
+        return None;
+    }
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("chromanion://")
+    {
+        return Some(trimmed.to_string());
+    }
+    if !trimmed.chars().any(char::is_whitespace) && trimmed.contains('.') {
+        return Some(format!("https://{trimmed}"));
+    }
+    None
+}
+
+pub fn normalize_newtab_tile_icon(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(8).collect())
+}
+
+pub fn normalize_newtab_greeting(raw: &str) -> String {
+    raw.trim().chars().take(60).collect()
+}
+
+pub fn default_newtab_starter_tiles() -> Vec<NewTabTile> {
+    vec![
+        NewTabTile {
+            id: 1,
+            title: "Wikipedia".to_string(),
+            url: "https://www.wikipedia.org".to_string(),
+            icon: None,
+            color: None,
+        },
+        NewTabTile {
+            id: 2,
+            title: "GitHub".to_string(),
+            url: "https://github.com".to_string(),
+            icon: None,
+            color: None,
+        },
+        NewTabTile {
+            id: 3,
+            title: "Rust".to_string(),
+            url: "https://www.rust-lang.org".to_string(),
+            icon: None,
+            color: None,
+        },
+        NewTabTile {
+            id: 4,
+            title: "MDN Web Docs".to_string(),
+            url: "https://developer.mozilla.org".to_string(),
+            icon: None,
+            color: None,
+        },
+    ]
+}
+
 /// Validates a workspace color: either a known named preset in `WORKSPACE_COLORS`
 /// or a CSS hex color (`#rrggbb` or `#rgb`, normalized to lowercase `#rrggbb`).
 pub fn normalize_workspace_color(raw: &str) -> Option<String> {
@@ -325,6 +436,63 @@ pub enum TrackingPreventionLevel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum NewTabWallpaperMode {
+    #[default]
+    None,
+    Solid,
+    Gradient,
+    CustomImage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabTileStyle {
+    #[default]
+    Compact,
+    Cards,
+    Icons,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabTilesSource {
+    #[default]
+    Auto,
+    Custom,
+    Bookmarks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabHeaderMode {
+    #[default]
+    Brand,
+    Clock,
+    Minimal,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabLayoutAlign {
+    #[default]
+    Center,
+    Top,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewTabTile {
+    pub id: u64,
+    pub title: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum TabLoadState {
     #[default]
     Deferred,
@@ -481,6 +649,33 @@ pub struct BrowserSettings {
     pub newtab_show_recent: bool,
     #[serde(default = "default_true")]
     pub newtab_show_status: bool,
+    // New Tab Page rich customization (wallpaper, tiles, header, layout)
+    #[serde(default)]
+    pub newtab_wallpaper_mode: NewTabWallpaperMode,
+    #[serde(default = "default_newtab_wallpaper_preset")]
+    pub newtab_wallpaper_preset: String,
+    #[serde(default = "default_newtab_wallpaper_color")]
+    pub newtab_wallpaper_color: String,
+    #[serde(default = "default_newtab_wallpaper_dim")]
+    pub newtab_wallpaper_dim: u8,
+    #[serde(default)]
+    pub newtab_wallpaper_blur: u8,
+    #[serde(default)]
+    pub newtab_tiles_source: NewTabTilesSource,
+    #[serde(default)]
+    pub newtab_tile_style: NewTabTileStyle,
+    #[serde(default = "default_newtab_tile_columns")]
+    pub newtab_tile_columns: u8,
+    #[serde(default)]
+    pub newtab_tiles: Vec<NewTabTile>,
+    #[serde(default)]
+    pub newtab_header_mode: NewTabHeaderMode,
+    #[serde(default = "default_true")]
+    pub newtab_clock_24h: bool,
+    #[serde(default)]
+    pub newtab_greeting: String,
+    #[serde(default)]
+    pub newtab_layout_align: NewTabLayoutAlign,
     #[serde(default)]
     pub startup: StartupBehavior,
     #[serde(default)]
@@ -584,6 +779,22 @@ fn default_search_template() -> String {
     DEFAULT_SEARCH_TEMPLATE.to_string()
 }
 
+fn default_newtab_wallpaper_preset() -> String {
+    "aurora".to_string()
+}
+
+fn default_newtab_wallpaper_color() -> String {
+    "#1e293b".to_string()
+}
+
+fn default_newtab_wallpaper_dim() -> u8 {
+    24
+}
+
+fn default_newtab_tile_columns() -> u8 {
+    4
+}
+
 impl Default for BrowserSettings {
     fn default() -> Self {
         Self {
@@ -598,6 +809,19 @@ impl Default for BrowserSettings {
             newtab_show_shortcuts: true,
             newtab_show_recent: true,
             newtab_show_status: true,
+            newtab_wallpaper_mode: NewTabWallpaperMode::None,
+            newtab_wallpaper_preset: default_newtab_wallpaper_preset(),
+            newtab_wallpaper_color: default_newtab_wallpaper_color(),
+            newtab_wallpaper_dim: default_newtab_wallpaper_dim(),
+            newtab_wallpaper_blur: 0,
+            newtab_tiles_source: NewTabTilesSource::Auto,
+            newtab_tile_style: NewTabTileStyle::Compact,
+            newtab_tile_columns: default_newtab_tile_columns(),
+            newtab_tiles: Vec::new(),
+            newtab_header_mode: NewTabHeaderMode::Brand,
+            newtab_clock_24h: true,
+            newtab_greeting: String::new(),
+            newtab_layout_align: NewTabLayoutAlign::Center,
             startup: StartupBehavior::RestoreSession,
             startup_urls: Vec::new(),
             new_tab_position: NewTabPosition::AtEnd,
@@ -655,6 +879,241 @@ impl BrowserSettings {
         }
         self.memory_saver_excluded_domains = clean_domains;
         self.startup_urls = normalize_startup_urls(std::mem::take(&mut self.startup_urls));
+
+        // New Tab customization normalization
+        self.newtab_wallpaper_preset =
+            normalize_newtab_wallpaper_preset(&self.newtab_wallpaper_preset);
+        self.newtab_wallpaper_color =
+            normalize_newtab_wallpaper_color(&self.newtab_wallpaper_color)
+                .unwrap_or_else(default_newtab_wallpaper_color);
+        self.newtab_wallpaper_dim = self.newtab_wallpaper_dim.min(80);
+        self.newtab_wallpaper_blur = self.newtab_wallpaper_blur.min(24);
+        self.newtab_tile_columns = self.newtab_tile_columns.clamp(3, 6);
+        self.newtab_greeting = normalize_newtab_greeting(&self.newtab_greeting);
+
+        let mut clean_tiles = Vec::new();
+        let mut max_id = 0u64;
+        for mut tile in std::mem::take(&mut self.newtab_tiles) {
+            let Some(url) = normalize_newtab_tile_url(&tile.url) else {
+                continue;
+            };
+            tile.url = url;
+            let trimmed_title = tile.title.trim();
+            tile.title = if trimmed_title.is_empty() {
+                tile.url
+                    .strip_prefix("https://")
+                    .or_else(|| tile.url.strip_prefix("http://"))
+                    .unwrap_or(&tile.url)
+                    .trim_end_matches('/')
+                    .chars()
+                    .take(60)
+                    .collect()
+            } else {
+                trimmed_title.chars().take(60).collect()
+            };
+            tile.icon = normalize_newtab_tile_icon(tile.icon.as_deref());
+            tile.color = tile
+                .color
+                .as_deref()
+                .and_then(normalize_workspace_color);
+            if tile.id == 0 || clean_tiles.iter().any(|t: &NewTabTile| t.id == tile.id) {
+                max_id = max_id.saturating_add(1);
+                tile.id = max_id;
+            } else if tile.id > max_id {
+                max_id = tile.id;
+            }
+            clean_tiles.push(tile);
+            if clean_tiles.len() >= MAX_NEWTAB_TILES {
+                break;
+            }
+        }
+        self.newtab_tiles = clean_tiles;
+    }
+
+    fn next_newtab_tile_id(&self) -> u64 {
+        self.newtab_tiles
+            .iter()
+            .map(|t| t.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1)
+    }
+
+    /// Materializes the current starter tiles (or provided bookmarks) into `newtab_tiles`
+    /// the first time a user switches to custom tiles from `Auto` with an empty list.
+    pub fn ensure_custom_tiles_seeded(&mut self, fallback_bookmarks: &[(String, String)]) {
+        if self.newtab_tiles_source == NewTabTilesSource::Custom || !self.newtab_tiles.is_empty() {
+            return;
+        }
+        if !fallback_bookmarks.is_empty() {
+            self.import_bookmarks_to_newtab_tiles(fallback_bookmarks);
+        } else {
+            self.newtab_tiles = default_newtab_starter_tiles();
+            self.newtab_tiles_source = NewTabTilesSource::Custom;
+        }
+    }
+
+    pub fn add_newtab_tile(
+        &mut self,
+        title: String,
+        url: String,
+        icon: Option<String>,
+        color: Option<String>,
+    ) -> Option<u64> {
+        if self.newtab_tiles.len() >= MAX_NEWTAB_TILES {
+            return None;
+        }
+        let clean_url = normalize_newtab_tile_url(&url)?;
+        let clean_title = {
+            let t = title.trim();
+            if t.is_empty() {
+                clean_url
+                    .strip_prefix("https://")
+                    .or_else(|| clean_url.strip_prefix("http://"))
+                    .unwrap_or(&clean_url)
+                    .trim_end_matches('/')
+                    .chars()
+                    .take(60)
+                    .collect()
+            } else {
+                t.chars().take(60).collect()
+            }
+        };
+        let id = self.next_newtab_tile_id();
+        self.newtab_tiles.push(NewTabTile {
+            id,
+            title: clean_title,
+            url: clean_url,
+            icon: normalize_newtab_tile_icon(icon.as_deref()),
+            color: color.as_deref().and_then(normalize_workspace_color),
+        });
+        self.newtab_tiles_source = NewTabTilesSource::Custom;
+        Some(id)
+    }
+
+    pub fn update_newtab_tile(
+        &mut self,
+        id: u64,
+        title: String,
+        url: String,
+        icon: Option<String>,
+        color: Option<String>,
+    ) -> bool {
+        let Some(clean_url) = normalize_newtab_tile_url(&url) else {
+            return false;
+        };
+        let Some(tile) = self.newtab_tiles.iter_mut().find(|t| t.id == id) else {
+            return false;
+        };
+        let t = title.trim();
+        tile.title = if t.is_empty() {
+            clean_url
+                .strip_prefix("https://")
+                .or_else(|| clean_url.strip_prefix("http://"))
+                .unwrap_or(&clean_url)
+                .trim_end_matches('/')
+                .chars()
+                .take(60)
+                .collect()
+        } else {
+            t.chars().take(60).collect()
+        };
+        tile.url = clean_url;
+        tile.icon = normalize_newtab_tile_icon(icon.as_deref());
+        tile.color = color.as_deref().and_then(normalize_workspace_color);
+        self.newtab_tiles_source = NewTabTilesSource::Custom;
+        true
+    }
+
+    pub fn remove_newtab_tile(&mut self, id: u64) -> bool {
+        let before = self.newtab_tiles.len();
+        self.newtab_tiles.retain(|t| t.id != id);
+        if self.newtab_tiles.len() != before {
+            self.newtab_tiles_source = NewTabTilesSource::Custom;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn reorder_newtab_tile(&mut self, id: u64, target_index: usize) -> bool {
+        let Some(from_idx) = self.newtab_tiles.iter().position(|t| t.id == id) else {
+            return false;
+        };
+        let max_idx = self.newtab_tiles.len().saturating_sub(1);
+        let to_idx = target_index.min(max_idx);
+        if from_idx == to_idx {
+            return false;
+        }
+        let tile = self.newtab_tiles.remove(from_idx);
+        self.newtab_tiles.insert(to_idx, tile);
+        self.newtab_tiles_source = NewTabTilesSource::Custom;
+        true
+    }
+
+    pub fn import_bookmarks_to_newtab_tiles(&mut self, bookmarks: &[(String, String)]) -> usize {
+        let mut added = 0usize;
+        for (title, url) in bookmarks {
+            if self.newtab_tiles.len() >= MAX_NEWTAB_TILES {
+                break;
+            }
+            let Some(clean_url) = normalize_newtab_tile_url(url) else {
+                continue;
+            };
+            if self
+                .newtab_tiles
+                .iter()
+                .any(|t| t.url.eq_ignore_ascii_case(&clean_url))
+            {
+                continue;
+            }
+            let id = self.next_newtab_tile_id();
+            let clean_title = {
+                let t = title.trim();
+                if t.is_empty() {
+                    clean_url
+                        .strip_prefix("https://")
+                        .or_else(|| clean_url.strip_prefix("http://"))
+                        .unwrap_or(&clean_url)
+                        .trim_end_matches('/')
+                        .chars()
+                        .take(60)
+                        .collect()
+                } else {
+                    t.chars().take(60).collect()
+                }
+            };
+            self.newtab_tiles.push(NewTabTile {
+                id,
+                title: clean_title,
+                url: clean_url,
+                icon: None,
+                color: None,
+            });
+            added += 1;
+        }
+        self.newtab_tiles_source = NewTabTilesSource::Custom;
+        added
+    }
+
+    pub fn reset_newtab_customization(&mut self) {
+        self.newtab_show_search = true;
+        self.newtab_show_shortcuts = true;
+        self.newtab_show_recent = true;
+        self.newtab_show_status = true;
+        self.newtab_wallpaper_mode = NewTabWallpaperMode::None;
+        self.newtab_wallpaper_preset = default_newtab_wallpaper_preset();
+        self.newtab_wallpaper_color = default_newtab_wallpaper_color();
+        self.newtab_wallpaper_dim = default_newtab_wallpaper_dim();
+        self.newtab_wallpaper_blur = 0;
+        self.newtab_tiles_source = NewTabTilesSource::Auto;
+        self.newtab_tile_style = NewTabTileStyle::Compact;
+        self.newtab_tile_columns = default_newtab_tile_columns();
+        self.newtab_tiles.clear();
+        self.newtab_header_mode = NewTabHeaderMode::Brand;
+        self.newtab_clock_24h = true;
+        self.newtab_greeting.clear();
+        self.newtab_layout_align = NewTabLayoutAlign::Center;
     }
 }
 
@@ -3258,5 +3717,86 @@ mod tests {
         let m_oob = small.activate_tab_index(sw, 6);
         assert!(!m_oob.active_tab_changed);
         assert_eq!(small.window(sw).unwrap().active_tab_id(), Some(st0));
+    }
+
+    #[test]
+    fn newtab_customization_normalization_tiles_and_compat() {
+        // Legacy JSON without any newtab_* wallpaper/tile fields must deserialize cleanly with defaults.
+        let legacy: BrowserSettings = serde_json::from_str(r#"{"newtab_show_search":false}"#).unwrap();
+        assert!(!legacy.newtab_show_search);
+        assert_eq!(legacy.newtab_wallpaper_mode, NewTabWallpaperMode::None);
+        assert_eq!(legacy.newtab_wallpaper_preset, "aurora");
+        assert_eq!(legacy.newtab_wallpaper_dim, 24);
+        assert_eq!(legacy.newtab_tile_columns, 4);
+        assert_eq!(legacy.newtab_tiles_source, NewTabTilesSource::Auto);
+        assert_eq!(legacy.newtab_tile_style, NewTabTileStyle::Compact);
+        assert_eq!(legacy.newtab_header_mode, NewTabHeaderMode::Brand);
+        assert!(legacy.newtab_clock_24h);
+
+        // Normalization clamps & validates wallpaper + tiles
+        let mut s = BrowserSettings::default();
+        s.newtab_wallpaper_preset = "not-a-preset".to_string();
+        s.newtab_wallpaper_color = "#abc".to_string();
+        s.newtab_wallpaper_dim = 120;
+        s.newtab_wallpaper_blur = 99;
+        s.newtab_tile_columns = 9;
+        s.newtab_greeting = "   Bonjour Alex   ".to_string();
+        s.newtab_tiles = vec![
+            NewTabTile {
+                id: 0,
+                title: "Bad".into(),
+                url: "javascript:alert(1)".into(),
+                icon: None,
+                color: None,
+            },
+            NewTabTile {
+                id: 0,
+                title: "   ".into(),
+                url: "example.com".into(),
+                icon: Some("  🚀  ".into()),
+                color: Some("#f0f".into()),
+            },
+        ];
+        s.normalize();
+        assert_eq!(s.newtab_wallpaper_preset, "aurora");
+        assert_eq!(s.newtab_wallpaper_color, "#aabbcc");
+        assert_eq!(s.newtab_wallpaper_dim, 80);
+        assert_eq!(s.newtab_wallpaper_blur, 24);
+        assert_eq!(s.newtab_tile_columns, 6);
+        assert_eq!(s.newtab_greeting, "Bonjour Alex");
+        assert_eq!(s.newtab_tiles.len(), 1);
+        assert_eq!(s.newtab_tiles[0].url, "https://example.com");
+        assert_eq!(s.newtab_tiles[0].title, "example.com");
+        assert_eq!(s.newtab_tiles[0].icon.as_deref(), Some("🚀"));
+        assert_eq!(s.newtab_tiles[0].color.as_deref(), Some("#ff00ff"));
+        assert!(s.newtab_tiles[0].id > 0);
+
+        // Tile CRUD + reorder + bookmark import + reset
+        let id_a = s
+            .add_newtab_tile("GitHub".into(), "github.com".into(), Some("⚡".into()), Some("blue".into()))
+            .unwrap();
+        let id_b = s
+            .add_newtab_tile("Docs".into(), "https://docs.rs".into(), None, None)
+            .unwrap();
+        assert_eq!(s.newtab_tiles_source, NewTabTilesSource::Custom);
+        assert!(s.add_newtab_tile("XSS".into(), "javascript:void(0)".into(), None, None).is_none());
+        assert!(s.update_newtab_tile(id_a, "GitHub Pro".into(), "https://github.com/trending".into(), None, Some("#123456".into())));
+        assert_eq!(s.newtab_tiles.iter().find(|t| t.id == id_a).unwrap().title, "GitHub Pro");
+        assert!(s.reorder_newtab_tile(id_b, 0));
+        assert_eq!(s.newtab_tiles[0].id, id_b);
+        assert!(s.remove_newtab_tile(id_a));
+        assert!(s.newtab_tiles.iter().all(|t| t.id != id_a));
+
+        let imported = s.import_bookmarks_to_newtab_tiles(&[
+            ("Docs Dup".into(), "https://docs.rs".into()),
+            ("Rust".into(), "https://www.rust-lang.org".into()),
+        ]);
+        assert_eq!(imported, 1);
+
+        s.reset_newtab_customization();
+        assert_eq!(s.newtab_wallpaper_mode, NewTabWallpaperMode::None);
+        assert_eq!(s.newtab_tiles_source, NewTabTilesSource::Auto);
+        assert!(s.newtab_tiles.is_empty());
+        assert!(s.newtab_greeting.is_empty());
     }
 }

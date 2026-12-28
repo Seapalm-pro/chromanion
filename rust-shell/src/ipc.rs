@@ -5,8 +5,10 @@ use crate::importer::{BrowserKind, ImportOptions, ImportReport};
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
 use crate::state::{
-    BrowserSettings, CloseTabFocus, LayoutMode, NewTabPosition, SessionState, StartupBehavior,
-    TabLoadState, ThemePreference, TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
+    BrowserSettings, CloseTabFocus, LayoutMode, NewTabHeaderMode, NewTabLayoutAlign,
+    NewTabPosition, NewTabTileStyle, NewTabTilesSource, NewTabWallpaperMode, SessionState,
+    StartupBehavior, TabLoadState, ThemePreference, TrackingPreventionLevel, UiDensity,
+    WorkspaceDisplayMode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -168,6 +170,70 @@ pub enum FromUi {
         show_recent: bool,
         show_status: bool,
     },
+    SetNewTabCustomization {
+        #[serde(default)]
+        show_search: Option<bool>,
+        #[serde(default)]
+        show_shortcuts: Option<bool>,
+        #[serde(default)]
+        show_recent: Option<bool>,
+        #[serde(default)]
+        show_status: Option<bool>,
+        #[serde(default)]
+        wallpaper_mode: Option<NewTabWallpaperMode>,
+        #[serde(default)]
+        wallpaper_preset: Option<String>,
+        #[serde(default)]
+        wallpaper_color: Option<String>,
+        #[serde(default)]
+        wallpaper_dim: Option<u8>,
+        #[serde(default)]
+        wallpaper_blur: Option<u8>,
+        #[serde(default)]
+        tiles_source: Option<NewTabTilesSource>,
+        #[serde(default)]
+        tile_style: Option<NewTabTileStyle>,
+        #[serde(default)]
+        tile_columns: Option<u8>,
+        #[serde(default)]
+        header_mode: Option<NewTabHeaderMode>,
+        #[serde(default)]
+        clock_24h: Option<bool>,
+        #[serde(default)]
+        greeting: Option<String>,
+        #[serde(default)]
+        layout_align: Option<NewTabLayoutAlign>,
+    },
+    SetNewTabWallpaperImage {
+        data_base64: String,
+    },
+    RemoveNewTabWallpaperImage,
+    AddNewTabTile {
+        title: String,
+        url: String,
+        #[serde(default)]
+        icon: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    UpdateNewTabTile {
+        id: u64,
+        title: String,
+        url: String,
+        #[serde(default)]
+        icon: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    RemoveNewTabTile {
+        id: u64,
+    },
+    ReorderNewTabTile {
+        id: u64,
+        target_index: usize,
+    },
+    ImportBookmarksToNewTabTiles,
+    ResetNewTabCustomization,
     SetStartupUrls {
         urls: Vec<String>,
     },
@@ -476,6 +542,9 @@ pub struct UiSnapshot {
     pub app_version: String,
     pub webview2_version: String,
     pub settings_status: Option<String>,
+    pub newtab_has_custom_wallpaper: bool,
+    pub newtab_wallpaper_version: u64,
+    pub newtab_status: Option<String>,
     pub import_in_progress: bool,
     pub last_import_report: Option<ImportReport>,
     pub site_favicons: HashMap<String, String>,
@@ -499,6 +568,9 @@ impl UiSnapshot {
         data_dir: &str,
         webview2_version: &str,
         settings_status: Option<&str>,
+        newtab_has_custom_wallpaper: bool,
+        newtab_wallpaper_version: u64,
+        newtab_status: Option<&str>,
         import_in_progress: bool,
         last_import_report: Option<ImportReport>,
         awaiting_focus: bool,
@@ -674,6 +746,13 @@ impl UiSnapshot {
                 .bookmarks
                 .iter()
                 .map(|b| b.url.as_str())
+                .chain(
+                    session
+                        .settings
+                        .newtab_tiles
+                        .iter()
+                        .map(|t| t.url.as_str()),
+                )
                 .chain(recent_history.iter().map(|h| h.url.as_str()))
                 .chain(default_shortcuts.into_iter()),
             win.is_private,
@@ -738,6 +817,17 @@ impl UiSnapshot {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             webview2_version: webview2_version.to_string(),
             settings_status: settings_status.map(|s| s.to_string()),
+            newtab_has_custom_wallpaper: !win.is_private && newtab_has_custom_wallpaper,
+            newtab_wallpaper_version: if win.is_private {
+                0
+            } else {
+                newtab_wallpaper_version
+            },
+            newtab_status: if win.is_private {
+                None
+            } else {
+                newtab_status.map(|s| s.to_string())
+            },
             import_in_progress,
             last_import_report: if win.is_private {
                 None

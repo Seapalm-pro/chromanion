@@ -11,6 +11,7 @@ mod state;
 mod theme;
 mod webview_settings;
 
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use downloads::{
     attach_webview2_download_handler, cancel_native_download, effective_downloads_dir,
     open_file_in_os, open_folder_in_os, reveal_in_folder, DownloadManager, DownloadNativeEvent,
@@ -35,9 +36,11 @@ use resources::{is_webview_playing_audio, measure_browser_ram, ResourceSnapshot}
 use serde_json::{json, Value};
 use state::{
     default_data_dir, is_internal_url, normalize_accent_mode, normalize_domain_pattern,
-    normalize_home_url, normalize_startup_urls, resolve_address, step_zoom_percent,
-    upgrade_url_https_if_needed, BrowserSettings, LayoutMode, SessionState, StateMutation, Tab,
-    TabLoadState, ThemePreference, WorkspaceDisplayMode, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL,
+    normalize_home_url, normalize_newtab_greeting, normalize_newtab_wallpaper_color,
+    normalize_newtab_wallpaper_preset, normalize_startup_urls, resolve_address, step_zoom_percent,
+    upgrade_url_https_if_needed, BrowserSettings, LayoutMode, NewTabTilesSource,
+    NewTabWallpaperMode, SessionState, StateMutation, Tab, TabLoadState, ThemePreference,
+    WorkspaceDisplayMode, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL,
 };
 use webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
@@ -75,6 +78,90 @@ use wry::{MemoryUsageLevel, WebViewBuilderExtWindows, WebViewExtWindows};
 const SHELL_HTML: &str = include_str!("ui/shell.html");
 const APP_MENU_HTML: &str = include_str!("ui/app-menu.html");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/chromanion-128.png");
+
+const NEWTAB_WALLPAPER_MAX_BYTES: usize = 12 * 1024 * 1024;
+const NEWTAB_WALLPAPER_EXTS: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("webp", "image/webp"),
+    ("gif", "image/gif"),
+    ("avif", "image/avif"),
+];
+
+fn detect_wallpaper_image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.len() < 12 || bytes.len() > NEWTAB_WALLPAPER_MAX_BYTES {
+        return None;
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(("png", "image/png"));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(("jpg", "image/jpeg"));
+    }
+    if &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(("webp", "image/webp"));
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some(("gif", "image/gif"));
+    }
+    if &bytes[4..8] == b"ftyp" {
+        let brand = &bytes[8..12];
+        if brand == b"avif" || brand == b"avis" || brand == b"mif1" {
+            return Some(("avif", "image/avif"));
+        }
+    }
+    None
+}
+
+fn remove_custom_wallpaper_file(data_dir: &std::path::Path) {
+    for (ext, _) in NEWTAB_WALLPAPER_EXTS {
+        let p = data_dir.join(format!("newtab-wallpaper.{ext}"));
+        if p.exists() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn save_custom_wallpaper_file(data_dir: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > NEWTAB_WALLPAPER_MAX_BYTES {
+        return Err("Image trop volumineuse (maximum 12 Mo).".to_string());
+    }
+    let Some((ext, _)) = detect_wallpaper_image_format(bytes) else {
+        return Err("Format d'image non pris en charge (PNG, JPG, WebP, GIF ou AVIF).".to_string());
+    };
+    std::fs::create_dir_all(data_dir)
+        .map_err(|e| format!("Impossible de créer le dossier de profil : {e}"))?;
+    let tmp = data_dir.join(format!("newtab-wallpaper.{ext}.tmp"));
+    let target = data_dir.join(format!("newtab-wallpaper.{ext}"));
+    std::fs::write(&tmp, bytes)
+        .map_err(|e| format!("Échec d'écriture du fond d'écran : {e}"))?;
+    remove_custom_wallpaper_file(data_dir);
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Échec d'enregistrement du fond d'écran : {e}")
+    })?;
+    Ok(())
+}
+
+fn read_custom_wallpaper_file(data_dir: &std::path::Path) -> Option<(&'static str, Vec<u8>)> {
+    for (ext, mime) in NEWTAB_WALLPAPER_EXTS {
+        let p = data_dir.join(format!("newtab-wallpaper.{ext}"));
+        if p.is_file() {
+            if let Ok(bytes) = std::fs::read(&p) {
+                if bytes.len() <= NEWTAB_WALLPAPER_MAX_BYTES && !bytes.is_empty() {
+                    return Some((mime, bytes));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn has_custom_wallpaper_file(data_dir: &std::path::Path) -> bool {
+    NEWTAB_WALLPAPER_EXTS
+        .iter()
+        .any(|(ext, _)| data_dir.join(format!("newtab-wallpaper.{ext}")).is_file())
+}
 
 #[cfg(target_os = "windows")]
 const APP_ICON_RESOURCE_ID: u16 = 1;
@@ -1272,6 +1359,8 @@ struct BrowserRuntime {
     next_download_id: Arc<AtomicU64>,
     download_status: Option<String>,
     settings_status: Option<String>,
+    newtab_wallpaper_version: u64,
+    newtab_status: Option<String>,
     detected_profiles: Vec<DetectedProfile>,
     import_in_progress: bool,
     last_import_report: Option<ImportReport>,
@@ -1350,6 +1439,7 @@ impl BrowserRuntime {
         proxy: EventLoopProxy<UserEvent>,
         ext_manager: Arc<RwLock<ExtensionManager>>,
         favicons: Arc<RwLock<FaviconStore>>,
+        data_dir: PathBuf,
     ) -> wry::Result<WebView> {
         let shell_rect = {
             let phys = window.inner_size();
@@ -1387,6 +1477,24 @@ impl BrowserRuntime {
                         .header(CONTENT_TYPE, "image/png")
                         .body(Cow::Borrowed(LOGO_PNG))
                         .unwrap()
+                } else if path == "/newtab-wallpaper" {
+                    if is_private {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    } else if let Some((mime, bytes)) = read_custom_wallpaper_file(&data_dir) {
+                        Response::builder()
+                            .header(CONTENT_TYPE, mime)
+                            .header("Cache-Control", "private, max-age=3600")
+                            .body(Cow::Owned(bytes))
+                            .unwrap()
+                    } else {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    }
                 } else if let Some(fav_key) = path.strip_prefix("/favicon/") {
                     let bytes_opt = favicons
                         .read()
@@ -1538,6 +1646,7 @@ impl BrowserRuntime {
             self.proxy.clone(),
             Arc::clone(&self.ext_manager),
             Arc::clone(&self.favicons),
+            self.data_dir.clone(),
         )?;
 
         let tao_id = window.id();
@@ -1856,6 +1965,8 @@ impl BrowserRuntime {
         let data_dir_str = self.data_dir.to_string_lossy().to_string();
         let mut installing_ids: Vec<String> = self.installing_extensions.iter().cloned().collect();
         installing_ids.sort();
+        let has_custom_wallpaper = self.newtab_wallpaper_version > 0
+            && has_custom_wallpaper_file(&self.data_dir);
         let Some(snapshot) = UiSnapshot::from_window(
             &self.session,
             &self.places,
@@ -1872,6 +1983,9 @@ impl BrowserRuntime {
             &data_dir_str,
             &self.webview2_version,
             self.settings_status.as_deref(),
+            has_custom_wallpaper,
+            self.newtab_wallpaper_version,
+            self.newtab_status.as_deref(),
             self.import_in_progress,
             self.last_import_report.clone(),
             !inst.has_ever_focused,
@@ -5806,6 +5920,230 @@ impl BrowserRuntime {
                 self.session.settings.newtab_show_shortcuts = show_shortcuts;
                 self.session.settings.newtab_show_recent = show_recent;
                 self.session.settings.newtab_show_status = show_status;
+                self.newtab_status = None;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetNewTabCustomization {
+                show_search,
+                show_shortcuts,
+                show_recent,
+                show_status,
+                wallpaper_mode,
+                wallpaper_preset,
+                wallpaper_color,
+                wallpaper_dim,
+                wallpaper_blur,
+                tiles_source,
+                tile_style,
+                tile_columns,
+                header_mode,
+                clock_24h,
+                greeting,
+                layout_align,
+            } => {
+                if let Some(v) = show_search {
+                    self.session.settings.newtab_show_search = v;
+                }
+                if let Some(v) = show_shortcuts {
+                    self.session.settings.newtab_show_shortcuts = v;
+                }
+                if let Some(v) = show_recent {
+                    self.session.settings.newtab_show_recent = v;
+                }
+                if let Some(v) = show_status {
+                    self.session.settings.newtab_show_status = v;
+                }
+                if let Some(mode) = wallpaper_mode {
+                    if mode == NewTabWallpaperMode::CustomImage
+                        && !has_custom_wallpaper_file(&self.data_dir)
+                    {
+                        // Keep current mode if no image has been uploaded yet.
+                    } else {
+                        self.session.settings.newtab_wallpaper_mode = mode;
+                    }
+                }
+                if let Some(preset) = wallpaper_preset {
+                    self.session.settings.newtab_wallpaper_preset =
+                        normalize_newtab_wallpaper_preset(&preset);
+                }
+                if let Some(color) = wallpaper_color {
+                    if let Some(clean) = normalize_newtab_wallpaper_color(&color) {
+                        self.session.settings.newtab_wallpaper_color = clean;
+                    }
+                }
+                if let Some(dim) = wallpaper_dim {
+                    self.session.settings.newtab_wallpaper_dim = dim.min(80);
+                }
+                if let Some(blur) = wallpaper_blur {
+                    self.session.settings.newtab_wallpaper_blur = blur.min(24);
+                }
+                if let Some(src) = tiles_source {
+                    if src == NewTabTilesSource::Custom
+                        && self.session.settings.newtab_tiles.is_empty()
+                    {
+                        let bm_pairs: Vec<(String, String)> = self
+                            .places
+                            .bookmarks
+                            .iter()
+                            .take(8)
+                            .map(|b| (b.title.clone(), b.url.clone()))
+                            .collect();
+                        self.session.settings.ensure_custom_tiles_seeded(&bm_pairs);
+                    }
+                    self.session.settings.newtab_tiles_source = src;
+                }
+                if let Some(style) = tile_style {
+                    self.session.settings.newtab_tile_style = style;
+                }
+                if let Some(cols) = tile_columns {
+                    self.session.settings.newtab_tile_columns = cols.clamp(3, 6);
+                }
+                if let Some(hm) = header_mode {
+                    self.session.settings.newtab_header_mode = hm;
+                }
+                if let Some(c24) = clock_24h {
+                    self.session.settings.newtab_clock_24h = c24;
+                }
+                if let Some(gr) = greeting {
+                    self.session.settings.newtab_greeting = normalize_newtab_greeting(&gr);
+                }
+                if let Some(align) = layout_align {
+                    self.session.settings.newtab_layout_align = align;
+                }
+                self.newtab_status = None;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::SetNewTabWallpaperImage { data_base64 } => {
+                let raw = data_base64
+                    .split_once(',')
+                    .map(|(_, b64)| b64)
+                    .unwrap_or(&data_base64)
+                    .trim();
+                match BASE64_STANDARD.decode(raw) {
+                    Ok(bytes) => match save_custom_wallpaper_file(&self.data_dir, &bytes) {
+                        Ok(()) => {
+                            self.newtab_wallpaper_version =
+                                self.newtab_wallpaper_version.saturating_add(1).max(1);
+                            self.session.settings.newtab_wallpaper_mode =
+                                NewTabWallpaperMode::CustomImage;
+                            self.newtab_status =
+                                Some("Image de fond enregistrée.".to_string());
+                            self.save_session();
+                        }
+                        Err(err) => {
+                            self.newtab_status = Some(err);
+                        }
+                    },
+                    Err(_) => {
+                        self.newtab_status =
+                            Some("Fichier image invalide ou corrompu.".to_string());
+                    }
+                }
+                self.push_ui_state_all();
+            }
+            FromUi::RemoveNewTabWallpaperImage => {
+                remove_custom_wallpaper_file(&self.data_dir);
+                self.newtab_wallpaper_version = 0;
+                if self.session.settings.newtab_wallpaper_mode == NewTabWallpaperMode::CustomImage {
+                    self.session.settings.newtab_wallpaper_mode = NewTabWallpaperMode::None;
+                }
+                self.newtab_status = Some("Image de fond supprimée.".to_string());
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::AddNewTabTile {
+                title,
+                url,
+                icon,
+                color,
+            } => {
+                if self.session.settings.newtab_tiles_source == NewTabTilesSource::Auto
+                    && self.session.settings.newtab_tiles.is_empty()
+                {
+                    let bm_pairs: Vec<(String, String)> = self
+                        .places
+                        .bookmarks
+                        .iter()
+                        .take(8)
+                        .map(|b| (b.title.clone(), b.url.clone()))
+                        .collect();
+                    self.session.settings.ensure_custom_tiles_seeded(&bm_pairs);
+                }
+                if self
+                    .session
+                    .settings
+                    .add_newtab_tile(title, url, icon, color)
+                    .is_some()
+                {
+                    self.newtab_status = None;
+                    self.save_session();
+                } else {
+                    self.newtab_status = Some(
+                        "Impossible d'ajouter la tuile (URL invalide ou limite atteinte)."
+                            .to_string(),
+                    );
+                }
+                self.push_ui_state_all();
+            }
+            FromUi::UpdateNewTabTile {
+                id,
+                title,
+                url,
+                icon,
+                color,
+            } => {
+                if self
+                    .session
+                    .settings
+                    .update_newtab_tile(id, title, url, icon, color)
+                {
+                    self.newtab_status = None;
+                    self.save_session();
+                } else {
+                    self.newtab_status = Some("URL de tuile invalide.".to_string());
+                }
+                self.push_ui_state_all();
+            }
+            FromUi::RemoveNewTabTile { id } => {
+                if self.session.settings.remove_newtab_tile(id) {
+                    self.newtab_status = None;
+                    self.save_session();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::ReorderNewTabTile { id, target_index } => {
+                if self.session.settings.reorder_newtab_tile(id, target_index) {
+                    self.newtab_status = None;
+                    self.save_session();
+                    self.push_ui_state_all();
+                }
+            }
+            FromUi::ImportBookmarksToNewTabTiles => {
+                let bm_pairs: Vec<(String, String)> = self
+                    .places
+                    .bookmarks
+                    .iter()
+                    .map(|b| (b.title.clone(), b.url.clone()))
+                    .collect();
+                let count = self
+                    .session
+                    .settings
+                    .import_bookmarks_to_newtab_tiles(&bm_pairs);
+                self.newtab_status = Some(if count > 0 {
+                    format!("{count} favori(s) ajouté(s) aux tuiles.")
+                } else {
+                    "Aucun nouveau favori à importer.".to_string()
+                });
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::ResetNewTabCustomization => {
+                self.session.settings.reset_newtab_customization();
+                remove_custom_wallpaper_file(&self.data_dir);
+                self.newtab_wallpaper_version = 0;
+                self.newtab_status = Some("Page Nouvel onglet réinitialisée.".to_string());
                 self.save_session();
                 self.push_ui_state_all();
             }
@@ -6183,6 +6521,9 @@ impl BrowserRuntime {
             }
             FromUi::ResetSettings => {
                 self.session.settings = BrowserSettings::default();
+                remove_custom_wallpaper_file(&self.data_dir);
+                self.newtab_wallpaper_version = 0;
+                self.newtab_status = None;
                 self.sync_download_dir_shared();
                 self.apply_theme_all();
                 self.apply_webview_settings_all();
@@ -7055,6 +7396,12 @@ fn main() -> wry::Result<()> {
         next_download_id,
         download_status: None,
         settings_status: None,
+        newtab_wallpaper_version: if has_custom_wallpaper_file(&data_dir) {
+            1
+        } else {
+            0
+        },
+        newtab_status: None,
         detected_profiles: Vec::new(),
         import_in_progress: false,
         last_import_report: None,
@@ -7669,4 +8016,53 @@ fn main() -> wry::Result<()> {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod wallpaper_tests {
+    use super::*;
+
+    #[test]
+    fn wallpaper_format_detection_and_disk_lifecycle() {
+        let png = b"\x89PNG\r\n\x1a\n00000000";
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let webp = b"RIFF1234WEBP0000";
+        let gif = b"GIF89a00000000";
+        let avif = b"\x00\x00\x00\x1cftypavif0000";
+
+        assert_eq!(detect_wallpaper_image_format(png), Some(("png", "image/png")));
+        assert_eq!(detect_wallpaper_image_format(&jpg), Some(("jpg", "image/jpeg")));
+        assert_eq!(detect_wallpaper_image_format(webp), Some(("webp", "image/webp")));
+        assert_eq!(detect_wallpaper_image_format(gif), Some(("gif", "image/gif")));
+        assert_eq!(detect_wallpaper_image_format(avif), Some(("avif", "image/avif")));
+        assert_eq!(detect_wallpaper_image_format(b"not-an-image-at-all"), None);
+        assert_eq!(detect_wallpaper_image_format(b"short"), None);
+
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("chromanion-wp-test-{unique}"));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert!(!has_custom_wallpaper_file(&dir));
+        assert!(save_custom_wallpaper_file(&dir, b"not-valid-image-bytes").is_err());
+        assert!(save_custom_wallpaper_file(&dir, png).is_ok());
+        assert!(has_custom_wallpaper_file(&dir));
+        let (mime, bytes) = read_custom_wallpaper_file(&dir).unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(bytes, png);
+
+        // Replacing PNG with JPEG removes old PNG file cleanly
+        assert!(save_custom_wallpaper_file(&dir, &jpg).is_ok());
+        assert!(!dir.join("newtab-wallpaper.png").exists());
+        assert!(dir.join("newtab-wallpaper.jpg").is_file());
+        let (mime2, bytes2) = read_custom_wallpaper_file(&dir).unwrap();
+        assert_eq!(mime2, "image/jpeg");
+        assert_eq!(bytes2, jpg);
+
+        remove_custom_wallpaper_file(&dir);
+        assert!(!has_custom_wallpaper_file(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
