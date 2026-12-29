@@ -55,9 +55,15 @@ jobs:
             $minor = [int]$m.Matches[0].Groups[2].Value
             $cargoPatch = [int]$m.Matches[0].Groups[3].Value
 
-            $tags = @(git tag -l "v$major.$minor.*" 2>$null)
+            $allTags = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($t in @(git tag -l)) {
+              if (-not [string]::IsNullOrWhiteSpace($t)) {
+                [void]$allTags.Add($t.Trim())
+              }
+            }
+
             $maxPatch = -1
-            foreach ($t in $tags) {
+            foreach ($t in $allTags) {
               if ($t -match "^v$major\.$minor\.(\d+)$") {
                 $p = [int]$Matches[1]
                 if ($p -gt $maxPatch) { $maxPatch = $p }
@@ -70,7 +76,7 @@ jobs:
               $patch = $maxPatch + 1
             }
 
-            while (git rev-parse -q --verify "refs/tags/v$major.$minor.$patch" 2>$null) {
+            while ($allTags.Contains("v$major.$minor.$patch")) {
               $patch++
             }
             $ver = "$major.$minor.$patch"
@@ -80,6 +86,7 @@ jobs:
           Write-Host "Version de release retenue : $ver (tag $tag)" -ForegroundColor Cyan
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $global:LASTEXITCODE = 0
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -109,6 +116,9 @@ jobs:
           if (-not $iscc) {
             Write-Host "Installation d'Inno Setup 6 via Chocolatey..." -ForegroundColor Yellow
             choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "choco install innosetup a échoué (code $LASTEXITCODE)"
+            }
           } else {
             Write-Host "Inno Setup détecté : $iscc" -ForegroundColor Green
           }
@@ -133,12 +143,13 @@ jobs:
           VER: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $prevTag = (git tag -l "v*" --sort=-v:refname | Select-Object -First 1)
           if ($prevTag) {
-            $commits = @(git log "$prevTag..HEAD" --pretty=format:"- %s (%h)" --no-merges)
+            $commits = @(git -c core.quotepath=false log "$prevTag..HEAD" --pretty=format:"- %s (%h)" --no-merges)
             $rangeLine = "Changements depuis ``$prevTag`` :"
           } else {
-            $commits = @(git log -n 25 --pretty=format:"- %s (%h)" --no-merges)
+            $commits = @(git -c core.quotepath=false log -n 25 --pretty=format:"- %s (%h)" --no-merges)
             $rangeLine = "Changements inclus :"
           }
           if (-not $commits -or $commits.Count -eq 0) {
