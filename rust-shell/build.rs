@@ -6,14 +6,36 @@ use std::path::{Component, Path, PathBuf};
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const APP_ICON_ID: u16 = 1;
+const DEFAULT_UPDATE_REPO: &str = "Seapalm-pro/chromanion";
 
 const SHELL_UI_ROOT: &str = "src/ui/shell";
 
 fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
 
+    emit_build_metadata();
     assemble_shell_ui(&out_dir);
     embed_windows_app_icon(&out_dir);
+}
+
+fn emit_build_metadata() {
+    println!("cargo:rerun-if-env-changed=CHROMANION_APP_VERSION");
+    println!("cargo:rerun-if-env-changed=CHROMANION_UPDATE_REPO");
+
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
+    let raw_version = env::var("CHROMANION_APP_VERSION")
+        .ok()
+        .map(|v| v.trim().trim_start_matches(['v', 'V']).to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or(pkg_version);
+    println!("cargo:rustc-env=CHROMANION_VERSION={raw_version}");
+
+    let raw_repo = env::var("CHROMANION_UPDATE_REPO")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && v.contains('/'))
+        .unwrap_or_else(|| DEFAULT_UPDATE_REPO.to_string());
+    println!("cargo:rustc-env=CHROMANION_UPDATE_REPO={raw_repo}");
 }
 
 /// Assemble the modular UI files under `src/ui/shell/` into `$OUT_DIR/shell.html`.

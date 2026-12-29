@@ -696,6 +696,29 @@
     body.className = "menu-body";
     const sc = (action, fb = "") => shortcutLabel(state, action, fb);
 
+    // 0. Self-Updater banner row (only when an update is available or ready)
+    const upd = state.app_update || {};
+    if (!state.is_private && upd.phase === "ready_to_install") {
+      addRow(body, {
+        icon: "download",
+        label: `Mettre à jour Chromanion (v${upd.available_version || ""})`,
+        hint: "Redémarrer",
+        badge: "Prêt",
+        onClick: () => closeAndSend({ cmd: "install_app_update" }),
+      });
+      addDivider(body);
+    } else if (!state.is_private && (upd.phase === "available" || upd.phase === "downloading")) {
+      addRow(body, {
+        icon: "download",
+        label: upd.phase === "downloading"
+          ? `Téléchargement v${upd.available_version || ""}…`
+          : `Mise à jour v${upd.available_version || ""} disponible`,
+        badge: "MAJ",
+        onClick: () => closeAndSend({ cmd: "open_settings", section: "system" }),
+      });
+      addDivider(body);
+    }
+
     // 1. Fenêtres & onglets
     addRow(body, { icon: "plus", label: "Nouvel onglet", kbd: sc("new_tab", "Ctrl+T"), onClick: () => closeAndSend({ cmd: "new_tab" }) });
     addRow(body, { icon: "window", label: "Nouvelle fenêtre", kbd: sc("new_window", "Ctrl+N"), onClick: () => closeAndSend({ cmd: "new_window", private: false }) });

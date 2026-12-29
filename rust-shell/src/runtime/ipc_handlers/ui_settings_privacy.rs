@@ -1156,6 +1156,40 @@ impl BrowserRuntime {
                 });
                 self.push_ui_state_all();
             }
+            FromUi::CheckAppUpdates => {
+                self.start_app_update_check(true);
+            }
+            FromUi::DownloadAppUpdate => {
+                self.start_app_update_download();
+            }
+            FromUi::InstallAppUpdate => {
+                if self.trigger_app_update_install() {
+                    return true;
+                }
+            }
+            FromUi::SetAppUpdatePrefs {
+                auto_check,
+                auto_download,
+            } => {
+                self.session.settings.auto_check_updates = auto_check;
+                self.session.settings.auto_download_updates = auto_download;
+                self.save_session();
+                self.push_ui_state_all();
+            }
+            FromUi::OpenReleaseNotes => {
+                let url = self
+                    .updater
+                    .available_release
+                    .as_ref()
+                    .map(|r| r.release_url.clone())
+                    .unwrap_or_else(releases_page_url);
+                if let Some(ws_id) = self.session.window(win_id).map(|w| w.active_workspace_id) {
+                    let (_, m) = self.session.open_tab(win_id, ws_id, url, false);
+                    self.apply_mutation(win_id, m);
+                    self.push_ui_state_all();
+                    self.save_session();
+                }
+            }
             _ => unreachable!("routed exclusively by ipc_handlers::handle_ui_command"),
         }
         false

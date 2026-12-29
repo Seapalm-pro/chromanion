@@ -71,6 +71,7 @@
     // Importer des données
     { id: "browser_import", section: "import", title: "Importer depuis un autre navigateur", hint: "Importer directement favoris, historique, cookies, onglets et téléchargements depuis Chrome, Firefox ou Opera GX.", keywords: "importer navigateur chrome firefox opera gx edge brave cookies historique favoris onglets migration profil" },
     // Profil & Système
+    { id: "app_updates", section: "system", title: "Mises à jour automatiques de Chromanion", hint: "Vérifie GitHub Releases, télécharge l'installateur vérifié SHA-256 et met à jour Chromanion.", keywords: "mise a jour update version github release telecharger installer auto updater" },
     { id: "default_browser", section: "system", title: "Navigateur par défaut Windows", hint: "Ouvre les paramètres Windows « Applications par défaut ».", keywords: "navigateur defaut windows applications par defaut association" },
     { id: "bookmarks_portability", section: "system", title: "Importer / Exporter les favoris (HTML)", hint: "Compatible avec Chrome, Edge, Firefox, Brave et Opera.", keywords: "importer exporter favoris bookmarks html chrome edge firefox" },
     { id: "settings_portability", section: "system", title: "Sauvegarder / Restaurer les paramètres (JSON)", hint: "Exporte ou importe la configuration complète de Chromanion.", keywords: "sauvegarder restaurer exporter importer parametres json backup" },
@@ -380,7 +381,9 @@
       return `imp|run:${!!state.import_in_progress}|rep:${repSig}|bp:${bpSig}|bpl:${browserProfilesLoaded}|bps:${browserProfilesScanning}|sel:${selectedImportProfileId || ""}|cust:${importCustomOpen}|cb:${importCustomBrowser}|opt:${JSON.stringify(importDraft)}|msg:${state.settings_status || ""}`;
     }
     if (settingsSection === "system") {
-      return `sys|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
+      const upd = state.app_update || {};
+      const updSig = `${upd.phase || ""}:${upd.available_version || ""}:${upd.bytes_downloaded || 0}:${upd.total_bytes || 0}:${upd.last_check_at || 0}:${upd.status_message || ""}:${upd.error_message || ""}:${s.auto_check_updates !== false}:${s.auto_download_updates !== false}`;
+      return `sys|upd:${updSig}|dir:${state.data_dir || ""}|wv2:${state.webview2_version || ""}|bm:${(state.bookmarks || []).length}|hc:${state.history_count || 0}|fc:${state.favicon_cache_count || 0}|ec:${(state.extensions || []).length}|cr:${confirmResetSettings}|msg:${state.settings_status || ""}`;
     }
     return settingsSection;
   }

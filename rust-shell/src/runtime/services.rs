@@ -1268,4 +1268,282 @@ impl BrowserRuntime {
             let _ = inst.shell_webview.evaluate_script(&script);
         }
     }
+
+    // =========================================================================
+    // Native Self-Updater (GitHub Releases + Inno Setup)
+    // =========================================================================
+
+    pub(in crate::runtime) fn start_app_update_check(&mut self, manual: bool) {
+        if self.updater.check_in_flight || self.updater.download_in_flight {
+            return;
+        }
+        self.updater.check_in_flight = true;
+        self.updater.error_message = None;
+        if manual || self.updater.phase != UpdaterPhase::ReadyToInstall {
+            self.updater.phase = UpdaterPhase::Checking;
+            self.updater.status_message = Some("Recherche de mises à jour sur GitHub…".to_string());
+        }
+        if manual {
+            self.push_ui_state_all();
+        }
+        let current = current_app_version();
+        let proxy = self.proxy.clone();
+        std::thread::Builder::new()
+            .name("chromanion-app-update-check".into())
+            .spawn(move || {
+                let result = check_for_updates(&current);
+                let _ = proxy.send_event(UserEvent::AppUpdateChecked { manual, result });
+            })
+            .ok();
+    }
+
+    pub(in crate::runtime) fn maybe_schedule_auto_app_update(&mut self) {
+        if !self.session.settings.auto_check_updates
+            || self.updater.check_in_flight
+            || self.updater.download_in_flight
+        {
+            return;
+        }
+        let force_test = std::env::var("CHROMANION_UPDATER_AUTO_CHECK_TEST")
+            .ok()
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if self.headless && !force_test {
+            return;
+        }
+        if std::env::var("CHROMANION_SHELL_DISABLE_APP_AUTO_UPDATE")
+            .ok()
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        // Respect strict zero-network-before-focus invariant
+        if !self
+            .windows
+            .values()
+            .any(|w| !w.is_private && w.has_ever_focused)
+        {
+            return;
+        }
+        let min_uptime = if force_test {
+            Duration::from_millis(150)
+        } else {
+            Duration::from_secs(4)
+        };
+        if self.startup_instant.elapsed() < min_uptime {
+            return;
+        }
+        if self.updater.needs_auto_check() {
+            self.start_app_update_check(false);
+        }
+    }
+
+    pub(in crate::runtime) fn start_app_update_download(&mut self) {
+        if self.updater.download_in_flight {
+            return;
+        }
+        let Some(release) = self.updater.available_release.clone() else {
+            self.updater.error_message =
+                Some("Aucune mise à jour disponible à télécharger.".to_string());
+            self.push_ui_state_all();
+            return;
+        };
+        self.updater.download_in_flight = true;
+        self.updater.phase = UpdaterPhase::Downloading;
+        self.updater.bytes_downloaded = 0;
+        self.updater.total_bytes = release.installer_size;
+        self.updater.error_message = None;
+        self.updater.status_message = Some(format!(
+            "Téléchargement de Chromanion v{}…",
+            release.version
+        ));
+        self.push_ui_state_all();
+
+        let updates_dir = self.updater.updates_dir.clone();
+        let proxy = self.proxy.clone();
+        let progress_proxy = self.proxy.clone();
+        std::thread::Builder::new()
+            .name("chromanion-app-update-dl".into())
+            .spawn(move || {
+                let result = download_release_installer(&release, &updates_dir, |bytes, total| {
+                    let _ = progress_proxy
+                        .send_event(UserEvent::AppUpdateDownloadProgress { bytes, total });
+                });
+                let _ = proxy.send_event(UserEvent::AppUpdateDownloaded { result });
+            })
+            .ok();
+    }
+
+    pub(in crate::runtime) fn handle_app_update_checked(
+        &mut self,
+        manual: bool,
+        result: Result<UpdateCheckOutcome, String>,
+    ) {
+        self.updater.check_in_flight = false;
+        self.updater.meta.last_check_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        match result {
+            Ok(UpdateCheckOutcome::UpToDate) => {
+                self.updater.phase = UpdaterPhase::UpToDate;
+                self.updater.available_release = None;
+                self.updater.error_message = None;
+                self.updater.status_message = Some(format!(
+                    "Chromanion est à jour (v{}).",
+                    current_app_version()
+                ));
+                self.updater.save_meta();
+            }
+            Ok(UpdateCheckOutcome::NoReleaseYet) => {
+                self.updater.phase = UpdaterPhase::UpToDate;
+                self.updater.available_release = None;
+                self.updater.error_message = None;
+                if manual {
+                    self.updater.status_message =
+                        Some("Aucune release publiée sur GitHub pour l'instant.".to_string());
+                } else {
+                    self.updater.status_message = None;
+                }
+                self.updater.save_meta();
+            }
+            Ok(UpdateCheckOutcome::UpdateAvailable(release)) => {
+                let ver = release.version.clone();
+                let already_ready = self.updater.downloaded_installer.as_ref().is_some_and(|p| {
+                    p.is_file()
+                        && self.updater.meta.downloaded_version.as_deref() == Some(ver.as_str())
+                });
+                self.updater.available_release = Some(release.clone());
+                self.updater.meta.last_release = Some(release);
+                self.updater.error_message = None;
+                if already_ready {
+                    self.updater.phase = UpdaterPhase::ReadyToInstall;
+                    self.updater.status_message = Some(format!(
+                        "Chromanion v{ver} est prêt à être installé."
+                    ));
+                    self.updater.save_meta();
+                } else {
+                    self.updater.phase = UpdaterPhase::Available;
+                    self.updater.status_message = Some(format!(
+                        "Nouvelle version disponible : Chromanion v{ver}."
+                    ));
+                    self.updater.save_meta();
+                    if self.session.settings.auto_download_updates {
+                        self.start_app_update_download();
+                        return;
+                    }
+                }
+            }
+            Err(err) => {
+                self.updater.error_message = Some(err.clone());
+                if manual {
+                    self.updater.phase = UpdaterPhase::Error;
+                    self.updater.status_message = Some(err);
+                } else if self.updater.phase == UpdaterPhase::Checking {
+                    self.updater.phase = UpdaterPhase::Idle;
+                    self.updater.status_message = None;
+                }
+                self.updater.save_meta();
+            }
+        }
+        self.push_ui_state_all();
+    }
+
+    pub(in crate::runtime) fn handle_app_update_downloaded(
+        &mut self,
+        result: Result<UpdateDownloadResult, String>,
+    ) -> bool {
+        self.updater.download_in_flight = false;
+        match result {
+            Ok(dl) => {
+                self.updater.phase = UpdaterPhase::ReadyToInstall;
+                self.updater.bytes_downloaded = dl.bytes;
+                self.updater.total_bytes = Some(dl.bytes);
+                self.updater.downloaded_installer = Some(dl.installer_path.clone());
+                self.updater.error_message = None;
+                self.updater.status_message = Some(format!(
+                    "Chromanion v{} téléchargé et vérifié (SHA-256). Redémarrez pour installer.",
+                    dl.version
+                ));
+                self.updater.meta.downloaded_version = Some(dl.version);
+                self.updater.meta.downloaded_path =
+                    Some(dl.installer_path.to_string_lossy().to_string());
+                self.updater.meta.downloaded_sha256 = Some(dl.sha256);
+                self.updater.save_meta();
+                self.push_ui_state_all();
+
+                let auto_install_test = std::env::var("CHROMANION_UPDATER_AUTO_INSTALL_TEST")
+                    .ok()
+                    .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                    .unwrap_or(false);
+                if auto_install_test {
+                    return self.trigger_app_update_install();
+                }
+            }
+            Err(err) => {
+                self.updater.phase = UpdaterPhase::Error;
+                self.updater.error_message = Some(err.clone());
+                self.updater.status_message = Some(err);
+                self.updater.save_meta();
+                self.push_ui_state_all();
+            }
+        }
+        false
+    }
+
+    pub(in crate::runtime) fn trigger_app_update_install(&mut self) -> bool {
+        let Some(installer_path) = self.updater.downloaded_installer.clone() else {
+            self.updater.error_message =
+                Some("Aucun installateur téléchargé prêt à être lancé.".to_string());
+            self.updater.phase = UpdaterPhase::Error;
+            self.push_ui_state_all();
+            return false;
+        };
+        let expected_sha = self
+            .updater
+            .meta
+            .downloaded_sha256
+            .clone()
+            .or_else(|| {
+                self.updater
+                    .available_release
+                    .as_ref()
+                    .and_then(|r| r.expected_sha256.clone())
+            });
+
+        self.updater.phase = UpdaterPhase::Installing;
+        self.updater.status_message =
+            Some("Lancement de l'installateur Chromanion…".to_string());
+        self.updater.save_meta();
+
+        // Persist everything cleanly before handing off to Inno Setup.
+        self.flush_dirty_persistence();
+        self.save_session();
+        self.save_bookmarks();
+        self.save_downloads();
+
+        match launch_installer_for_update(
+            &installer_path,
+            expected_sha.as_deref(),
+            self.updater.install_scope,
+            &self.updater.updates_dir,
+        ) {
+            Ok(()) => {
+                // Release single-instance guard so the relaunched updated browser takes over immediately.
+                self._single_instance_guard = None;
+                self.windows.clear();
+                self.tao_to_win.clear();
+                true
+            }
+            Err(err) => {
+                self.updater.phase = UpdaterPhase::Error;
+                self.updater.error_message = Some(err.clone());
+                self.updater.status_message = Some(err);
+                self.push_ui_state_all();
+                false
+            }
+        }
+    }
 }

@@ -293,6 +293,7 @@ pub(crate) fn run() -> wry::Result<()> {
         import_in_progress: false,
         last_import_report: None,
         os_registration: query_os_registration_status(),
+        updater: AppUpdaterState::load(&data_dir),
         _single_instance_guard: single_instance_guard,
         webview2_version: webview2_runtime_version(),
         data_dir,
@@ -1461,6 +1462,21 @@ impl BrowserRuntime {
                 self.adblock.apply_built_engine(result);
                 self.sync_adblock_scripts_and_cosmetics_all();
                 self.push_ui_state_all();
+            }
+            UserEvent::AppUpdateChecked { manual, result } => {
+                self.handle_app_update_checked(manual, result);
+            }
+            UserEvent::AppUpdateDownloadProgress { bytes, total } => {
+                self.updater.bytes_downloaded = bytes;
+                if total.is_some() {
+                    self.updater.total_bytes = total;
+                }
+                self.push_ui_state_all();
+            }
+            UserEvent::AppUpdateDownloaded { result } => {
+                if self.handle_app_update_downloaded(result) {
+                    return true;
+                }
             }
             UserEvent::TabAudioChanged { tab_id, playing } => {
                 if let Some((win_id, true)) = self.session.set_tab_audible(tab_id, playing) {

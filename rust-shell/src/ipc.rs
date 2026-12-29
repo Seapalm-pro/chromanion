@@ -23,6 +23,7 @@ use crate::state::{
     SessionState, SplitDropAction, SplitLayoutKind, StartupBehavior, TabLoadState, ThemePreference,
     TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
 };
+use crate::updater::{current_app_version, UiUpdateState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -976,6 +977,15 @@ pub enum FromUi {
         tab_id: u64,
     },
     PauseAllMedia,
+    // Native Self-Updater (GitHub Releases + Inno Setup)
+    CheckAppUpdates,
+    DownloadAppUpdate,
+    InstallAppUpdate,
+    SetAppUpdatePrefs {
+        auto_check: bool,
+        auto_download: bool,
+    },
+    OpenReleaseNotes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1346,6 +1356,7 @@ pub struct UiSnapshot {
     pub favicon_cache_count: usize,
     pub data_dir: String,
     pub app_version: String,
+    pub app_update: UiUpdateState,
     pub webview2_version: String,
     pub settings_status: Option<String>,
     pub newtab_has_custom_wallpaper: bool,
@@ -1433,6 +1444,7 @@ impl UiSnapshot {
         adblock: &AdblockRuntime,
         adblock_updating: bool,
         adblock_status: Option<&str>,
+        app_update: UiUpdateState,
     ) -> Option<Self> {
         let win = session.window(win_id)?;
         let now = Instant::now();
@@ -1820,7 +1832,8 @@ impl UiSnapshot {
             history_count: places.history.len(),
             favicon_cache_count: favicons.cached_origin_count(),
             data_dir: data_dir.to_string(),
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            app_version: current_app_version(),
+            app_update,
             webview2_version: webview2_version.to_string(),
             settings_status: settings_status.map(|s| s.to_string()),
             newtab_has_custom_wallpaper: !win.is_private && newtab_has_custom_wallpaper,

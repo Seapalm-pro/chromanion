@@ -1,18 +1,26 @@
 ; Chromanion — Installateur Windows (Inno Setup 6)
 ; Enregistre Chromanion comme navigateur Windows officiel (RegisteredApplications,
-; Clients\StartMenuInternet, ProgIDs http/https/.html/.pdf, OpenWithProgids, App Paths).
+; Clients\StartMenuInternet, ProgIDs http/https/.html/.pdf, OpenWithProgids, App Paths)
+; et supporte la mise à jour silencieuse avec relance automatique (/SILENT /RELAUNCH).
 ;
 ; Compilation :
 ;   powershell -ExecutionPolicy Bypass -File rust-shell\installer\build-installer.ps1
 ; ou directement :
-;   iscc /DAppVersion=0.1.0 rust-shell\installer\chromanion.iss
+;   iscc /DAppVersion=0.1.0 /DAppVersionNumeric=0.1.0.0 rust-shell\installer\chromanion.iss
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
 
+#ifndef AppVersionNumeric
+  #define AppVersionNumeric "0.1.0.0"
+#endif
+
 #define AppName "Chromanion"
-#define AppPublisher "Chromanion"
+#define AppPublisher "Seapalm"
+#define AppPublisherURL "https://github.com/Seapalm-pro/chromanion"
+#define AppSupportURL "https://github.com/Seapalm-pro/chromanion/issues"
+#define AppUpdatesURL "https://github.com/Seapalm-pro/chromanion/releases"
 #define AppExeName "chromanion-shell.exe"
 #define AppUserModelId "Chromanion.Browser"
 #define AppDescription "Navigateur web léger avec espaces de travail, chargement différé et extensions Chrome."
@@ -26,7 +34,15 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL={#AppPublisherURL}
+AppSupportURL={#AppSupportURL}
+AppUpdatesURL={#AppUpdatesURL}
 AppComments={#AppDescription}
+VersionInfoVersion={#AppVersionNumeric}
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription={#AppDescription}
+VersionInfoProductName={#AppName}
+VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -45,6 +61,7 @@ SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
 CloseApplications=yes
+CloseApplicationsFilter={#AppExeName}
 RestartApplications=yes
 
 [Languages]
@@ -163,11 +180,34 @@ Root: HKA; Subkey: "Software\Clients\StartMenuInternet\{#AppName}\Capabilities\F
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\Clients\StartMenuInternet\{#AppName}\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
+; Lancement interactif (hors mode silencieux)
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+; Relance automatique lors d'une mise à jour silencieuse déclenchée par Chromanion (/SILENT /RELAUNCH)
+Filename: "{app}\{#AppExeName}"; Flags: nowait postinstall; Check: ShouldRelaunchAfterSilentUpdate
 Filename: "explorer.exe"; Parameters: "ms-settings:defaultapps?registeredAppUser={#AppName}"; Description: "{cm:OpenDefaultAppsAfterInstall}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsAdminInstallMode
 Filename: "explorer.exe"; Parameters: "ms-settings:defaultapps?registeredAppMachine={#AppName}"; Description: "{cm:OpenDefaultAppsAfterInstall}"; Flags: nowait postinstall skipifsilent unchecked; Check: IsAdminInstallMode
 
 [Code]
+function HasCmdLineParam(const Param: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), Param) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function ShouldRelaunchAfterSilentUpdate(): Boolean;
+begin
+  Result := WizardSilent and HasCmdLineParam('/RELAUNCH');
+end;
+
 function IsWebView2Installed(): Boolean;
 var
   Ver: String;
@@ -181,7 +221,7 @@ end;
 function InitializeSetup(): Boolean;
 begin
   Result := True;
-  if not IsWebView2Installed() then
+  if not WizardSilent and not IsWebView2Installed() then
   begin
     if MsgBox(ExpandConstant('{cm:WebView2Missing}'), mbConfirmation, MB_YESNO) = IDNO then
       Result := False;

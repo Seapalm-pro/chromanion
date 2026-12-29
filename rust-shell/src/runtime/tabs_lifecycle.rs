@@ -700,9 +700,11 @@ impl BrowserRuntime {
             self.push_media_hub_state_all();
         }
 
-        // 5. Periodically check for Chrome Web Store extension updates & adblock list updates (if enabled & focused)
+        // 5. Periodically check for Chrome Web Store extension updates, adblock list updates
+        //    and Chromanion app releases (if enabled & focused)
         self.maybe_schedule_auto_extension_update();
         self.maybe_schedule_auto_adblock_update();
+        self.maybe_schedule_auto_app_update();
     }
 
     pub(in crate::runtime) fn apply_mutation(&mut self, win_id: u64, mutation: StateMutation) {

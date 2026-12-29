@@ -1270,6 +1270,11 @@ pub struct BrowserSettings {
     pub clear_on_exit_cache: bool,
     #[serde(default = "default_true")]
     pub auto_update_extensions: bool,
+    // Native self-updater (GitHub Releases + Inno Setup)
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_download_updates: bool,
     // Native Rust Ad & Tracker Blocker (EasyList / EasyPrivacy / Liste FR)
     #[serde(default = "default_true")]
     pub adblock_enabled: bool,
@@ -1430,6 +1435,8 @@ impl Default for BrowserSettings {
             clear_on_exit_cookies: false,
             clear_on_exit_cache: false,
             auto_update_extensions: true,
+            auto_check_updates: true,
+            auto_download_updates: true,
             adblock_enabled: true,
             adblock_easylist: true,
             adblock_easyprivacy: true,

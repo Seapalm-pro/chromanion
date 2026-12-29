@@ -133,6 +133,10 @@ use crate::state::{
     DEFAULT_SEARCH_TEMPLATE, HISTORY_URL, NEWTAB_URL, PASSWORDS_URL, TASKS_URL,
 };
 use crate::tab_drag_ghost::{GhostAction, GhostAppearance, TabDragGhost};
+use crate::updater::{
+    check_for_updates, current_app_version, download_release_installer, launch_installer_for_update,
+    releases_page_url, AppUpdaterState, UpdateCheckOutcome, UpdateDownloadResult, UpdaterPhase,
+};
 use crate::webview_settings::{
     apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
     attach_devtools_accelerator_handler, attach_webview2_accelerator_handler,
@@ -424,6 +428,17 @@ enum UserEvent {
         result: AdblockEngineBuildResult,
         from_update: bool,
     },
+    AppUpdateChecked {
+        manual: bool,
+        result: Result<UpdateCheckOutcome, String>,
+    },
+    AppUpdateDownloadProgress {
+        bytes: u64,
+        total: Option<u64>,
+    },
+    AppUpdateDownloaded {
+        result: Result<UpdateDownloadResult, String>,
+    },
     PersistenceFlushTick,
     MemorySaverTick,
 }
@@ -651,6 +666,7 @@ struct BrowserRuntime {
     import_in_progress: bool,
     last_import_report: Option<ImportReport>,
     os_registration: OsRegistrationStatus,
+    updater: AppUpdaterState,
     _single_instance_guard: Option<SingleInstanceGuard>,
     webview2_version: String,
     data_dir: PathBuf,

@@ -1,0 +1,66 @@
+name: CI Chromanion (Windows)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - "rust-shell/**"
+      - ".github/workflows/**"
+  push:
+    branches:
+      - dev
+    paths:
+      - "rust-shell/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromanion-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Cargo test, Release build & Installer check
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-shell
+
+      - name: Run Rust unit tests
+        working-directory: rust-shell
+        run: cargo test
+
+      - name: Build release binary
+        working-directory: rust-shell
+        run: cargo build --release
+
+      - name: Verify Inno Setup installer & Winget manifest generation
+        run: |
+          $iscc = @(
+            (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+          }
+
+          & rust-shell/installer/build-installer.ps1 -SkipCargoBuild -GenerateWinget

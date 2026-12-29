@@ -212,6 +212,18 @@
   document.getElementById("sidebar-sleep-btn").addEventListener("click", () => send({ cmd: "unload_other_tabs" }));
 
   // Toolbar right actions & top-left Chromanion menu buttons (native floating overlay — active tab stays live!)
+  const updatePillEl = document.getElementById("btn-update-pill");
+  if (updatePillEl) {
+    updatePillEl.addEventListener("click", () => {
+      closeOmniboxDropdown(true);
+      const upd = state && state.app_update;
+      if (upd && upd.phase === "ready_to_install") {
+        send({ cmd: "install_app_update" });
+      } else {
+        send({ cmd: "open_settings", section: "system" });
+      }
+    });
+  }
   const splitViewBtnEl = document.getElementById("btn-split-view");
   if (splitViewBtnEl) {
     splitViewBtnEl.addEventListener("click", () => {

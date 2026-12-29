@@ -475,6 +475,30 @@
       scBtnEl.setAttribute("aria-pressed", state.screenshot_open ? "true" : "false");
     }
 
+    // Toolbar Self-Updater pill (hidden unless update available / downloading / ready)
+    const updPillEl = document.getElementById("btn-update-pill");
+    const updPillLbl = document.getElementById("btn-update-pill-label");
+    if (updPillEl && updPillLbl) {
+      const upd = state.app_update || {};
+      const ph = upd.phase || "idle";
+      const showUpd = !state.is_private && (ph === "available" || ph === "downloading" || ph === "ready_to_install");
+      updPillEl.hidden = !showUpd;
+      updPillEl.classList.toggle("ready", ph === "ready_to_install");
+      if (ph === "ready_to_install") {
+        updPillLbl.textContent = `Mettre à jour v${upd.available_version || ""}`;
+        updPillEl.title = `Chromanion v${upd.available_version || ""} est prêt — cliquer pour installer et redémarrer`;
+      } else if (ph === "downloading") {
+        const pct = upd.total_bytes > 0
+          ? Math.min(100, Math.round((upd.bytes_downloaded / upd.total_bytes) * 100))
+          : 0;
+        updPillLbl.textContent = upd.total_bytes > 0 ? `MAJ ${pct} %` : "MAJ…";
+        updPillEl.title = `Téléchargement de Chromanion v${upd.available_version || ""} en cours…`;
+      } else if (ph === "available") {
+        updPillLbl.textContent = `MAJ v${upd.available_version || ""}`;
+        updPillEl.title = `Nouvelle version Chromanion v${upd.available_version || ""} disponible`;
+      }
+    }
+
     // Toolbar Global Media Controller & Picture-in-Picture quick buttons
     const mediaBtnEl = document.getElementById("btn-media-hub");
     const mediaBadgeEl = document.getElementById("media-btn-badge");

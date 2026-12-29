@@ -22,6 +22,7 @@ mod site_info;
 mod state;
 mod tab_drag_ghost;
 mod theme;
+mod updater;
 mod webview_settings;
 
 fn main() -> wry::Result<()> {

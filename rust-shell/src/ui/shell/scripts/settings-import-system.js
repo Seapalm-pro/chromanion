@@ -582,10 +582,195 @@
       container.innerHTML = `
         <div class="page-header">
           <h1 class="page-title">Profil &amp; Système</h1>
-          <p class="page-sub">Données locales, réinitialisation des réglages et informations techniques Chromanion.</p>
+          <p class="page-sub">Mises à jour automatiques, données locales, réinitialisation des réglages et informations techniques Chromanion.</p>
         </div>
       `;
       appendSettingsStatus(container);
+
+      // Group 0: Self-Updater (GitHub Releases + Inno Setup)
+      const upd = state.app_update || {};
+      const updPhase = upd.phase || "idle";
+      const updGroup = document.createElement("div");
+      updGroup.className = "pref-group";
+      updGroup.dataset.settingId = "app_updates";
+
+      const updHead = document.createElement("div");
+      updHead.className = "pref-group-head";
+      updHead.innerHTML = `
+        <div>
+          <h2 class="pref-group-title">Mises à jour de Chromanion</h2>
+          <p class="pref-group-desc">Canal officiel GitHub Releases (${escapeHtml(upd.repo || "Seapalm-pro/chromanion")}) · vérification SHA-256.</p>
+        </div>
+      `;
+      const relNotesBtn = document.createElement("button");
+      relNotesBtn.className = "btn-ghost btn-sm";
+      relNotesBtn.innerHTML = `${iconSvg("externalLink", "icon-xs")}<span>Notes de version</span>`;
+      relNotesBtn.addEventListener("click", () => send({ cmd: "open_release_notes" }));
+      updHead.appendChild(relNotesBtn);
+      updGroup.appendChild(updHead);
+
+      const rUpdMain = document.createElement("div");
+      rUpdMain.className = updPhase === "downloading" || upd.release_notes ? "pref-row stack" : "pref-row";
+
+      const updTop = document.createElement("div");
+      updTop.style.display = "flex";
+      updTop.style.alignItems = "center";
+      updTop.style.justifyContent = "space-between";
+      updTop.style.gap = "12px";
+      updTop.style.width = "100%";
+
+      const updCopy = document.createElement("div");
+      updCopy.className = "pref-row-copy";
+      const updTitleLine = document.createElement("div");
+      updTitleLine.className = "pref-row-label";
+      updTitleLine.style.display = "flex";
+      updTitleLine.style.alignItems = "center";
+      updTitleLine.style.gap = "8px";
+      updTitleLine.style.flexWrap = "wrap";
+      updTitleLine.appendChild(document.createTextNode(`Chromanion v${upd.current_version || state.app_version || "0.1.0"}`));
+
+      const updBadge = document.createElement("span");
+      if (updPhase === "ready_to_install") {
+        updBadge.className = "badge badge-ok";
+        updBadge.textContent = `v${upd.available_version || ""} prête`;
+      } else if (updPhase === "available") {
+        updBadge.className = "badge";
+        updBadge.textContent = `v${upd.available_version || ""} disponible`;
+      } else if (updPhase === "downloading") {
+        const pct = upd.total_bytes > 0
+          ? Math.min(100, Math.round((upd.bytes_downloaded / upd.total_bytes) * 100))
+          : 0;
+        updBadge.className = "badge";
+        updBadge.textContent = upd.total_bytes > 0 ? `Téléchargement ${pct} %` : "Téléchargement…";
+      } else if (updPhase === "checking") {
+        updBadge.className = "badge";
+        updBadge.textContent = "Vérification…";
+      } else if (updPhase === "installing") {
+        updBadge.className = "badge badge-ok";
+        updBadge.textContent = "Installation…";
+      } else if (updPhase === "error") {
+        updBadge.className = "badge";
+        updBadge.textContent = "Erreur";
+      } else {
+        updBadge.className = "badge badge-ok";
+        updBadge.textContent = "À jour";
+      }
+      updTitleLine.appendChild(updBadge);
+
+      const updHint = document.createElement("div");
+      updHint.className = "pref-row-hint";
+      if (upd.error_message && updPhase === "error") {
+        updHint.textContent = upd.error_message;
+      } else if (upd.status_message) {
+        updHint.textContent = upd.status_message;
+      } else if (upd.last_check_at) {
+        const dt = new Date(upd.last_check_at * 1000);
+        updHint.textContent = `Dernière vérification : ${dt.toLocaleString("fr-FR")}`;
+      } else {
+        updHint.textContent = "Vérifie automatiquement les nouvelles releases publiées depuis la branche main.";
+      }
+      updCopy.append(updTitleLine, updHint);
+
+      const updActs = document.createElement("div");
+      updActs.className = "item-actions";
+      if (updPhase === "ready_to_install") {
+        const instBtn = document.createElement("button");
+        instBtn.className = "btn-primary btn-sm";
+        instBtn.dataset.action = "install-app-update";
+        instBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>Installer et redémarrer</span>`;
+        instBtn.addEventListener("click", () => send({ cmd: "install_app_update" }));
+        updActs.appendChild(instBtn);
+      } else if (updPhase === "available") {
+        const dlBtn = document.createElement("button");
+        dlBtn.className = "btn-primary btn-sm";
+        dlBtn.dataset.action = "download-app-update";
+        dlBtn.innerHTML = `${iconSvg("download", "icon-xs")}<span>Télécharger v${escapeHtml(upd.available_version || "")}</span>`;
+        dlBtn.addEventListener("click", () => send({ cmd: "download_app_update" }));
+        updActs.appendChild(dlBtn);
+      }
+      const chkBtn = document.createElement("button");
+      chkBtn.className = updPhase === "available" || updPhase === "ready_to_install" ? "btn-ghost btn-sm" : "btn-secondary btn-sm";
+      chkBtn.dataset.action = "check-app-updates";
+      chkBtn.disabled = updPhase === "checking" || updPhase === "downloading" || updPhase === "installing";
+      chkBtn.innerHTML = `${iconSvg("refresh", "icon-xs")}<span>${updPhase === "checking" ? "Vérification…" : "Rechercher"}</span>`;
+      chkBtn.addEventListener("click", () => send({ cmd: "check_app_updates" }));
+      updActs.appendChild(chkBtn);
+
+      updTop.append(updCopy, updActs);
+      rUpdMain.appendChild(updTop);
+
+      if (updPhase === "downloading") {
+        const pct = upd.total_bytes > 0
+          ? Math.min(100, Math.round((upd.bytes_downloaded / upd.total_bytes) * 100))
+          : 15;
+        const barWrap = document.createElement("div");
+        barWrap.style.width = "100%";
+        barWrap.style.height = "5px";
+        barWrap.style.borderRadius = "99px";
+        barWrap.style.background = "var(--border-strong)";
+        barWrap.style.overflow = "hidden";
+        barWrap.style.marginTop = "6px";
+        const barFill = document.createElement("div");
+        barFill.style.width = `${pct}%`;
+        barFill.style.height = "100%";
+        barFill.style.background = "var(--accent)";
+        barFill.style.transition = "width 160ms ease-out";
+        barWrap.appendChild(barFill);
+        rUpdMain.appendChild(barWrap);
+      }
+
+      if (upd.release_notes && (updPhase === "available" || updPhase === "downloading" || updPhase === "ready_to_install")) {
+        const notesEl = document.createElement("pre");
+        notesEl.style.margin = "8px 0 0 0";
+        notesEl.style.padding = "10px 12px";
+        notesEl.style.borderRadius = "var(--radius-sm)";
+        notesEl.style.background = "var(--bg-subtle)";
+        notesEl.style.border = "1px solid var(--border)";
+        notesEl.style.fontFamily = "var(--font)";
+        notesEl.style.fontSize = "12px";
+        notesEl.style.lineHeight = "1.45";
+        notesEl.style.whiteSpace = "pre-wrap";
+        notesEl.style.maxHeight = "140px";
+        notesEl.style.overflowY = "auto";
+        notesEl.style.width = "100%";
+        notesEl.textContent = upd.release_notes;
+        rUpdMain.appendChild(notesEl);
+      }
+      updGroup.appendChild(rUpdMain);
+
+      // Auto-check toggle
+      const rUpdAutoCheck = document.createElement("div");
+      rUpdAutoCheck.className = "pref-row";
+      rUpdAutoCheck.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Vérifier automatiquement les mises à jour</div>
+          <div class="pref-row-hint">Contrôle en arrière-plan toutes les 6 h après ouverture de la fenêtre (zéro requête avant focus).</div>
+        </div>
+      `;
+      const autoCheckEnabled = state.settings.auto_check_updates !== false;
+      const autoDlEnabled = state.settings.auto_download_updates !== false;
+      const autoCheckSwitch = makeSwitch(autoCheckEnabled, (next) => {
+        send({ cmd: "set_app_update_prefs", auto_check: next, auto_download: autoDlEnabled });
+      }, "Vérifier automatiquement les mises à jour");
+      rUpdAutoCheck.appendChild(autoCheckSwitch);
+      updGroup.appendChild(rUpdAutoCheck);
+
+      // Auto-download toggle
+      const rUpdAutoDl = document.createElement("div");
+      rUpdAutoDl.className = "pref-row";
+      rUpdAutoDl.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Télécharger automatiquement l'installateur en arrière-plan</div>
+          <div class="pref-row-hint">Prépare et vérifie l'empreinte SHA-256 de la nouvelle version pour une installation en un clic.</div>
+        </div>
+      `;
+      const autoDlSwitch = makeSwitch(autoDlEnabled, (next) => {
+        send({ cmd: "set_app_update_prefs", auto_check: autoCheckEnabled, auto_download: next });
+      }, "Télécharger automatiquement l'installateur");
+      rUpdAutoDl.appendChild(autoDlSwitch);
+      updGroup.appendChild(rUpdAutoDl);
+
+      container.appendChild(updGroup);
 
       // Group 1: Windows Integration & Data Portability
       const portGroup = document.createElement("div");

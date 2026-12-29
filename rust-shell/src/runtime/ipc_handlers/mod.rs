@@ -149,7 +149,12 @@ impl BrowserRuntime {
             | FromUi::SetDownloadAskSaveAs { .. }
             | FromUi::SetBrowserShortcut { .. }
             | FromUi::ResetBrowserShortcut { .. }
-            | FromUi::ResetAllBrowserShortcuts) => {
+            | FromUi::ResetAllBrowserShortcuts
+            | FromUi::CheckAppUpdates
+            | FromUi::DownloadAppUpdate
+            | FromUi::InstallAppUpdate
+            | FromUi::SetAppUpdatePrefs { .. }
+            | FromUi::OpenReleaseNotes) => {
                 self.handle_ui_settings_privacy(win_id, cmd)
             }
             cmd @ (FromUi::OpenBookmarks

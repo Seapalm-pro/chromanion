@@ -373,6 +373,7 @@ impl BrowserRuntime {
             &self.adblock,
             self.adblock_updating,
             self.adblock_status.as_deref(),
+            self.updater.to_ui_state(),
         ) else {
             return;
         };
