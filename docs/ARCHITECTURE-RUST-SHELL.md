@@ -63,6 +63,7 @@
 | [`rust-shell/Cargo.toml`](../rust-shell/Cargo.toml) | Dépendances (`tao`, `wry`, `serde`, `serde_json`, `ureq` native-tls, `zip`, `windows`, `windows-sys`, `webview2-com`). |
 | [`rust-shell/src/state.rs`](../rust-shell/src/state.rs) | Modèle pur Rust sans GUI : espaces, onglets, cycle `Deferred`/`Loading`/`Loaded`/`Internal`, persistance JSON atomique (`session.json`), algorithme de mise en veille auto (timeout + LRU + protections), résolution d'URL, pages internes (`chromanion://newtab`, `chromanion://settings`, `chromanion://extensions`). |
 | [`rust-shell/src/ipc.rs`](../rust-shell/src/ipc.rs) | Contrats JSON typés `FromUi`, `FromContent`, `UiSnapshot`, `UiTab`, `UiWorkspace`, `UiExtension`. |
+| [`rust-shell/src/adblock.rs`](../rust-shell/src/adblock.rs) | Bloqueur de pubs & trackers natif en Rust (crate `adblock`, EasyList / EasyPrivacy / Liste FR) via WebView2 `WebResourceRequested`, cache binaire `engine.dat`, compteur par onglet et liste blanche par domaine. |
 | [`rust-shell/src/resources.rs`](../rust-shell/src/resources.rs) | Détection audio native WebView2 (`ICoreWebView2_8::IsDocumentPlayingAudio`) et mesure RAM de l'arbre de processus Windows (`CreateToolhelp32Snapshot` + `K32GetProcessMemoryInfo`). |
 | [`rust-shell/src/theme.rs`](../rust-shell/src/theme.rs) | Lecture du thème Windows (`HKCU\...\Personalize\AppsUseLightTheme`). |
 | [`rust-shell/src/os_integration.rs`](../rust-shell/src/os_integration.rs) | Intégration OS Windows : parsing CLI (URLs + fichiers `.html`/`.pdf`), instance unique par profil (Mutex + Named Pipe local avec `AllowSetForegroundWindow`), enregistrement `RegisteredApplications` / `StartMenuInternet` / `ProgIDs` (`http`, `https`, `.html`, `.pdf`). |
@@ -71,8 +72,11 @@
 | [`rust-shell/src/extensions/bridge.rs`](../rust-shell/src/extensions/bridge.rs) | Serveur loopback HTTP/1.1 + SSE (`127.0.0.1:0`, jeton aléatoire par session `X-Chromanion-Token`). |
 | [`rust-shell/src/extensions/shim.js`](../rust-shell/src/extensions/shim.js) | Shim `chrome.*` injecté dans les SW et pages d'extension (`tabs`, `tabGroups`, `windows`, `action`, `commands`, `contextMenus`, `sessions`, `notifications`, stubs `sidePanel`/`idle`/`privacy`, sync d'IDs WebView2). |
 | [`rust-shell/src/extensions/webview2_loader.rs`](../rust-shell/src/extensions/webview2_loader.rs) | Appels COM Windows `ICoreWebView2Profile7` (`AddBrowserExtension`, `GetBrowserExtensions`, `Enable`, `Remove`). |
-| [`rust-shell/src/main.rs`](../rust-shell/src/main.rs) | Boucle `tao`, unique `WebContext`, cycle de vie des WebViews enfants (shell, onglets, popup flottante), garde de focus au démarrage, ticker de l'économiseur mémoire, dispatch RPC extensions. |
-| [`rust-shell/src/ui/shell.html`](../rust-shell/src/ui/shell.html) | UI complète embarquée (`include_str!`) : barre latérale/haute, sélecteur d'espaces, onglets, barre d'adresse, barre d'extensions, Nouvel onglet, page `chromanion://settings`. |
+| [`rust-shell/build.rs`](../rust-shell/build.rs) | Assemblage au build de `src/ui/shell/` (`@include` vérifiés + détection des fichiers orphelins) vers `$OUT_DIR/shell.html` et intégration de l'icône Windows `.ico`. |
+| [`rust-shell/src/main.rs`](../rust-shell/src/main.rs) | Point d'entrée minimal (~27 lignes) déclarant les modules et lançant `runtime::run()`. |
+| [`rust-shell/src/runtime/`](../rust-shell/src/runtime/) | Orchestration modulaire du runtime : `mod.rs` (types `BrowserRuntime`, `WindowInstance`, `UserEvent`), `event_loop.rs` (démarrage + boucle `tao`), `window_manager.rs`, `window_geometry.rs`, `win32_helpers.rs`, `assets.rs`, `ui_state.rs`, `tabs_lifecycle.rs`, `tab_drag.rs`, `overlays.rs`, `screenshot_flow.rs`, `site_inspector.rs`, `devtools_flow.rs`, `task_manager.rs`, `services.rs`, `extensions_host.rs`, `extensions_rpc/` (`mod.rs`, `apis.rs`), `ipc_handlers/` (`mod.rs`, `ui_tabs_windows.rs`, `ui_settings_privacy.rs`, `ui_places_downloads_passwords.rs`, `ui_tools_extensions.rs`, `content_and_shortcuts.rs`). |
+| [`rust-shell/src/ui/shell/`](../rust-shell/src/ui/shell/) | Interface modulaire assemblée par `build.rs` à partir de `index.html` : 12 feuilles CSS ordonnées (`styles/`), 3 fragments HTML (`markup/`) et 20 scripts JS thématiques (`scripts/`). |
+| [`rust-shell/src/ui/content-init.js`](../rust-shell/src/ui/content-init.js) | Script injecté dans les onglets web (détection clics/modificateurs, formulaires mots de passe, Chrome Web Store sync), inclus via `include_str!`. |
 
 ---
 
@@ -93,6 +97,7 @@ node tests/verify-unfocused-startup.mjs # démarrage réduit/sans focus = 0 requ
 node tests/verify-memory-saver.mjs      # mise en veille auto après délai + réveil propre
 node tests/verify-extension-bridge.mjs  # Service Worker MV3 réel via pont chrome.*
 node tests/verify-os-integration.mjs    # arguments CLI (URL/.html/.pdf) + instance unique Named Pipe
+node tests/verify-adblock.mjs           # bloqueur natif Rust (EasyList/EasyPrivacy, cache engine.dat, liste blanche)
 ```
 
 Variables d'environnement utiles en test/dev :
