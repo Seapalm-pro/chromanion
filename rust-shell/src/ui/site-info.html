@@ -682,6 +682,156 @@
     background: var(--bg-card);
     border: 1px dashed var(--border-strong);
   }
+
+  /* Native Adblock Shield tab */
+  .ab-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+  }
+  .ab-hero-main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .ab-count {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .ab-count.active { color: var(--ok); }
+  .ab-count-lbl {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    line-height: 1.25;
+  }
+  .ab-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .ab-pill.ok {
+    color: var(--ok);
+    background: var(--ok-bg);
+    border-color: var(--ok-border);
+  }
+  .ab-pill.warn {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: var(--warn-border);
+  }
+  .ab-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+  }
+  .ab-toggle-copy {
+    min-width: 0;
+    flex: 1;
+  }
+  .ab-toggle-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ab-toggle-hint {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ab-switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    border-radius: 99px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+    transition: background 140ms var(--ease-out);
+  }
+  .ab-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    transition: transform 140ms var(--ease-out);
+  }
+  .ab-switch.on {
+    background: var(--ok);
+  }
+  .ab-switch.on::after {
+    transform: translateX(15px);
+  }
+  .ab-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 0 2px;
+  }
+  .ab-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .ab-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .ab-item-host {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
+  }
+  .ab-item-type {
+    font-size: 9.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
 </style>
 </head>
 <body>
@@ -694,6 +844,7 @@
     alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
     shield: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>',
     shieldCheck: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+    shieldOff: '<path d="M19.69 14a6.9 6.9 0 0 0 .31-2V5l-8-3-3.16 1.18"/><path d="M4.73 4.73 4 5v7c0 6 8 10 8 10a20.29 20.29 0 0 0 5.62-4.38"/><line x1="2" y1="2" x2="22" y2="22"/>',
     camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
     mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
     mapPin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
@@ -734,6 +885,7 @@
 
   let state = null;
   let activeTab = "permissions";
+  let lastAppliedInitialTab = null;
   let cookieQuery = "";
   let expandedCookieKey = null;
   let copiedPem = false;
@@ -948,10 +1100,12 @@
     const perms = Array.isArray(state.permissions) ? state.permissions : [];
     const customPermCount = perms.filter(p => p.effective_state && p.effective_state !== "default").length;
     const cookies = Array.isArray(state.cookies) ? state.cookies : [];
+    const ab = state.adblock || { global_enabled: true, domain_whitelisted: false, blocked_count: 0, total_blocked_lifetime: 0, recent_blocked: [] };
 
     const tabsBar = document.createElement("div");
     tabsBar.className = "si-tabs";
     [
+      { id: "adblock", label: "Bouclier", count: ab.blocked_count > 0 ? ab.blocked_count : null },
       { id: "permissions", label: "Permissions", count: customPermCount > 0 ? customPermCount : null },
       { id: "certificate", label: "Certificat", count: null },
       { id: "cookies", label: "Cookies", count: state.cookies_loading ? "…" : cookies.length },
@@ -978,7 +1132,9 @@
       body.appendChild(st);
     }
 
-    if (activeTab === "permissions") {
+    if (activeTab === "adblock") {
+      renderAdblockTab(body, ab);
+    } else if (activeTab === "permissions") {
       renderPermissionsTab(body, perms);
     } else if (activeTab === "certificate") {
       renderCertificateTab(body, sec, isSecure, isBroken, isInsecure);
@@ -988,6 +1144,140 @@
 
     root.appendChild(body);
     measureAndResize();
+  }
+
+  function renderAdblockTab(body, ab) {
+    const isProtected = !!ab.global_enabled && !ab.domain_whitelisted;
+    const count = Number(ab.blocked_count || 0);
+    const lifetime = Number(ab.total_blocked_lifetime || 0);
+
+    const hero = document.createElement("div");
+    hero.className = "ab-hero";
+    const main = document.createElement("div");
+    main.className = "ab-hero-main";
+    const num = document.createElement("div");
+    num.className = "ab-count" + (isProtected && count > 0 ? " active" : "");
+    num.textContent = String(count);
+    const lbl = document.createElement("div");
+    lbl.className = "ab-count-lbl";
+    lbl.textContent = count === 1
+      ? "pub ou tracker bloqué sur cet onglet"
+      : "pubs & trackers bloqués sur cet onglet";
+    main.append(num, lbl);
+
+    const pill = document.createElement("span");
+    pill.className = "ab-pill " + (!ab.global_enabled ? "" : ab.domain_whitelisted ? "warn" : "ok");
+    pill.textContent = !ab.global_enabled
+      ? "Désactivé"
+      : ab.domain_whitelisted
+        ? "Liste blanche"
+        : "Actif";
+    hero.append(main, pill);
+    body.appendChild(hero);
+
+    if (!ab.global_enabled) {
+      const warn = document.createElement("div");
+      warn.className = "ab-toggle-row";
+      warn.innerHTML = `
+        <div class="ab-toggle-copy">
+          <div class="ab-toggle-title">Bloqueur natif désactivé</div>
+          <div class="ab-toggle-hint">Activez le moteur EasyList / EasyPrivacy dans les paramètres.</div>
+        </div>
+      `;
+      const goBtn = document.createElement("button");
+      goBtn.className = "btn-pill primary";
+      goBtn.textContent = "Paramètres";
+      goBtn.addEventListener("click", () => {
+        send({ cmd: "close_site_info", from_blur: false });
+        send({ cmd: "open_settings", section: "privacy" });
+      });
+      warn.appendChild(goBtn);
+      body.appendChild(warn);
+    } else if (state.domain) {
+      const row = document.createElement("div");
+      row.className = "ab-toggle-row";
+      const copy = document.createElement("div");
+      copy.className = "ab-toggle-copy";
+      const title = document.createElement("div");
+      title.className = "ab-toggle-title";
+      title.textContent = `Protection sur ${state.domain}`;
+      const hint = document.createElement("div");
+      hint.className = "ab-toggle-hint";
+      if (ab.domain_whitelisted) {
+        hint.textContent = ab.matched_whitelist_entry && ab.matched_whitelist_entry !== state.domain
+          ? `Liste blanche active via ${ab.matched_whitelist_entry} · cliquer pour réactiver`
+          : "Liste blanche active · rechargement automatique au changement";
+      } else {
+        hint.textContent = "Bloque publicités et trackers (EasyList / EasyPrivacy) en Rust";
+      }
+      copy.append(title, hint);
+
+      const sw = document.createElement("button");
+      sw.type = "button";
+      sw.className = "ab-switch" + (!ab.domain_whitelisted ? " on" : "");
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", !ab.domain_whitelisted ? "true" : "false");
+      sw.title = ab.domain_whitelisted
+        ? `Réactiver le bloqueur sur ${state.domain}`
+        : `Ajouter ${state.domain} à la liste blanche`;
+      sw.addEventListener("click", () => {
+        send({
+          cmd: "toggle_adblock_for_domain",
+          domain: state.domain,
+          reload_active: true,
+        });
+      });
+      row.append(copy, sw);
+      body.appendChild(row);
+    }
+
+    const recent = Array.isArray(ab.recent_blocked) ? ab.recent_blocked : [];
+    const listHead = document.createElement("div");
+    listHead.className = "ab-list-head";
+    listHead.innerHTML = `<span>Requêtes bloquées récemment</span><span>Total : ${lifetime.toLocaleString("fr-FR")}</span>`;
+    body.appendChild(listHead);
+
+    if (recent.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = !ab.global_enabled
+        ? "Le bloqueur est désactivé."
+        : ab.domain_whitelisted
+          ? "Site en liste blanche : aucune requête bloquée."
+          : "Aucune publicité ni tracker détecté sur cette page.";
+      body.appendChild(empty);
+    } else {
+      const list = document.createElement("div");
+      list.className = "ab-list";
+      recent.forEach(entry => {
+        const it = document.createElement("div");
+        it.className = "ab-item";
+        it.title = entry.url || entry.host || "";
+        const h = document.createElement("span");
+        h.className = "ab-item-host";
+        h.textContent = entry.host || entry.url || "";
+        const t = document.createElement("span");
+        t.className = "ab-item-type";
+        t.textContent = entry.resource_type || "other";
+        it.append(h, t);
+        list.appendChild(it);
+      });
+      body.appendChild(list);
+    }
+
+    if (!state.is_private) {
+      const foot = document.createElement("div");
+      foot.className = "si-footer-row";
+      const cfgBtn = document.createElement("button");
+      cfgBtn.className = "btn-pill ghost";
+      cfgBtn.innerHTML = `${iconSvg("sliders", "icon-xs")} Paramètres du bloqueur & liste blanche`;
+      cfgBtn.addEventListener("click", () => {
+        send({ cmd: "close_site_info", from_blur: false });
+        send({ cmd: "open_settings", section: "privacy" });
+      });
+      foot.appendChild(cfgBtn);
+      body.appendChild(foot);
+    }
   }
 
   function renderPermissionsTab(body, perms) {
@@ -1431,6 +1721,12 @@
   window.__chromanionSiteInfoRender = (snapshot) => {
     const prevUrl = state ? state.url : null;
     state = snapshot;
+    if (snapshot.initial_tab && snapshot.initial_tab !== lastAppliedInitialTab) {
+      activeTab = snapshot.initial_tab;
+      lastAppliedInitialTab = snapshot.initial_tab;
+    } else if (!snapshot.initial_tab) {
+      lastAppliedInitialTab = null;
+    }
     if (prevUrl !== snapshot.url) {
       cookieQuery = "";
       expandedCookieKey = null;

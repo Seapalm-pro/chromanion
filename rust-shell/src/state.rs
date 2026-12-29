@@ -1,3 +1,6 @@
+use crate::search_suggest::{
+    default_search_keywords, normalize_search_keywords, resolve_keyword_address, SearchKeyword,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,6 +12,8 @@ pub const EXTENSIONS_URL: &str = "chromanion://extensions";
 pub const BOOKMARKS_URL: &str = "chromanion://bookmarks";
 pub const HISTORY_URL: &str = "chromanion://history";
 pub const DOWNLOADS_URL: &str = "chromanion://downloads";
+pub const PASSWORDS_URL: &str = "chromanion://passwords";
+pub const TASKS_URL: &str = "chromanion://tasks";
 pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q={}";
 pub const DEFAULT_MEMORY_SAVER_TIMEOUT_SECS: u64 = 1800; // 30 minutes (Chromanion spec)
 
@@ -533,12 +538,24 @@ pub enum TabLoadState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TabGroup {
+    pub id: u64,
+    pub title: String,
+    #[serde(default = "default_workspace_color")]
+    pub color: String,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Tab {
     pub id: u64,
     pub url: String,
     pub title: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favicon_key: Option<String>,
     #[serde(skip)]
@@ -552,6 +569,8 @@ pub struct Tab {
     #[serde(skip)]
     pub is_muted: bool,
     #[serde(skip)]
+    pub in_pip: bool,
+    #[serde(skip)]
     pub zoom_percent: Option<u16>,
     #[serde(skip)]
     pub auto_unloaded: bool,
@@ -564,12 +583,14 @@ impl Tab {
             url: NEWTAB_URL.to_string(),
             title: "Nouvel onglet".to_string(),
             pinned: false,
+            group_id: None,
             favicon_key: None,
             favicon_url: None,
             load_state: TabLoadState::Internal,
             last_active_at: Some(Instant::now()),
             is_audible: false,
             is_muted: false,
+            in_pip: false,
             zoom_percent: None,
             auto_unloaded: false,
         }
@@ -597,6 +618,7 @@ impl Tab {
             url: normalized_url,
             title: initial_title,
             pinned: false,
+            group_id: None,
             favicon_key: None,
             favicon_url: None,
             load_state: if internal {
@@ -611,6 +633,7 @@ impl Tab {
             },
             is_audible: false,
             is_muted: false,
+            in_pip: false,
             zoom_percent: None,
             auto_unloaded: false,
         }
@@ -636,6 +659,284 @@ impl Tab {
     }
 }
 
+pub const SPLIT_RATIO_MIN: f64 = 0.20;
+pub const SPLIT_RATIO_MAX: f64 = 0.80;
+pub const SPLIT_COL3_MIN_GAP: f64 = 0.16;
+
+pub fn default_split_ratio() -> f64 {
+    0.5
+}
+
+pub fn default_split_col_ratio_2() -> f64 {
+    0.6667
+}
+
+pub fn normalize_split_ratio(ratio: f64) -> f64 {
+    if !ratio.is_finite() {
+        return default_split_ratio();
+    }
+    ratio.clamp(SPLIT_RATIO_MIN, SPLIT_RATIO_MAX)
+}
+
+pub fn normalize_split_col3_ratios(r1: f64, r2: f64) -> (f64, f64) {
+    let a = if r1.is_finite() {
+        r1.clamp(0.18, 0.64)
+    } else {
+        1.0 / 3.0
+    };
+    let b = if r2.is_finite() {
+        r2.clamp((a + SPLIT_COL3_MIN_GAP).min(0.82), 0.84)
+    } else {
+        (2.0 / 3.0_f64).max(a + SPLIT_COL3_MIN_GAP)
+    };
+    (a, b)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitPane {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitEdge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitLayoutKind {
+    #[default]
+    Columns2,
+    Rows2,
+    Columns3,
+    LeftMainRightStack,
+    RightMainLeftStack,
+    Grid4,
+}
+
+impl SplitLayoutKind {
+    pub fn pane_count(self) -> usize {
+        match self {
+            SplitLayoutKind::Columns2 | SplitLayoutKind::Rows2 => 2,
+            SplitLayoutKind::Columns3
+            | SplitLayoutKind::LeftMainRightStack
+            | SplitLayoutKind::RightMainLeftStack => 3,
+            SplitLayoutKind::Grid4 => 4,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SplitDropAction {
+    ReplacePane {
+        pane_index: usize,
+    },
+    Edge {
+        edge: SplitEdge,
+        #[serde(default)]
+        target_pane: Option<usize>,
+    },
+    TemplateSlot {
+        layout: SplitLayoutKind,
+        slot_index: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SplitViewState {
+    pub layout: SplitLayoutKind,
+    pub pane_tab_ids: Vec<u64>,
+    pub col_ratio: f64,
+    pub col_ratio_2: f64,
+    pub row_ratio: f64,
+}
+
+impl SplitViewState {
+    pub fn new(layout: SplitLayoutKind, pane_tab_ids: Vec<u64>) -> Self {
+        let (col_ratio, col_ratio_2) = match layout {
+            SplitLayoutKind::Columns3 => (1.0 / 3.0, 2.0 / 3.0),
+            _ => (0.5, 2.0 / 3.0),
+        };
+        Self {
+            layout,
+            pane_tab_ids,
+            col_ratio,
+            col_ratio_2,
+            row_ratio: 0.5,
+        }
+    }
+
+    pub fn contains_tab(&self, tab_id: u64) -> bool {
+        self.pane_tab_ids.contains(&tab_id)
+    }
+
+    pub fn pane_index_of(&self, tab_id: u64) -> Option<usize> {
+        self.pane_tab_ids.iter().position(|&id| id == tab_id)
+    }
+
+    pub fn normalize_ratios(&mut self) {
+        if self.layout == SplitLayoutKind::Columns3 {
+            let (r1, r2) = normalize_split_col3_ratios(self.col_ratio, self.col_ratio_2);
+            self.col_ratio = r1;
+            self.col_ratio_2 = r2;
+        } else {
+            self.col_ratio = normalize_split_ratio(self.col_ratio);
+            self.col_ratio_2 = default_split_col_ratio_2();
+        }
+        self.row_ratio = normalize_split_ratio(self.row_ratio);
+    }
+
+    /// Gracefully removes `tab_id` from this layout, stepping down the grid topology
+    /// (4 -> 3 -> 2 -> None) while preserving spatial continuity.
+    pub fn remove_tab(mut self, tab_id: u64) -> Option<Self> {
+        let Some(pos) = self.pane_index_of(tab_id) else {
+            return Some(self);
+        };
+        match self.layout {
+            SplitLayoutKind::Columns2 | SplitLayoutKind::Rows2 => None,
+            SplitLayoutKind::Columns3 => {
+                self.pane_tab_ids.remove(pos);
+                if self.pane_tab_ids.len() < 2 {
+                    return None;
+                }
+                self.layout = SplitLayoutKind::Columns2;
+                self.col_ratio = 0.5;
+                Some(self)
+            }
+            SplitLayoutKind::LeftMainRightStack => {
+                if self.pane_tab_ids.len() < 3 {
+                    return None;
+                }
+                if pos == 0 {
+                    self.pane_tab_ids = vec![self.pane_tab_ids[1], self.pane_tab_ids[2]];
+                    self.layout = SplitLayoutKind::Rows2;
+                } else {
+                    let other_right = if pos == 1 {
+                        self.pane_tab_ids[2]
+                    } else {
+                        self.pane_tab_ids[1]
+                    };
+                    self.pane_tab_ids = vec![self.pane_tab_ids[0], other_right];
+                    self.layout = SplitLayoutKind::Columns2;
+                }
+                Some(self)
+            }
+            SplitLayoutKind::RightMainLeftStack => {
+                if self.pane_tab_ids.len() < 3 {
+                    return None;
+                }
+                if pos == 2 {
+                    self.pane_tab_ids = vec![self.pane_tab_ids[0], self.pane_tab_ids[1]];
+                    self.layout = SplitLayoutKind::Rows2;
+                } else {
+                    let other_left = if pos == 0 {
+                        self.pane_tab_ids[1]
+                    } else {
+                        self.pane_tab_ids[0]
+                    };
+                    self.pane_tab_ids = vec![other_left, self.pane_tab_ids[2]];
+                    self.layout = SplitLayoutKind::Columns2;
+                }
+                Some(self)
+            }
+            SplitLayoutKind::Grid4 => {
+                if self.pane_tab_ids.len() < 4 {
+                    return None;
+                }
+                match pos {
+                    0 => {
+                        self.pane_tab_ids =
+                            vec![self.pane_tab_ids[2], self.pane_tab_ids[1], self.pane_tab_ids[3]];
+                        self.layout = SplitLayoutKind::LeftMainRightStack;
+                    }
+                    2 => {
+                        self.pane_tab_ids =
+                            vec![self.pane_tab_ids[0], self.pane_tab_ids[1], self.pane_tab_ids[3]];
+                        self.layout = SplitLayoutKind::LeftMainRightStack;
+                    }
+                    1 => {
+                        self.pane_tab_ids =
+                            vec![self.pane_tab_ids[0], self.pane_tab_ids[2], self.pane_tab_ids[3]];
+                        self.layout = SplitLayoutKind::RightMainLeftStack;
+                    }
+                    _ => {
+                        self.pane_tab_ids =
+                            vec![self.pane_tab_ids[0], self.pane_tab_ids[2], self.pane_tab_ids[1]];
+                        self.layout = SplitLayoutKind::RightMainLeftStack;
+                    }
+                }
+                Some(self)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SplitViewState {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct RawSplitView {
+            #[serde(default)]
+            layout: Option<SplitLayoutKind>,
+            #[serde(default)]
+            pane_tab_ids: Option<Vec<u64>>,
+            #[serde(default)]
+            col_ratio: Option<f64>,
+            #[serde(default)]
+            col_ratio_2: Option<f64>,
+            #[serde(default)]
+            row_ratio: Option<f64>,
+            #[serde(default)]
+            left_tab_id: Option<u64>,
+            #[serde(default)]
+            right_tab_id: Option<u64>,
+            #[serde(default)]
+            ratio: Option<f64>,
+        }
+
+        let raw = RawSplitView::deserialize(deserializer)?;
+        let pane_tab_ids = if let Some(ids) = raw.pane_tab_ids {
+            ids
+        } else if let (Some(l), Some(r)) = (raw.left_tab_id, raw.right_tab_id) {
+            vec![l, r]
+        } else {
+            Vec::new()
+        };
+        let layout = raw.layout.unwrap_or(match pane_tab_ids.len() {
+            4 => SplitLayoutKind::Grid4,
+            3 => SplitLayoutKind::Columns3,
+            _ => SplitLayoutKind::Columns2,
+        });
+        let col_ratio = raw
+            .col_ratio
+            .or(raw.ratio)
+            .unwrap_or_else(|| if layout == SplitLayoutKind::Columns3 { 1.0 / 3.0 } else { 0.5 });
+        let col_ratio_2 = raw
+            .col_ratio_2
+            .unwrap_or_else(default_split_col_ratio_2);
+        let row_ratio = raw.row_ratio.unwrap_or_else(default_split_ratio);
+
+        let mut sv = SplitViewState {
+            layout,
+            pane_tab_ids,
+            col_ratio,
+            col_ratio_2,
+            row_ratio,
+        };
+        sv.normalize_ratios();
+        Ok(sv)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workspace {
     pub id: u64,
@@ -646,6 +947,171 @@ pub struct Workspace {
     pub color: String,
     pub tabs: Vec<Tab>,
     pub active_tab_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_view: Option<SplitViewState>,
+    #[serde(default)]
+    pub tab_groups: Vec<TabGroup>,
+}
+
+impl Workspace {
+    /// Enforces tab group invariants within this workspace:
+    /// - Pinned tabs never belong to a group.
+    /// - Dangling `group_id`s are cleared.
+    /// - Tabs sharing a `group_id` are kept contiguous in their order of first appearance.
+    /// - Empty tab groups are pruned automatically.
+    pub fn normalize_tab_groups(&mut self) {
+        let valid_ids: std::collections::HashSet<u64> =
+            self.tab_groups.iter().map(|g| g.id).collect();
+        for tab in &mut self.tabs {
+            if tab.pinned {
+                tab.group_id = None;
+            } else if let Some(gid) = tab.group_id {
+                if !valid_ids.contains(&gid) {
+                    tab.group_id = None;
+                }
+            }
+        }
+
+        let mut pinned = Vec::new();
+        let mut unpinned = Vec::new();
+        for tab in self.tabs.drain(..) {
+            if tab.pinned {
+                pinned.push(tab);
+            } else {
+                unpinned.push(tab);
+            }
+        }
+
+        let mut ordered_unpinned = Vec::with_capacity(unpinned.len());
+        let mut emitted_groups = std::collections::HashSet::new();
+        let mut taken = vec![false; unpinned.len()];
+
+        for i in 0..unpinned.len() {
+            if taken[i] {
+                continue;
+            }
+            if let Some(gid) = unpinned[i].group_id {
+                if emitted_groups.insert(gid) {
+                    for j in i..unpinned.len() {
+                        if !taken[j] && unpinned[j].group_id == Some(gid) {
+                            taken[j] = true;
+                            ordered_unpinned.push(unpinned[j].clone());
+                        }
+                    }
+                }
+            } else {
+                taken[i] = true;
+                ordered_unpinned.push(unpinned[i].clone());
+            }
+        }
+
+        self.tabs = pinned;
+        self.tabs.extend(ordered_unpinned);
+
+        let used_groups: std::collections::HashSet<u64> =
+            self.tabs.iter().filter_map(|t| t.group_id).collect();
+        self.tab_groups.retain(|g| used_groups.contains(&g.id));
+    }
+
+    pub fn ensure_group_expanded_for_tab(&mut self, tab_id: u64) {
+        let gid = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .and_then(|t| t.group_id);
+        if let Some(gid) = gid {
+            if let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == gid) {
+                g.collapsed = false;
+            }
+        }
+    }
+    /// Ensures `split_view` references distinct valid tabs belonging to this workspace,
+    /// gracefully stepping down layout size if some tabs were removed.
+    /// Returns `true` if `split_view` changed or was cleared.
+    pub fn sanitize_split_view(&mut self) -> bool {
+        let Some(mut sv) = self.split_view.take() else {
+            return false;
+        };
+        let orig_len = sv.pane_tab_ids.len();
+        let orig_layout = sv.layout;
+        let mut seen = std::collections::HashSet::new();
+        let mut removed_ids = Vec::new();
+        for &tid in &sv.pane_tab_ids {
+            if !self.tabs.iter().any(|t| t.id == tid) || !seen.insert(tid) {
+                removed_ids.push(tid);
+            }
+        }
+        if !removed_ids.is_empty() {
+            let mut cur = Some(sv);
+            for rid in removed_ids {
+                if let Some(s) = cur {
+                    cur = s.remove_tab(rid);
+                }
+            }
+            let Some(mut next_sv) = cur else {
+                return true;
+            };
+            let mut uniq = Vec::new();
+            for tid in next_sv.pane_tab_ids {
+                if self.tabs.iter().any(|t| t.id == tid) && !uniq.contains(&tid) {
+                    uniq.push(tid);
+                }
+            }
+            if uniq.len() < 2 {
+                return true;
+            }
+            next_sv.pane_tab_ids = uniq;
+            if next_sv.pane_tab_ids.len() != next_sv.layout.pane_count() {
+                next_sv.layout = match next_sv.pane_tab_ids.len() {
+                    4 => SplitLayoutKind::Grid4,
+                    3 => SplitLayoutKind::Columns3,
+                    _ => {
+                        next_sv.pane_tab_ids.truncate(2);
+                        SplitLayoutKind::Columns2
+                    }
+                };
+            }
+            next_sv.normalize_ratios();
+            self.split_view = Some(next_sv);
+            return true;
+        }
+        if sv.pane_tab_ids.len() < 2 {
+            return true;
+        }
+        let target_count = sv.layout.pane_count();
+        if sv.pane_tab_ids.len() > target_count {
+            sv.pane_tab_ids.truncate(target_count);
+        } else if sv.pane_tab_ids.len() < target_count {
+            sv.layout = match sv.pane_tab_ids.len() {
+                3 => SplitLayoutKind::Columns3,
+                _ => SplitLayoutKind::Columns2,
+            };
+        }
+        sv.normalize_ratios();
+        let changed = sv.pane_tab_ids.len() != orig_len || sv.layout != orig_layout;
+        self.split_view = Some(sv);
+        changed
+    }
+
+    /// Returns the split view ONLY when currently displayed (all pane tabs valid and
+    /// `active_tab_id` is one of the panes).
+    pub fn active_split(&self) -> Option<&SplitViewState> {
+        let sv = self.split_view.as_ref()?;
+        if sv.pane_tab_ids.len() < 2 || sv.pane_tab_ids.len() != sv.layout.pane_count() {
+            return None;
+        }
+        let aid = self.active_tab_id?;
+        if !sv.pane_tab_ids.contains(&aid) {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for &tid in &sv.pane_tab_ids {
+            if !seen.insert(tid) || !self.tabs.iter().any(|t| t.id == tid) {
+                return None;
+            }
+        }
+        Some(sv)
+    }
 }
 
 fn default_workspace_icon() -> String {
@@ -664,6 +1130,10 @@ pub struct BrowserSettings {
     pub workspace_display: WorkspaceDisplayMode,
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_auto_expand_on_hover: bool,
+    #[serde(default = "default_true")]
+    pub show_tab_hover_preview: bool,
     #[serde(default)]
     pub theme: ThemePreference,
     #[serde(default)]
@@ -734,6 +1204,8 @@ pub struct BrowserSettings {
     #[serde(default)]
     pub download_dir: String,
     #[serde(default)]
+    pub download_ask_save_as: bool,
+    #[serde(default)]
     pub tracking_prevention: TrackingPreventionLevel,
     #[serde(default = "default_true")]
     pub record_history: bool,
@@ -745,6 +1217,12 @@ pub struct BrowserSettings {
     pub show_link_status_bar: bool,
     #[serde(default = "default_true")]
     pub enable_devtools: bool,
+    #[serde(default)]
+    pub devtools_dock_side: DevToolsDockSide,
+    #[serde(default = "default_devtools_width")]
+    pub devtools_width: f64,
+    #[serde(default = "default_devtools_height")]
+    pub devtools_height: f64,
     #[serde(default = "default_true")]
     pub enable_pinch_zoom: bool,
     // Toolbar, appearance & web content options
@@ -771,6 +1249,10 @@ pub struct BrowserSettings {
     pub autocomplete_history: bool,
     #[serde(default = "default_true")]
     pub autocomplete_open_tabs: bool,
+    #[serde(default = "default_true")]
+    pub autocomplete_search_suggestions: bool,
+    #[serde(default = "default_search_keywords")]
+    pub search_keywords: Vec<SearchKeyword>,
     // Security, engine & auto-cleanup options
     #[serde(default)]
     pub https_only_mode: bool,
@@ -788,6 +1270,46 @@ pub struct BrowserSettings {
     pub clear_on_exit_cache: bool,
     #[serde(default = "default_true")]
     pub auto_update_extensions: bool,
+    // Native Rust Ad & Tracker Blocker (EasyList / EasyPrivacy / Liste FR)
+    #[serde(default = "default_true")]
+    pub adblock_enabled: bool,
+    #[serde(default = "default_true")]
+    pub adblock_easylist: bool,
+    #[serde(default = "default_true")]
+    pub adblock_easyprivacy: bool,
+    #[serde(default = "default_true")]
+    pub adblock_ublock_filters: bool,
+    #[serde(default)]
+    pub adblock_liste_fr: bool,
+    #[serde(default = "default_true")]
+    pub adblock_auto_update: bool,
+    #[serde(default)]
+    pub adblock_whitelisted_domains: Vec<String>,
+    /// User-customized native browser keyboard shortcuts (`action_id` -> canonical chord or `""` when unbound).
+    #[serde(default)]
+    pub custom_shortcuts: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DevToolsDockSide {
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Default for DevToolsDockSide {
+    fn default() -> Self {
+        Self::Right
+    }
+}
+
+fn default_devtools_width() -> f64 {
+    540.0
+}
+
+fn default_devtools_height() -> f64 {
+    340.0
 }
 
 fn default_true() -> bool {
@@ -840,6 +1362,8 @@ impl Default for BrowserSettings {
             layout: LayoutMode::Left,
             workspace_display: WorkspaceDisplayMode::Selector,
             sidebar_collapsed: false,
+            sidebar_auto_expand_on_hover: true,
+            show_tab_hover_preview: true,
             theme: ThemePreference::System,
             ui_density: UiDensity::Default,
             accent_mode: default_accent_mode(),
@@ -874,12 +1398,16 @@ impl Default for BrowserSettings {
             memory_saver_excluded_domains: Vec::new(),
             show_bookmarks_bar: false,
             download_dir: String::new(),
+            download_ask_save_as: false,
             tracking_prevention: TrackingPreventionLevel::Balanced,
             record_history: true,
             enable_native_autofill: true,
             enable_native_password_save: true,
             show_link_status_bar: true,
             enable_devtools: true,
+            devtools_dock_side: DevToolsDockSide::Right,
+            devtools_width: default_devtools_width(),
+            devtools_height: default_devtools_height(),
             enable_pinch_zoom: true,
             show_home_button: false,
             home_url: default_home_url(),
@@ -892,6 +1420,8 @@ impl Default for BrowserSettings {
             autocomplete_bookmarks: true,
             autocomplete_history: true,
             autocomplete_open_tabs: true,
+            autocomplete_search_suggestions: true,
+            search_keywords: default_search_keywords(),
             https_only_mode: false,
             block_popups: false,
             enable_javascript: true,
@@ -900,6 +1430,14 @@ impl Default for BrowserSettings {
             clear_on_exit_cookies: false,
             clear_on_exit_cache: false,
             auto_update_extensions: true,
+            adblock_enabled: true,
+            adblock_easylist: true,
+            adblock_easyprivacy: true,
+            adblock_ublock_filters: true,
+            adblock_liste_fr: false,
+            adblock_auto_update: true,
+            adblock_whitelisted_domains: Vec::new(),
+            custom_shortcuts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -907,6 +1445,14 @@ impl Default for BrowserSettings {
 impl BrowserSettings {
     pub fn normalize(&mut self) {
         self.default_zoom_percent = self.default_zoom_percent.clamp(50, 200);
+        if !self.devtools_width.is_finite() {
+            self.devtools_width = default_devtools_width();
+        }
+        self.devtools_width = self.devtools_width.clamp(280.0, 1200.0);
+        if !self.devtools_height.is_finite() {
+            self.devtools_height = default_devtools_height();
+        }
+        self.devtools_height = self.devtools_height.clamp(180.0, 900.0);
         self.accent_mode = normalize_accent_mode(&self.accent_mode)
             .unwrap_or_else(default_accent_mode);
         self.home_url = normalize_home_url(&self.home_url);
@@ -919,7 +1465,24 @@ impl BrowserSettings {
             }
         }
         self.memory_saver_excluded_domains = clean_domains;
+        let mut clean_adblock_wl = Vec::new();
+        for raw in std::mem::take(&mut self.adblock_whitelisted_domains) {
+            if let Some(d) = normalize_domain_pattern(&raw)
+                .or_else(|| crate::site_info::normalize_site_domain(&raw))
+            {
+                if !clean_adblock_wl.contains(&d) {
+                    clean_adblock_wl.push(d);
+                    if clean_adblock_wl.len() >= 500 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.adblock_whitelisted_domains = clean_adblock_wl;
+        crate::shortcuts::normalize_custom_shortcuts(&mut self.custom_shortcuts);
         self.startup_urls = normalize_startup_urls(std::mem::take(&mut self.startup_urls));
+        self.search_keywords =
+            normalize_search_keywords(std::mem::take(&mut self.search_keywords));
 
         // New Tab customization normalization
         self.newtab_wallpaper_preset =
@@ -1198,6 +1761,36 @@ impl WindowState {
         self.active_workspace().and_then(|w| w.active_tab_id)
     }
 
+    pub fn active_split(&self) -> Option<&SplitViewState> {
+        self.active_workspace().and_then(|w| w.active_split())
+    }
+
+    pub fn active_split_pane_index(&self) -> Option<usize> {
+        let sv = self.active_split()?;
+        let aid = self.active_tab_id()?;
+        sv.pane_index_of(aid)
+    }
+
+    /// Returns all currently visible tab IDs in this window (1 tab normally, or all 2..=4
+    /// panes when a split view is currently displayed in the active workspace).
+    pub fn visible_tab_ids(&self) -> Vec<u64> {
+        if let Some(sv) = self.active_split() {
+            sv.pane_tab_ids.clone()
+        } else if let Some(aid) = self.active_tab_id() {
+            vec![aid]
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn is_tab_visible(&self, tab_id: u64) -> bool {
+        if let Some(sv) = self.active_split() {
+            sv.contains_tab(tab_id)
+        } else {
+            self.active_tab_id() == Some(tab_id)
+        }
+    }
+
     pub fn find_tab(&self, tab_id: u64) -> Option<(u64, &Tab)> {
         for ws in &self.workspaces {
             if let Some(tab) = ws.tabs.iter().find(|t| t.id == tab_id) {
@@ -1235,9 +1828,11 @@ impl WindowState {
     }
 
     pub fn stamp_active_tab_now(&mut self) {
-        if let Some(aid) = self.active_tab_id() {
-            if let Some((_, tab)) = self.find_tab_mut(aid) {
-                tab.last_active_at = Some(Instant::now());
+        let visible = self.visible_tab_ids();
+        let now = Instant::now();
+        for tid in visible {
+            if let Some((_, tab)) = self.find_tab_mut(tid) {
+                tab.last_active_at = Some(now);
                 tab.auto_unloaded = false;
             }
         }
@@ -1252,7 +1847,7 @@ impl WindowState {
         if !settings.memory_saver_enabled || settings.memory_saver_timeout_secs == 0 {
             return None;
         }
-        if self.active_tab_id() == Some(tab.id) || tab.is_internal() {
+        if self.is_tab_visible(tab.id) || tab.is_internal() {
             return None;
         }
         if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
@@ -1260,6 +1855,7 @@ impl WindowState {
         }
         if (settings.protect_pinned_tabs && tab.pinned)
             || (settings.protect_audible_tabs && tab.is_audible)
+            || tab.in_pip
             || is_url_excluded_from_memory_saver(&tab.url, &settings.memory_saver_excluded_domains)
         {
             return None;
@@ -1307,6 +1903,16 @@ pub struct StateMutation {
     pub active_tab_changed: bool,
     /// Whether the persisted normal session should be saved to disk.
     pub dirty: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TabWindowMoveResult {
+    pub src_win_id: u64,
+    pub dst_win_id: u64,
+    pub dst_ws_id: u64,
+    pub dst_index: usize,
+    pub src_window_emptied: bool,
+    pub mutation: StateMutation,
 }
 
 impl SessionState {
@@ -1438,6 +2044,23 @@ impl SessionState {
                 if ws.name.trim().is_empty() {
                     ws.name = "Espace".to_string();
                 }
+                let mut seen_group_ids = std::collections::HashSet::new();
+                for (gi, g) in ws.tab_groups.iter_mut().enumerate() {
+                    if g.id == 0 || !seen_group_ids.insert(g.id) {
+                        g.id = max_id;
+                        max_id += 1;
+                        seen_group_ids.insert(g.id);
+                    }
+                    max_id = max_id.max(g.id + 1);
+                    g.color = normalize_workspace_color(&g.color)
+                        .unwrap_or_else(|| WORKSPACE_COLORS[gi % WORKSPACE_COLORS.len()].to_string());
+                    let trimmed = g.title.trim();
+                    g.title = if trimmed.is_empty() {
+                        format!("Groupe {}", gi + 1)
+                    } else {
+                        trimmed.chars().take(48).collect()
+                    };
+                }
                 for tab in &mut ws.tabs {
                     max_id = max_id.max(tab.id + 1);
                     tab.load_state = if tab.is_internal() {
@@ -1448,9 +2071,11 @@ impl SessionState {
                     tab.last_active_at = None;
                     tab.is_audible = false;
                     tab.is_muted = false;
+                    tab.in_pip = false;
                     tab.zoom_percent = None;
                     tab.auto_unloaded = false;
                 }
+                ws.normalize_tab_groups();
             }
         }
         self.next_id = max_id;
@@ -1466,6 +2091,8 @@ impl SessionState {
                     color: "blue".to_string(),
                     tabs: vec![Tab::new_internal(tab_id)],
                     active_tab_id: Some(tab_id),
+                    split_view: None,
+                    tab_groups: Vec::new(),
                 });
                 self.windows[w_idx].active_workspace_id = ws_id;
             } else {
@@ -1477,6 +2104,7 @@ impl SessionState {
                             .tabs
                             .push(Tab::new_internal(tab_id));
                         self.windows[w_idx].workspaces[idx].active_tab_id = Some(tab_id);
+                        self.windows[w_idx].workspaces[idx].split_view = None;
                     } else {
                         let active_valid = self.windows[w_idx].workspaces[idx]
                             .active_tab_id
@@ -1491,6 +2119,7 @@ impl SessionState {
                             let first_id = self.windows[w_idx].workspaces[idx].tabs[0].id;
                             self.windows[w_idx].workspaces[idx].active_tab_id = Some(first_id);
                         }
+                        self.windows[w_idx].workspaces[idx].sanitize_split_view();
                     }
                 }
                 let active_ws = self.windows[w_idx].active_workspace_id;
@@ -1534,7 +2163,7 @@ impl SessionState {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let json = serde_json::to_string_pretty(&payload)
+        let json = serde_json::to_vec(&payload)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, json)?;
@@ -1623,6 +2252,8 @@ impl SessionState {
                 color: "purple".to_string(),
                 tabs,
                 active_tab_id,
+                split_view: None,
+                tab_groups: Vec::new(),
             }
         } else {
             Workspace {
@@ -1632,6 +2263,8 @@ impl SessionState {
                 color: "blue".to_string(),
                 tabs,
                 active_tab_id,
+                split_view: None,
+                tab_groups: Vec::new(),
             }
         };
 
@@ -1717,6 +2350,8 @@ impl SessionState {
                 color: clean_color,
                 tabs: vec![Tab::new_internal(tab_id)],
                 active_tab_id: Some(tab_id),
+                split_view: None,
+                tab_groups: Vec::new(),
             });
             win.active_workspace_id = ws_id;
         }
@@ -1753,6 +2388,8 @@ impl SessionState {
                 color: clean_color.clone(),
                 tabs: vec![Tab::from_url(tab_id, url, false)],
                 active_tab_id: Some(tab_id),
+                split_view: None,
+                tab_groups: Vec::new(),
             });
             win.active_workspace_id = ws_id;
         }
@@ -1844,6 +2481,8 @@ impl SessionState {
                     color: clean_color,
                     tabs: built_tabs,
                     active_tab_id: first_tab_id,
+                    split_view: None,
+                    tab_groups: Vec::new(),
                 });
             }
             Some(final_name)
@@ -1956,6 +2595,8 @@ impl SessionState {
                 },
                 tabs: vec![Tab::new_internal(tab_id)],
                 active_tab_id: Some(tab_id),
+                split_view: None,
+                tab_groups: Vec::new(),
             });
             win.active_workspace_id = ws_id;
         } else if win.active_workspace_id == workspace_id {
@@ -2033,7 +2674,7 @@ impl SessionState {
             }
         }
         let tab_id = self.alloc_id();
-        let tab = Tab::from_url(tab_id, url, background);
+        let mut tab = Tab::from_url(tab_id, url, background);
         let new_tab_position = self.settings.new_tab_position;
 
         if let Some(win) = self.window_mut(win_id) {
@@ -2046,6 +2687,15 @@ impl SessionState {
                     }
                 });
                 if let Some(anchor_id) = effective_anchor {
+                    let inherited_group = after_tab_id.and_then(|aid| {
+                        ws.tabs
+                            .iter()
+                            .find(|t| t.id == aid && !t.pinned)
+                            .and_then(|t| t.group_id)
+                    });
+                    if inherited_group.is_some() {
+                        tab.group_id = inherited_group;
+                    }
                     let pinned_count = ws.tabs.iter().take_while(|t| t.pinned).count();
                     let insert_pos = ws
                         .tabs
@@ -2054,6 +2704,10 @@ impl SessionState {
                         .map(|p| (p + 1).max(pinned_count))
                         .unwrap_or(ws.tabs.len());
                     ws.tabs.insert(insert_pos, tab);
+                    if !background && inherited_group.is_some() {
+                        ws.ensure_group_expanded_for_tab(tab_id);
+                    }
+                    ws.normalize_tab_groups();
                 } else {
                     ws.tabs.push(tab);
                 }
@@ -2091,6 +2745,7 @@ impl SessionState {
                 tab.last_active_at = Some(Instant::now());
                 tab.auto_unloaded = false;
                 ws.active_tab_id = Some(tab_id);
+                ws.ensure_group_expanded_for_tab(tab_id);
                 target_ws = Some(ws.id);
                 break;
             }
@@ -2137,14 +2792,32 @@ impl SessionState {
         };
 
         let was_active = win.workspaces[wi].active_tab_id == Some(tab_id);
+        let was_in_displayed_split = win.workspaces[wi]
+            .active_split()
+            .map(|sv| sv.contains_tab(tab_id))
+            .unwrap_or(false);
+        let split_companion_id = win.workspaces[wi].split_view.as_ref().and_then(|sv| {
+            let pos = sv.pane_index_of(tab_id)?;
+            let fallback_idx = if pos > 0 { pos - 1 } else { 1 };
+            sv.pane_tab_ids.get(fallback_idx).copied()
+        });
         win.workspaces[wi].tabs.remove(ti);
+        if let Some(sv) = win.workspaces[wi].split_view.take() {
+            win.workspaces[wi].split_view = sv.remove_tab(tab_id);
+            win.workspaces[wi].sanitize_split_view();
+        }
 
         // Spec: closing the last tab of a workspace keeps the workspace alive with a new tab.
         if let Some(rep_id) = replacement_id {
             win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
             win.workspaces[wi].active_tab_id = Some(rep_id);
         } else if was_active {
-            let next_idx = if focus_mode == CloseTabFocus::LastActive {
+            let companion_idx = split_companion_id.and_then(|cid| {
+                win.workspaces[wi].tabs.iter().position(|t| t.id == cid)
+            });
+            let next_idx = if let Some(cidx) = companion_idx {
+                cidx
+            } else if focus_mode == CloseTabFocus::LastActive {
                 win.workspaces[wi]
                     .tabs
                     .iter()
@@ -2160,7 +2833,9 @@ impl SessionState {
             win.workspaces[wi].active_tab_id = Some(next_id);
             win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
             win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+            win.workspaces[wi].ensure_group_expanded_for_tab(next_id);
         }
+        win.workspaces[wi].normalize_tab_groups();
 
         let affected_active_ws = win.workspaces[wi].id == win.active_workspace_id;
 
@@ -2168,7 +2843,7 @@ impl SessionState {
             Some(win_id),
             StateMutation {
                 destroy_webviews: vec![tab_id],
-                active_tab_changed: was_active && affected_active_ws,
+                active_tab_changed: (was_active || was_in_displayed_split) && affected_active_ws,
                 dirty: !is_private,
                 ..Default::default()
             },
@@ -2227,13 +2902,16 @@ impl SessionState {
         let active_missing = prev_active
             .map(|aid| !ws.tabs.iter().any(|t| t.id == aid))
             .unwrap_or(true);
+        let split_cleared = ws.sanitize_split_view();
         if active_missing {
             ws.active_tab_id = Some(keep_tab_id);
             if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == keep_tab_id) {
                 tab.last_active_at = Some(Instant::now());
                 tab.auto_unloaded = false;
             }
+            ws.ensure_group_expanded_for_tab(keep_tab_id);
         }
+        ws.normalize_tab_groups();
         let affected_active_ws = ws.id == win.active_workspace_id;
 
         (
@@ -2241,7 +2919,7 @@ impl SessionState {
             closed_records,
             StateMutation {
                 destroy_webviews,
-                active_tab_changed: active_missing && affected_active_ws,
+                active_tab_changed: (active_missing || split_cleared) && affected_active_ws,
                 dirty: !is_private,
                 ..Default::default()
             },
@@ -2293,13 +2971,16 @@ impl SessionState {
         let active_missing = prev_active
             .map(|aid| !ws.tabs.iter().any(|t| t.id == aid))
             .unwrap_or(true);
+        let split_cleared = ws.sanitize_split_view();
         if active_missing {
             ws.active_tab_id = Some(anchor_tab_id);
             if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == anchor_tab_id) {
                 tab.last_active_at = Some(Instant::now());
                 tab.auto_unloaded = false;
             }
+            ws.ensure_group_expanded_for_tab(anchor_tab_id);
         }
+        ws.normalize_tab_groups();
         let affected_active_ws = ws.id == win.active_workspace_id;
 
         (
@@ -2307,7 +2988,7 @@ impl SessionState {
             closed_records,
             StateMutation {
                 destroy_webviews,
-                active_tab_changed: active_missing && affected_active_ws,
+                active_tab_changed: (active_missing || split_cleared) && affected_active_ws,
                 dirty: !is_private,
                 ..Default::default()
             },
@@ -2342,8 +3023,12 @@ impl SessionState {
         let Some((win_id, _, _)) = self.find_tab(tab_id) else {
             return (None, StateMutation::default());
         };
-        // Never unload the currently visible active tab of its window.
-        if self.window(win_id).and_then(|w| w.active_tab_id()) == Some(tab_id) {
+        // Never unload any currently visible tab (active tab or either pane of an active split view).
+        if self
+            .window(win_id)
+            .map(|w| w.is_tab_visible(tab_id))
+            .unwrap_or(false)
+        {
             return (Some(win_id), StateMutation::default());
         }
         let Some((_, _, tab)) = self.find_tab_mut(tab_id) else {
@@ -2354,11 +3039,54 @@ impl SessionState {
         }
         tab.load_state = TabLoadState::Deferred;
         tab.is_audible = false;
+        tab.in_pip = false;
         tab.auto_unloaded = false;
         (
             Some(win_id),
             StateMutation {
                 unload_webviews: vec![tab_id],
+                dirty: false,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Force-terminates a loaded tab's WebView from the Task Manager, freeing its memory
+    /// and returning it to `Deferred` (reloaded on demand when revisited). If the tab was
+    /// displayed alongside another pane in Split View, detaches it from the split so it
+    /// does not immediately respawn.
+    pub fn terminate_tab_process(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let mut detached_from_split = false;
+        if let Some(win) = self.window_mut(win_id) {
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                if let Some(sv) = ws.split_view.take() {
+                    if sv.contains_tab(tab_id) {
+                        ws.split_view = sv.remove_tab(tab_id);
+                        detached_from_split = true;
+                    } else {
+                        ws.split_view = Some(sv);
+                    }
+                }
+            }
+        }
+        let Some((_, _, tab)) = self.find_tab_mut(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        if tab.is_internal() || tab.load_state == TabLoadState::Deferred {
+            return (Some(win_id), StateMutation::default());
+        }
+        tab.load_state = TabLoadState::Deferred;
+        tab.is_audible = false;
+        tab.in_pip = false;
+        tab.auto_unloaded = false;
+        (
+            Some(win_id),
+            StateMutation {
+                unload_webviews: vec![tab_id],
+                active_tab_changed: detached_from_split,
                 dirty: false,
                 ..Default::default()
             },
@@ -2372,15 +3100,16 @@ impl SessionState {
         let Some(win) = self.window_mut(win_id) else {
             return StateMutation::default();
         };
-        let active_id = win.active_tab_id();
+        let visible_ids = win.visible_tab_ids();
         let mut unloaded = Vec::new();
         for ws in &mut win.workspaces {
             for tab in &mut ws.tabs {
-                if Some(tab.id) == active_id || tab.is_internal() {
+                if visible_ids.contains(&tab.id) || tab.is_internal() {
                     continue;
                 }
                 if (protect_pinned && tab.pinned)
                     || (protect_audible && tab.is_audible)
+                    || tab.in_pip
                     || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
                 {
                     continue;
@@ -2388,6 +3117,7 @@ impl SessionState {
                 if tab.load_state != TabLoadState::Deferred {
                     tab.load_state = TabLoadState::Deferred;
                     tab.is_audible = false;
+                    tab.in_pip = false;
                     tab.auto_unloaded = false;
                     unloaded.push(tab.id);
                 }
@@ -2405,6 +3135,18 @@ impl SessionState {
         if tab.is_audible != audible {
             tab.is_audible = audible;
             if !audible {
+                tab.last_active_at = Some(Instant::now());
+            }
+            return Some((win_id, true));
+        }
+        Some((win_id, false))
+    }
+
+    pub fn set_tab_in_pip(&mut self, tab_id: u64, in_pip: bool) -> Option<(u64, bool)> {
+        let (win_id, _, tab) = self.find_tab_mut(tab_id)?;
+        if tab.in_pip != in_pip {
+            tab.in_pip = in_pip;
+            if !in_pip {
                 tab.last_active_at = Some(Instant::now());
             }
             return Some((win_id, true));
@@ -2433,10 +3175,10 @@ impl SessionState {
         // Pass 1: Inactivity timeout across all windows
         if timeout.as_secs() > 0 {
             for win in &mut self.windows {
-                let active_id = win.active_tab_id();
+                let visible_ids = win.visible_tab_ids();
                 for ws in &mut win.workspaces {
                     for tab in &mut ws.tabs {
-                        if Some(tab.id) == active_id || tab.is_internal() {
+                        if visible_ids.contains(&tab.id) || tab.is_internal() {
                             continue;
                         }
                         if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
@@ -2444,6 +3186,7 @@ impl SessionState {
                         }
                         if (protect_pinned && tab.pinned)
                             || (protect_audible && tab.is_audible)
+                            || tab.in_pip
                             || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
                         {
                             continue;
@@ -2452,6 +3195,7 @@ impl SessionState {
                         if now.saturating_duration_since(*last) >= timeout {
                             tab.load_state = TabLoadState::Deferred;
                             tab.is_audible = false;
+                            tab.in_pip = false;
                             tab.auto_unloaded = true;
                             unloaded.push((win.id, tab.id));
                         }
@@ -2466,18 +3210,19 @@ impl SessionState {
             let mut candidates: Vec<(u64, u64, Instant)> = Vec::new();
 
             for win in &self.windows {
-                let active_id = win.active_tab_id();
+                let visible_ids = win.visible_tab_ids();
                 for ws in &win.workspaces {
                     for tab in &ws.tabs {
                         if !matches!(tab.load_state, TabLoadState::Loaded | TabLoadState::Loading) {
                             continue;
                         }
                         total_loaded += 1;
-                        if Some(tab.id) == active_id || tab.is_internal() {
+                        if visible_ids.contains(&tab.id) || tab.is_internal() {
                             continue;
                         }
                         if (protect_pinned && tab.pinned)
                             || (protect_audible && tab.is_audible)
+                            || tab.in_pip
                             || is_url_excluded_from_memory_saver(&tab.url, &excluded_domains)
                         {
                             continue;
@@ -2494,6 +3239,7 @@ impl SessionState {
                     if let Some((_, _, tab)) = self.find_tab_mut(tid) {
                         tab.load_state = TabLoadState::Deferred;
                         tab.is_audible = false;
+                        tab.in_pip = false;
                         tab.auto_unloaded = true;
                         unloaded.push((wid, tid));
                     }
@@ -2516,8 +3262,12 @@ impl SessionState {
             if let Some(pos) = ws.tabs.iter().position(|t| t.id == tab_id) {
                 let mut tab = ws.tabs.remove(pos);
                 tab.pinned = !tab.pinned;
+                if tab.pinned {
+                    tab.group_id = None;
+                }
                 let pinned_count = ws.tabs.iter().take_while(|t| t.pinned).count();
                 ws.tabs.insert(pinned_count, tab);
+                ws.normalize_tab_groups();
                 return (
                     Some(win_id),
                     StateMutation {
@@ -2533,6 +3283,17 @@ impl SessionState {
     /// Reorders a tab within its current workspace while preserving its ID, WebView,
     /// deferred load state, and pinned/unpinned section boundaries.
     pub fn reorder_tab(&mut self, tab_id: u64, target_index: usize) -> (Option<u64>, StateMutation) {
+        self.reorder_tab_with_group(tab_id, target_index, None)
+    }
+
+    /// Reorders a tab within its current workspace, optionally assigning/clearing its sub-group
+    /// (`target_group_id = Some(Some(gid))` joins group `gid`, `Some(None)` ungroups, `None` infers from neighbors).
+    pub fn reorder_tab_with_group(
+        &mut self,
+        tab_id: u64,
+        target_index: usize,
+        target_group_id: Option<Option<u64>>,
+    ) -> (Option<u64>, StateMutation) {
         let Some((win_id, ws_id, _)) = self.find_tab(tab_id) else {
             return (None, StateMutation::default());
         };
@@ -2547,7 +3308,7 @@ impl SessionState {
             return (Some(win_id), StateMutation::default());
         };
         let len = ws.tabs.len();
-        if len <= 1 {
+        if len <= 1 && target_group_id.is_none() {
             return (Some(win_id), StateMutation::default());
         }
         let is_pinned = ws.tabs[from_idx].pinned;
@@ -2557,11 +3318,49 @@ impl SessionState {
         } else {
             target_index.clamp(pinned_count, len.saturating_sub(1))
         };
-        if from_idx == clamped {
+        let prev_group = ws.tabs[from_idx].group_id;
+        if from_idx == clamped && target_group_id.is_none() {
             return (Some(win_id), StateMutation::default());
         }
-        let tab = ws.tabs.remove(from_idx);
-        ws.tabs.insert(clamped, tab);
+        let mut tab = ws.tabs.remove(from_idx);
+        ws.tabs.insert(clamped, tab.clone());
+        let inserted = &mut ws.tabs[clamped];
+
+        if !is_pinned {
+            if let Some(explicit_gid) = target_group_id {
+                let valid = explicit_gid
+                    .filter(|gid| ws.tab_groups.iter().any(|g| g.id == *gid));
+                inserted.group_id = valid;
+            } else {
+                let left_gid = clamped
+                    .checked_sub(1)
+                    .and_then(|i| ws.tabs.get(i))
+                    .and_then(|t| if t.pinned { None } else { t.group_id });
+                let right_gid = ws
+                    .tabs
+                    .get(clamped + 1)
+                    .and_then(|t| if t.pinned { None } else { t.group_id });
+                if let Some(cur_gid) = prev_group {
+                    let has_other_members = ws
+                        .tabs
+                        .iter()
+                        .enumerate()
+                        .any(|(i, t)| i != clamped && t.group_id == Some(cur_gid));
+                    if has_other_members && left_gid != Some(cur_gid) && right_gid != Some(cur_gid)
+                    {
+                        if left_gid.is_some() && left_gid == right_gid {
+                            tab.group_id = left_gid;
+                        } else {
+                            tab.group_id = None;
+                        }
+                        ws.tabs[clamped].group_id = tab.group_id;
+                    }
+                } else if left_gid.is_some() && left_gid == right_gid {
+                    ws.tabs[clamped].group_id = left_gid;
+                }
+            }
+        }
+        ws.normalize_tab_groups();
         (
             Some(win_id),
             StateMutation {
@@ -2570,6 +3369,399 @@ impl SessionState {
                 ..Default::default()
             },
         )
+    }
+
+    // ==================== Sub-groups of tabs inside a workspace ====================
+
+    /// Creates a new tab sub-group inside the tab's workspace and assigns `tab_id` to it.
+    /// Pinned tabs cannot be grouped. Returns `(Some((win_id, group_id)), mutation)`.
+    pub fn create_tab_group(
+        &mut self,
+        tab_id: u64,
+        title: String,
+        color: String,
+    ) -> (Option<(u64, u64)>, StateMutation) {
+        let Some((win_id, ws_id, is_pinned)) =
+            self.find_tab(tab_id).map(|(w, ws, t)| (w, ws, t.pinned))
+        else {
+            return (None, StateMutation::default());
+        };
+        if is_pinned {
+            return (None, StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+        let group_count = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == ws_id))
+            .map(|ws| ws.tab_groups.len())
+            .unwrap_or(0);
+        let group_id = self.alloc_id();
+        let clean_title = {
+            let trimmed = title.trim();
+            if trimmed.is_empty() {
+                format!("Groupe {}", group_count + 1)
+            } else {
+                trimmed.chars().take(48).collect()
+            }
+        };
+        let clean_color = normalize_workspace_color(&color).unwrap_or_else(|| {
+            WORKSPACE_COLORS[(group_count + 2) % WORKSPACE_COLORS.len()].to_string()
+        });
+
+        if let Some(win) = self.window_mut(win_id) {
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                ws.tab_groups.push(TabGroup {
+                    id: group_id,
+                    title: clean_title,
+                    color: clean_color,
+                    collapsed: false,
+                });
+                if let Some(tab) = ws.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.group_id = Some(group_id);
+                }
+                ws.normalize_tab_groups();
+            }
+        }
+
+        (
+            Some((win_id, group_id)),
+            StateMutation {
+                active_tab_changed: false,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_tab_group(
+        &mut self,
+        win_id: u64,
+        group_id: u64,
+        title: String,
+        color: String,
+    ) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        for ws in &mut win.workspaces {
+            if let Some(group) = ws.tab_groups.iter_mut().find(|g| g.id == group_id) {
+                let trimmed = title.trim();
+                if !trimmed.is_empty() {
+                    group.title = trimmed.chars().take(48).collect();
+                }
+                if let Some(c) = normalize_workspace_color(&color) {
+                    group.color = c;
+                }
+                return StateMutation {
+                    dirty: !is_private,
+                    ..Default::default()
+                };
+            }
+        }
+        StateMutation::default()
+    }
+
+    pub fn toggle_tab_group_collapsed(&mut self, win_id: u64, group_id: u64) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        for ws in &mut win.workspaces {
+            if let Some(group) = ws.tab_groups.iter_mut().find(|g| g.id == group_id) {
+                group.collapsed = !group.collapsed;
+                return StateMutation {
+                    dirty: !is_private,
+                    ..Default::default()
+                };
+            }
+        }
+        StateMutation::default()
+    }
+
+    pub fn add_tab_to_group(&mut self, tab_id: u64, group_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, ws_id, is_pinned)) =
+            self.find_tab(tab_id).map(|(w, ws, t)| (w, ws, t.pinned))
+        else {
+            return (None, StateMutation::default());
+        };
+        if is_pinned {
+            return (Some(win_id), StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        if !ws.tab_groups.iter().any(|g| g.id == group_id) {
+            return (Some(win_id), StateMutation::default());
+        }
+        let Some(pos) = ws.tabs.iter().position(|t| t.id == tab_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        if ws.tabs[pos].group_id == Some(group_id) {
+            return (Some(win_id), StateMutation::default());
+        }
+        let mut tab = ws.tabs.remove(pos);
+        tab.group_id = Some(group_id);
+        let insert_at = ws
+            .tabs
+            .iter()
+            .rposition(|t| t.group_id == Some(group_id))
+            .map(|p| p + 1)
+            .unwrap_or(pos.min(ws.tabs.len()));
+        ws.tabs.insert(insert_at, tab);
+        if ws.active_tab_id == Some(tab_id) {
+            ws.ensure_group_expanded_for_tab(tab_id);
+        }
+        ws.normalize_tab_groups();
+        (
+            Some(win_id),
+            StateMutation {
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn remove_tab_from_group(&mut self, tab_id: u64) -> (Option<u64>, StateMutation) {
+        let Some((win_id, ws_id, _)) = self.find_tab(tab_id) else {
+            return (None, StateMutation::default());
+        };
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (None, StateMutation::default());
+        };
+        let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        let Some(pos) = ws.tabs.iter().position(|t| t.id == tab_id) else {
+            return (Some(win_id), StateMutation::default());
+        };
+        let Some(old_gid) = ws.tabs[pos].group_id else {
+            return (Some(win_id), StateMutation::default());
+        };
+        let mut tab = ws.tabs.remove(pos);
+        tab.group_id = None;
+        let after_group = ws
+            .tabs
+            .iter()
+            .rposition(|t| t.group_id == Some(old_gid))
+            .map(|p| p + 1)
+            .unwrap_or(pos.min(ws.tabs.len()));
+        ws.tabs.insert(after_group, tab);
+        ws.normalize_tab_groups();
+        (
+            Some(win_id),
+            StateMutation {
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn ungroup_tab_group(&mut self, win_id: u64, group_id: u64) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        for ws in &mut win.workspaces {
+            if ws.tab_groups.iter().any(|g| g.id == group_id) {
+                for tab in &mut ws.tabs {
+                    if tab.group_id == Some(group_id) {
+                        tab.group_id = None;
+                    }
+                }
+                ws.tab_groups.retain(|g| g.id != group_id);
+                return StateMutation {
+                    dirty: !is_private,
+                    ..Default::default()
+                };
+            }
+        }
+        StateMutation::default()
+    }
+
+    /// Closes all tabs belonging to `group_id` and removes the group.
+    /// Keeps the workspace alive with a fresh `chromanion://newtab` if all tabs were in the group.
+    pub fn close_tab_group(
+        &mut self,
+        win_id: u64,
+        group_id: u64,
+    ) -> (Vec<(String, String)>, StateMutation) {
+        let is_private = self.is_window_private(win_id);
+        let target_info = self.window(win_id).and_then(|w| {
+            w.workspaces.iter().enumerate().find_map(|(wi, ws)| {
+                if ws.tab_groups.iter().any(|g| g.id == group_id) {
+                    let remaining = ws
+                        .tabs
+                        .iter()
+                        .filter(|t| t.group_id != Some(group_id))
+                        .count();
+                    Some((wi, remaining == 0))
+                } else {
+                    None
+                }
+            })
+        });
+        let Some((wi, becomes_empty)) = target_info else {
+            return (Vec::new(), StateMutation::default());
+        };
+        let replacement_id = if becomes_empty {
+            Some(self.alloc_id())
+        } else {
+            None
+        };
+        let Some(win) = self.window_mut(win_id) else {
+            return (Vec::new(), StateMutation::default());
+        };
+        let ws = &mut win.workspaces[wi];
+        let prev_active = ws.active_tab_id;
+        let first_removed_idx = ws
+            .tabs
+            .iter()
+            .position(|t| t.group_id == Some(group_id))
+            .unwrap_or(0);
+        let mut destroy_webviews = Vec::new();
+        let mut closed_records = Vec::new();
+        ws.tabs.retain(|t| {
+            if t.group_id == Some(group_id) {
+                destroy_webviews.push(t.id);
+                if !t.is_internal() {
+                    closed_records.push((t.url.clone(), t.display_title()));
+                }
+                false
+            } else {
+                true
+            }
+        });
+        ws.tab_groups.retain(|g| g.id != group_id);
+        let split_cleared = ws.sanitize_split_view();
+
+        let mut active_changed = split_cleared;
+        if let Some(rep_id) = replacement_id {
+            ws.tabs.push(Tab::new_internal(rep_id));
+            ws.active_tab_id = Some(rep_id);
+            active_changed = true;
+        } else if prev_active
+            .map(|aid| !ws.tabs.iter().any(|t| t.id == aid))
+            .unwrap_or(true)
+        {
+            let next_idx = first_removed_idx.min(ws.tabs.len() - 1);
+            let next_id = ws.tabs[next_idx].id;
+            ws.active_tab_id = Some(next_id);
+            ws.tabs[next_idx].last_active_at = Some(Instant::now());
+            ws.tabs[next_idx].auto_unloaded = false;
+            ws.ensure_group_expanded_for_tab(next_id);
+            active_changed = true;
+        }
+        let affected_active_ws = ws.id == win.active_workspace_id;
+
+        (
+            closed_records,
+            StateMutation {
+                destroy_webviews,
+                active_tab_changed: active_changed && affected_active_ws,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Unloads all non-active loaded tabs in `group_id` to free RAM while keeping the group intact.
+    pub fn unload_tab_group(&mut self, win_id: u64, group_id: u64) -> StateMutation {
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let active_id = win.active_tab_id();
+        let mut unloaded = Vec::new();
+        for ws in &mut win.workspaces {
+            if ws.tab_groups.iter().any(|g| g.id == group_id) {
+                let split_visible: Vec<u64> = ws
+                    .active_split()
+                    .map(|sv| sv.pane_tab_ids.clone())
+                    .unwrap_or_default();
+                for tab in &mut ws.tabs {
+                    let is_visible_split = split_visible.contains(&tab.id);
+                    if tab.group_id == Some(group_id)
+                        && Some(tab.id) != active_id
+                        && !is_visible_split
+                        && !tab.is_internal()
+                        && tab.load_state != TabLoadState::Deferred
+                    {
+                        tab.load_state = TabLoadState::Deferred;
+                        tab.is_audible = false;
+                        tab.auto_unloaded = false;
+                        unloaded.push(tab.id);
+                    }
+                }
+                break;
+            }
+        }
+        StateMutation {
+            unload_webviews: unloaded,
+            dirty: false,
+            ..Default::default()
+        }
+    }
+
+    /// Opens a new tab directly at the end of `group_id` inside its workspace.
+    pub fn new_tab_in_group(
+        &mut self,
+        win_id: u64,
+        group_id: u64,
+        url: Option<String>,
+        background: bool,
+    ) -> Option<(u64, StateMutation)> {
+        let ws_id = self.window(win_id)?.workspaces.iter().find_map(|ws| {
+            ws.tab_groups
+                .iter()
+                .any(|g| g.id == group_id)
+                .then_some(ws.id)
+        })?;
+        let is_private = self.is_window_private(win_id);
+        if !background {
+            if let Some(win) = self.window_mut(win_id) {
+                win.stamp_active_tab_now();
+            }
+        }
+        let tab_id = self.alloc_id();
+        let mut tab = match url {
+            Some(u) if !u.trim().is_empty() => Tab::from_url(tab_id, u, background),
+            _ => Tab::new_internal(tab_id),
+        };
+        tab.group_id = Some(group_id);
+
+        if let Some(win) = self.window_mut(win_id) {
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                let insert_pos = ws
+                    .tabs
+                    .iter()
+                    .rposition(|t| t.group_id == Some(group_id))
+                    .map(|p| p + 1)
+                    .unwrap_or(ws.tabs.len());
+                ws.tabs.insert(insert_pos, tab);
+                if !background {
+                    ws.active_tab_id = Some(tab_id);
+                    ws.ensure_group_expanded_for_tab(tab_id);
+                }
+                ws.normalize_tab_groups();
+            }
+            if !background {
+                win.active_workspace_id = ws_id;
+            }
+        }
+
+        Some((
+            tab_id,
+            StateMutation {
+                active_tab_changed: !background,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        ))
     }
 
     /// Moves a tab to another workspace within the same window while preserving its ID,
@@ -2627,7 +3819,13 @@ impl SessionState {
 
         let was_active = win.workspaces[wi].active_tab_id == Some(tab_id);
         let src_is_active_ws = win.workspaces[wi].id == win.active_workspace_id;
-        let tab = win.workspaces[wi].tabs.remove(ti);
+        let was_in_displayed_split = win.workspaces[wi]
+            .active_split()
+            .map(|sv| sv.contains_tab(tab_id))
+            .unwrap_or(false);
+        let mut tab = win.workspaces[wi].tabs.remove(ti);
+        tab.group_id = None;
+        win.workspaces[wi].sanitize_split_view();
 
         if let Some(rep_id) = replacement_id {
             win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
@@ -2638,7 +3836,9 @@ impl SessionState {
             win.workspaces[wi].active_tab_id = Some(next_id);
             win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
             win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+            win.workspaces[wi].ensure_group_expanded_for_tab(next_id);
         }
+        win.workspaces[wi].normalize_tab_groups();
 
         if let Some(dst) = win.workspaces.iter_mut().find(|w| w.id == target_ws_id) {
             let pinned_count = dst.tabs.iter().take_while(|t| t.pinned).count();
@@ -2657,20 +3857,38 @@ impl SessionState {
         (
             Some(win_id),
             StateMutation {
-                active_tab_changed: was_active && src_is_active_ws,
+                active_tab_changed: (was_active || was_in_displayed_split) && src_is_active_ws,
                 dirty: !is_private,
                 ..Default::default()
             },
         )
     }
 
-    /// Moves a tab to another open window of the SAME privacy mode (normal↔normal or private↔private).
-    /// Destroys its old child WebView (bound to the source window's HWND) and activates it in the target window.
-    pub fn move_tab_to_window(
+    /// Returns `true` if `tab_id` is the only tab in a single-workspace window.
+    pub fn is_sole_tab_in_window(&self, tab_id: u64) -> bool {
+        let Some((win_id, _, _)) = self.find_tab(tab_id) else {
+            return false;
+        };
+        self.window(win_id)
+            .map(|w| w.workspaces.len() == 1 && w.workspaces[0].tabs.len() == 1)
+            .unwrap_or(false)
+    }
+
+    /// Moves a tab to another open window of the SAME privacy mode (normal↔normal or private↔private),
+    /// optionally targeting a specific workspace, insertion index, and tab sub-group.
+    ///
+    /// When `close_empty_source` is `true` and the source window only contained this single tab in
+    /// a single workspace, `src_window_emptied` is returned as `true` without creating a replacement
+    /// `newtab` so the caller can close the now-empty source window cleanly.
+    pub fn move_tab_to_window_at(
         &mut self,
         tab_id: u64,
         target_win_id: u64,
-    ) -> Option<(u64, StateMutation)> {
+        target_ws_id: Option<u64>,
+        target_index: Option<usize>,
+        target_group_id: Option<Option<u64>>,
+        close_empty_source: bool,
+    ) -> Option<TabWindowMoveResult> {
         let (src_win_id, src_ws_id, _) = self.find_tab(tab_id)?;
         if src_win_id == target_win_id {
             return None;
@@ -2682,12 +3900,22 @@ impl SessionState {
             return None;
         }
 
-        let becomes_empty = self
+        let (ws_becomes_empty, src_is_single_ws) = self
             .window(src_win_id)
-            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == src_ws_id))
-            .map(|ws| ws.tabs.len() <= 1)
-            .unwrap_or(false);
-        let replacement_id = if becomes_empty {
+            .map(|w| {
+                let single_ws = w.workspaces.len() <= 1;
+                let ws_empty = w
+                    .workspaces
+                    .iter()
+                    .find(|ws| ws.id == src_ws_id)
+                    .map(|ws| ws.tabs.len() <= 1)
+                    .unwrap_or(false);
+                (ws_empty, single_ws)
+            })
+            .unwrap_or((false, false));
+
+        let src_window_emptied = close_empty_source && ws_becomes_empty && src_is_single_ws;
+        let replacement_id = if ws_becomes_empty && !src_window_emptied {
             Some(self.alloc_id())
         } else {
             None
@@ -2701,22 +3929,28 @@ impl SessionState {
                 .iter()
                 .position(|t| t.id == tab_id)?;
             let was_active = src_win.workspaces[wi].active_tab_id == Some(tab_id);
-            let tab = src_win.workspaces[wi].tabs.remove(ti);
+            let mut tab = src_win.workspaces[wi].tabs.remove(ti);
+            tab.group_id = None;
+            src_win.workspaces[wi].sanitize_split_view();
 
             if let Some(rep_id) = replacement_id {
                 src_win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
                 src_win.workspaces[wi].active_tab_id = Some(rep_id);
+            } else if src_window_emptied {
+                src_win.workspaces[wi].active_tab_id = None;
             } else if was_active {
                 let next_idx = ti.min(src_win.workspaces[wi].tabs.len() - 1);
                 let next_id = src_win.workspaces[wi].tabs[next_idx].id;
                 src_win.workspaces[wi].active_tab_id = Some(next_id);
                 src_win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
                 src_win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+                src_win.workspaces[wi].ensure_group_expanded_for_tab(next_id);
             }
+            src_win.workspaces[wi].normalize_tab_groups();
             tab
         };
 
-        // Reset load_state so the target window cleanly spawns the WebView on its own HWND.
+        // Reset load_state by default; runtime may live-reparent the WebView and restore Loaded/Loading.
         if !moved_tab.is_internal() {
             moved_tab.load_state = TabLoadState::Deferred;
         }
@@ -2724,23 +3958,69 @@ impl SessionState {
         moved_tab.auto_unloaded = false;
         moved_tab.last_active_at = Some(Instant::now());
 
-        if let Some(dst_win) = self.window_mut(target_win_id) {
+        let (dst_ws_id, dst_index) = {
+            let dst_win = self.window_mut(target_win_id)?;
             dst_win.stamp_active_tab_now();
-            if let Some(dst_ws) = dst_win.active_workspace_mut() {
-                dst_ws.tabs.push(moved_tab);
-                dst_ws.active_tab_id = Some(tab_id);
-            }
-        }
+            let wi = target_ws_id
+                .and_then(|wid| dst_win.workspaces.iter().position(|ws| ws.id == wid))
+                .or_else(|| {
+                    dst_win
+                        .workspaces
+                        .iter()
+                        .position(|ws| ws.id == dst_win.active_workspace_id)
+                })
+                .unwrap_or(0);
+            let dst_ws_id = dst_win.workspaces[wi].id;
+            dst_win.active_workspace_id = dst_ws_id;
 
-        Some((
+            let dst_ws = &mut dst_win.workspaces[wi];
+            let pinned_count = dst_ws.tabs.iter().take_while(|t| t.pinned).count();
+            let insert_idx = if moved_tab.pinned {
+                target_index.unwrap_or(pinned_count).min(pinned_count)
+            } else {
+                target_index
+                    .unwrap_or(dst_ws.tabs.len())
+                    .clamp(pinned_count, dst_ws.tabs.len())
+            };
+
+            if !moved_tab.pinned {
+                if let Some(explicit_gid) = target_group_id {
+                    moved_tab.group_id =
+                        explicit_gid.filter(|gid| dst_ws.tab_groups.iter().any(|g| g.id == *gid));
+                }
+            }
+
+            dst_ws.tabs.insert(insert_idx, moved_tab);
+            dst_ws.active_tab_id = Some(tab_id);
+            dst_ws.ensure_group_expanded_for_tab(tab_id);
+            dst_ws.normalize_tab_groups();
+            (dst_ws_id, insert_idx)
+        };
+
+        Some(TabWindowMoveResult {
             src_win_id,
-            StateMutation {
+            dst_win_id: target_win_id,
+            dst_ws_id,
+            dst_index,
+            src_window_emptied,
+            mutation: StateMutation {
                 destroy_webviews: vec![tab_id],
                 active_tab_changed: true,
                 dirty: !src_private,
                 ..Default::default()
             },
-        ))
+        })
+    }
+
+    /// Moves a tab to another open window of the SAME privacy mode (normal↔normal or private↔private).
+    /// Destroys its old child WebView (bound to the source window's HWND) and activates it in the target window.
+    pub fn move_tab_to_window(
+        &mut self,
+        tab_id: u64,
+        target_win_id: u64,
+    ) -> Option<(u64, StateMutation)> {
+        self.move_tab_to_window_at(tab_id, target_win_id, None, None, None, false)
+            .map(|r| (r.src_win_id, r.mutation))
     }
 
     /// Detaches a tab into a freshly created window of the same privacy mode.
@@ -2770,7 +4050,9 @@ impl SessionState {
                 .iter()
                 .position(|t| t.id == tab_id)?;
             let was_active = src_win.workspaces[wi].active_tab_id == Some(tab_id);
-            let tab = src_win.workspaces[wi].tabs.remove(ti);
+            let mut tab = src_win.workspaces[wi].tabs.remove(ti);
+            tab.group_id = None;
+            src_win.workspaces[wi].sanitize_split_view();
 
             if let Some(rep_id) = replacement_id {
                 src_win.workspaces[wi].tabs.push(Tab::new_internal(rep_id));
@@ -2781,7 +4063,9 @@ impl SessionState {
                 src_win.workspaces[wi].active_tab_id = Some(next_id);
                 src_win.workspaces[wi].tabs[next_idx].last_active_at = Some(Instant::now());
                 src_win.workspaces[wi].tabs[next_idx].auto_unloaded = false;
+                src_win.workspaces[wi].ensure_group_expanded_for_tab(next_id);
             }
+            src_win.workspaces[wi].normalize_tab_groups();
             tab
         };
 
@@ -2811,6 +4095,8 @@ impl SessionState {
             },
             tabs: vec![moved_tab],
             active_tab_id: Some(tab_id),
+            split_view: None,
+            tab_groups: Vec::new(),
         };
         self.windows.push(WindowState {
             id: new_win_id,
@@ -2849,9 +4135,11 @@ impl SessionState {
             .unwrap_or(0);
         let len = ws.tabs.len() as isize;
         let next = ((current as isize + delta).rem_euclid(len)) as usize;
-        ws.active_tab_id = Some(ws.tabs[next].id);
+        let next_id = ws.tabs[next].id;
+        ws.active_tab_id = Some(next_id);
         ws.tabs[next].last_active_at = Some(Instant::now());
         ws.tabs[next].auto_unloaded = false;
+        ws.ensure_group_expanded_for_tab(next_id);
         StateMutation {
             active_tab_changed: true,
             dirty: !is_private,
@@ -2886,6 +4174,7 @@ impl SessionState {
                 ws.active_tab_id = Some(tid);
                 ws.tabs[i].last_active_at = Some(Instant::now());
                 ws.tabs[i].auto_unloaded = false;
+                ws.ensure_group_expanded_for_tab(tid);
                 return StateMutation {
                     active_tab_changed: true,
                     dirty: !is_private,
@@ -3010,6 +4299,737 @@ impl SessionState {
         }
         Some((win_id, false))
     }
+
+    // ==================== SPLIT VIEW (VUE SCINDÉE) ====================
+
+    fn fill_split_slots(
+        &mut self,
+        win_id: u64,
+        ws_id: u64,
+        mut seed_ids: Vec<u64>,
+        needed: usize,
+    ) -> (Vec<u64>, Vec<u64>) {
+        let ws_tab_ids: Vec<u64> = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == ws_id))
+            .map(|ws| ws.tabs.iter().map(|t| t.id).collect())
+            .unwrap_or_default();
+
+        let mut chosen: Vec<u64> = Vec::with_capacity(needed);
+        for tid in seed_ids.drain(..) {
+            if ws_tab_ids.contains(&tid) && !chosen.contains(&tid) {
+                chosen.push(tid);
+                if chosen.len() == needed {
+                    return (chosen, Vec::new());
+                }
+            }
+        }
+
+        if !chosen.is_empty() {
+            let anchor_idx = ws_tab_ids
+                .iter()
+                .position(|&id| id == chosen[0])
+                .unwrap_or(0);
+            for &tid in ws_tab_ids.iter().skip(anchor_idx + 1) {
+                if !chosen.contains(&tid) {
+                    chosen.push(tid);
+                    if chosen.len() == needed {
+                        return (chosen, Vec::new());
+                    }
+                }
+            }
+            for &tid in ws_tab_ids.iter().take(anchor_idx).rev() {
+                if !chosen.contains(&tid) {
+                    chosen.push(tid);
+                    if chosen.len() == needed {
+                        return (chosen, Vec::new());
+                    }
+                }
+            }
+        }
+
+        let mut created_ids = Vec::new();
+        while chosen.len() < needed {
+            let anchor = *chosen.last().unwrap_or(&0);
+            let (new_id, _) = if anchor > 0 {
+                self.open_tab_after(win_id, ws_id, anchor, NEWTAB_URL.to_string(), true)
+            } else {
+                self.open_tab(win_id, ws_id, NEWTAB_URL.to_string(), true)
+            };
+            chosen.push(new_id);
+            created_ids.push(new_id);
+        }
+        (chosen, created_ids)
+    }
+
+    /// Applies any Split View template (`Columns2`, `Rows2`, `Columns3`, `LeftMainRightStack`,
+    /// `RightMainLeftStack`, `Grid4`) to the active workspace of `win_id`.
+    /// Smartly reuses currently split tabs and adjacent open tabs before creating new tabs.
+    /// Returns `(newly_created_tab_ids, mutation)`.
+    pub fn set_split_layout(
+        &mut self,
+        win_id: u64,
+        layout: SplitLayoutKind,
+    ) -> (Vec<u64>, StateMutation) {
+        let Some((ws_id, seeds, active_id)) = self.window(win_id).and_then(|w| {
+            let ws = w.active_workspace()?;
+            let aid = ws.active_tab_id?;
+            let mut s = Vec::new();
+            if let Some(sv) = ws.active_split() {
+                s.extend(sv.pane_tab_ids.iter().copied());
+            } else {
+                s.push(aid);
+            }
+            Some((ws.id, s, aid))
+        }) else {
+            return (Vec::new(), StateMutation::default());
+        };
+
+        let is_private = self.is_window_private(win_id);
+        let needed = layout.pane_count();
+        let (pane_ids, created_ids) = self.fill_split_slots(win_id, ws_id, seeds, needed);
+        let focus_id = if let Some(&new_tid) = created_ids.first() {
+            new_tid
+        } else if pane_ids.contains(&active_id) {
+            active_id
+        } else {
+            pane_ids[0]
+        };
+
+        if let Some(win) = self.window_mut(win_id) {
+            win.stamp_active_tab_now();
+            win.active_workspace_id = ws_id;
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                let mut sv = SplitViewState::new(layout, pane_ids);
+                if let Some(prev) = ws.split_view.as_ref() {
+                    if layout != SplitLayoutKind::Columns3 && prev.layout != SplitLayoutKind::Columns3 {
+                        sv.col_ratio = prev.col_ratio;
+                    }
+                    sv.row_ratio = prev.row_ratio;
+                    sv.normalize_ratios();
+                }
+                ws.split_view = Some(sv);
+                ws.active_tab_id = Some(focus_id);
+            }
+            win.stamp_active_tab_now();
+        }
+
+        (
+            created_ids,
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Toggles Split View on `win_id`:
+    /// - If currently displaying a split view, exits split view cleanly (keeping all tabs open).
+    /// - Otherwise applies `Columns2` (reusing adjacent tab if available, or creating a new tab).
+    pub fn toggle_split_view(&mut self, win_id: u64) -> (Vec<u64>, StateMutation) {
+        let currently_split = self
+            .window(win_id)
+            .and_then(|w| w.active_split())
+            .is_some();
+        if currently_split {
+            return (Vec::new(), self.close_split_view(win_id, None));
+        }
+        self.set_split_layout(win_id, SplitLayoutKind::Columns2)
+    }
+
+    /// Splits `anchor_tab_id` (placed in pane 0) with a newly created tab in pane 1
+    /// (`url` or `chromanion://newtab`), focusing the new pane.
+    pub fn split_tab_with_new_tab(
+        &mut self,
+        win_id: u64,
+        anchor_tab_id: u64,
+        url: Option<String>,
+    ) -> (Option<u64>, StateMutation) {
+        let Some((found_win, ws_id, _)) = self.find_tab(anchor_tab_id) else {
+            return (None, StateMutation::default());
+        };
+        if found_win != win_id {
+            return (None, StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+        let target_url = url.unwrap_or_else(|| NEWTAB_URL.to_string());
+        let (new_tab_id, _) =
+            self.open_tab_after(win_id, ws_id, anchor_tab_id, target_url, false);
+        if let Some(win) = self.window_mut(win_id) {
+            win.active_workspace_id = ws_id;
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                let mut sv =
+                    SplitViewState::new(SplitLayoutKind::Columns2, vec![anchor_tab_id, new_tab_id]);
+                if let Some(prev) = ws.split_view.as_ref() {
+                    if prev.layout != SplitLayoutKind::Columns3 {
+                        sv.col_ratio = prev.col_ratio;
+                    }
+                    sv.normalize_ratios();
+                }
+                ws.split_view = Some(sv);
+                ws.active_tab_id = Some(new_tab_id);
+            }
+            win.stamp_active_tab_now();
+        }
+        (
+            Some(new_tab_id),
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Pairs two existing distinct tabs belonging to the same workspace of `win_id` side by side.
+    pub fn split_tabs(
+        &mut self,
+        win_id: u64,
+        left_tab_id: u64,
+        right_tab_id: u64,
+        focus: SplitPane,
+    ) -> StateMutation {
+        if left_tab_id == right_tab_id {
+            return StateMutation::default();
+        }
+        let Some((w1, ws1, _)) = self.find_tab(left_tab_id) else {
+            return StateMutation::default();
+        };
+        let Some((w2, ws2, _)) = self.find_tab(right_tab_id) else {
+            return StateMutation::default();
+        };
+        if w1 != win_id || w2 != win_id || ws1 != ws2 {
+            return StateMutation::default();
+        }
+        let is_private = self.is_window_private(win_id);
+        if let Some(win) = self.window_mut(win_id) {
+            win.stamp_active_tab_now();
+            win.active_workspace_id = ws1;
+            if let Some(ws) = win.workspaces.iter_mut().find(|w| w.id == ws1) {
+                let mut sv =
+                    SplitViewState::new(SplitLayoutKind::Columns2, vec![left_tab_id, right_tab_id]);
+                if let Some(prev) = ws.split_view.as_ref() {
+                    if prev.layout != SplitLayoutKind::Columns3 {
+                        sv.col_ratio = prev.col_ratio;
+                    }
+                    sv.normalize_ratios();
+                }
+                ws.split_view = Some(sv);
+                ws.active_tab_id = Some(match focus {
+                    SplitPane::Left => left_tab_id,
+                    SplitPane::Right => right_tab_id,
+                });
+            }
+            win.stamp_active_tab_now();
+        }
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    /// Pairs the window's active tab with `other_tab_id` (or expands an active 2/3-pane split
+    /// cleanly to include `other_tab_id`).
+    pub fn split_with_active(
+        &mut self,
+        win_id: u64,
+        other_tab_id: u64,
+    ) -> (Option<u64>, StateMutation) {
+        let Some((other_win, other_ws, _)) = self.find_tab(other_tab_id) else {
+            return (None, StateMutation::default());
+        };
+        if other_win != win_id {
+            return (None, StateMutation::default());
+        }
+        let existing_split = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == other_ws))
+            .and_then(|ws| ws.active_split().cloned());
+        if let Some(sv) = existing_split {
+            if !sv.contains_tab(other_tab_id) && sv.pane_tab_ids.len() < 4 {
+                let (_, mut_res) = self.drop_tab_in_split(
+                    win_id,
+                    other_tab_id,
+                    SplitDropAction::Edge {
+                        edge: SplitEdge::Right,
+                        target_pane: Some(sv.pane_tab_ids.len() - 1),
+                    },
+                );
+                return (None, mut_res);
+            }
+        }
+        let active_in_ws = self
+            .window(win_id)
+            .and_then(|w| w.workspaces.iter().find(|ws| ws.id == other_ws))
+            .and_then(|ws| ws.active_tab_id);
+        match active_in_ws {
+            Some(aid) if aid != other_tab_id => {
+                (None, self.split_tabs(win_id, aid, other_tab_id, SplitPane::Right))
+            }
+            _ => self.split_tab_with_new_tab(win_id, other_tab_id, None),
+        }
+    }
+
+    /// Handles drag-and-drop of `tab_id` onto a split drop zone, existing pane, or Snap Bar slot.
+    pub fn drop_tab_in_split(
+        &mut self,
+        win_id: u64,
+        tab_id: u64,
+        action: SplitDropAction,
+    ) -> (Vec<u64>, StateMutation) {
+        let Some((tab_win, tab_ws, _)) = self.find_tab(tab_id) else {
+            return (Vec::new(), StateMutation::default());
+        };
+        let Some(active_ws_id) = self.window(win_id).map(|w| w.active_workspace_id) else {
+            return (Vec::new(), StateMutation::default());
+        };
+        if tab_win != win_id || tab_ws != active_ws_id {
+            return (Vec::new(), StateMutation::default());
+        }
+        let is_private = self.is_window_private(win_id);
+        let cur_active = self.window(win_id).and_then(|w| w.active_tab_id());
+        let cur_split = self.window(win_id).and_then(|w| w.active_split().cloned());
+
+        match action {
+            SplitDropAction::TemplateSlot { layout, slot_index } => {
+                let needed = layout.pane_count();
+                let clamped_slot = slot_index.min(needed - 1);
+                let mut seeds: Vec<u64> = Vec::new();
+                if let Some(sv) = cur_split {
+                    for id in sv.pane_tab_ids {
+                        if id != tab_id {
+                            seeds.push(id);
+                        }
+                    }
+                } else if let Some(aid) = cur_active {
+                    if aid != tab_id {
+                        seeds.push(aid);
+                    }
+                }
+                let (mut others, created_ids) =
+                    self.fill_split_slots(win_id, active_ws_id, seeds, needed - 1);
+                others.retain(|&id| id != tab_id);
+                let mut extra_created = created_ids;
+                while others.len() < needed - 1 {
+                    let (nid, _) =
+                        self.open_tab(win_id, active_ws_id, NEWTAB_URL.to_string(), true);
+                    others.push(nid);
+                    extra_created.push(nid);
+                }
+                let mut final_panes = Vec::with_capacity(needed);
+                let mut other_iter = others.into_iter();
+                for idx in 0..needed {
+                    if idx == clamped_slot {
+                        final_panes.push(tab_id);
+                    } else if let Some(oid) = other_iter.next() {
+                        final_panes.push(oid);
+                    }
+                }
+                if let Some(win) = self.window_mut(win_id) {
+                    win.stamp_active_tab_now();
+                    if let Some(ws) = win.active_workspace_mut() {
+                        ws.split_view = Some(SplitViewState::new(layout, final_panes));
+                        ws.active_tab_id = Some(tab_id);
+                    }
+                    win.stamp_active_tab_now();
+                }
+                (
+                    extra_created,
+                    StateMutation {
+                        active_tab_changed: true,
+                        dirty: !is_private,
+                        ..Default::default()
+                    },
+                )
+            }
+            SplitDropAction::ReplacePane { pane_index } => {
+                let Some(mut sv) = cur_split else {
+                    return (Vec::new(), StateMutation::default());
+                };
+                if pane_index >= sv.pane_tab_ids.len() {
+                    return (Vec::new(), StateMutation::default());
+                }
+                if let Some(existing_idx) = sv.pane_index_of(tab_id) {
+                    if existing_idx != pane_index {
+                        sv.pane_tab_ids.swap(existing_idx, pane_index);
+                    }
+                } else {
+                    sv.pane_tab_ids[pane_index] = tab_id;
+                }
+                if let Some(win) = self.window_mut(win_id) {
+                    win.stamp_active_tab_now();
+                    if let Some(ws) = win.active_workspace_mut() {
+                        ws.split_view = Some(sv);
+                        ws.active_tab_id = Some(tab_id);
+                    }
+                    win.stamp_active_tab_now();
+                }
+                (
+                    Vec::new(),
+                    StateMutation {
+                        active_tab_changed: true,
+                        dirty: !is_private,
+                        ..Default::default()
+                    },
+                )
+            }
+            SplitDropAction::Edge { edge, target_pane } => {
+                let Some(sv) = cur_split else {
+                    let Some(aid) = cur_active else {
+                        return (Vec::new(), StateMutation::default());
+                    };
+                    let (partner_id, created_ids) = if aid == tab_id {
+                        let (ids, created) =
+                            self.fill_split_slots(win_id, active_ws_id, vec![tab_id], 2);
+                        (ids[1], created)
+                    } else {
+                        (aid, Vec::new())
+                    };
+                    let (layout, panes) = match edge {
+                        SplitEdge::Left => (SplitLayoutKind::Columns2, vec![tab_id, partner_id]),
+                        SplitEdge::Right => (SplitLayoutKind::Columns2, vec![partner_id, tab_id]),
+                        SplitEdge::Top => (SplitLayoutKind::Rows2, vec![tab_id, partner_id]),
+                        SplitEdge::Bottom => (SplitLayoutKind::Rows2, vec![partner_id, tab_id]),
+                    };
+                    if let Some(win) = self.window_mut(win_id) {
+                        win.stamp_active_tab_now();
+                        if let Some(ws) = win.active_workspace_mut() {
+                            ws.split_view = Some(SplitViewState::new(layout, panes));
+                            ws.active_tab_id = Some(tab_id);
+                        }
+                        win.stamp_active_tab_now();
+                    }
+                    return (
+                        created_ids,
+                        StateMutation {
+                            active_tab_changed: true,
+                            dirty: !is_private,
+                            ..Default::default()
+                        },
+                    );
+                };
+
+                if let Some(old_idx) = sv.pane_index_of(tab_id) {
+                    if let Some(tp) = target_pane {
+                        if tp < sv.pane_tab_ids.len() && tp != old_idx {
+                            return self.drop_tab_in_split(
+                                win_id,
+                                tab_id,
+                                SplitDropAction::ReplacePane { pane_index: tp },
+                            );
+                        }
+                    }
+                    if sv.pane_tab_ids.len() == 2 {
+                        let other = sv.pane_tab_ids[1 - old_idx];
+                        let (layout, panes) = match edge {
+                            SplitEdge::Left => (SplitLayoutKind::Columns2, vec![tab_id, other]),
+                            SplitEdge::Right => (SplitLayoutKind::Columns2, vec![other, tab_id]),
+                            SplitEdge::Top => (SplitLayoutKind::Rows2, vec![tab_id, other]),
+                            SplitEdge::Bottom => (SplitLayoutKind::Rows2, vec![other, tab_id]),
+                        };
+                        if let Some(win) = self.window_mut(win_id) {
+                            if let Some(ws) = win.active_workspace_mut() {
+                                ws.split_view = Some(SplitViewState::new(layout, panes));
+                                ws.active_tab_id = Some(tab_id);
+                            }
+                        }
+                        return (
+                            Vec::new(),
+                            StateMutation {
+                                active_tab_changed: true,
+                                dirty: !is_private,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    return (Vec::new(), StateMutation::default());
+                }
+
+                let next_sv = match sv.layout {
+                    SplitLayoutKind::Columns2 => {
+                        let (a, b) = (sv.pane_tab_ids[0], sv.pane_tab_ids[1]);
+                        let tp = target_pane.unwrap_or(1).min(1);
+                        match (tp, edge) {
+                            (0, SplitEdge::Left) => {
+                                SplitViewState::new(SplitLayoutKind::Columns3, vec![tab_id, a, b])
+                            }
+                            (1, SplitEdge::Right) => {
+                                SplitViewState::new(SplitLayoutKind::Columns3, vec![a, b, tab_id])
+                            }
+                            (0, SplitEdge::Right) | (1, SplitEdge::Left) => {
+                                SplitViewState::new(SplitLayoutKind::Columns3, vec![a, tab_id, b])
+                            }
+                            (1, SplitEdge::Top) => SplitViewState::new(
+                                SplitLayoutKind::LeftMainRightStack,
+                                vec![a, tab_id, b],
+                            ),
+                            (1, SplitEdge::Bottom) => SplitViewState::new(
+                                SplitLayoutKind::LeftMainRightStack,
+                                vec![a, b, tab_id],
+                            ),
+                            (0, SplitEdge::Top) => SplitViewState::new(
+                                SplitLayoutKind::RightMainLeftStack,
+                                vec![tab_id, a, b],
+                            ),
+                            (0, SplitEdge::Bottom) => SplitViewState::new(
+                                SplitLayoutKind::RightMainLeftStack,
+                                vec![a, tab_id, b],
+                            ),
+                            _ => SplitViewState::new(SplitLayoutKind::Columns3, vec![a, b, tab_id]),
+                        }
+                    }
+                    SplitLayoutKind::Rows2 => {
+                        let (t, b) = (sv.pane_tab_ids[0], sv.pane_tab_ids[1]);
+                        match edge {
+                            SplitEdge::Left => SplitViewState::new(
+                                SplitLayoutKind::LeftMainRightStack,
+                                vec![tab_id, t, b],
+                            ),
+                            SplitEdge::Right => SplitViewState::new(
+                                SplitLayoutKind::RightMainLeftStack,
+                                vec![t, b, tab_id],
+                            ),
+                            SplitEdge::Top => SplitViewState::new(
+                                SplitLayoutKind::LeftMainRightStack,
+                                vec![t, tab_id, b],
+                            ),
+                            SplitEdge::Bottom => SplitViewState::new(
+                                SplitLayoutKind::RightMainLeftStack,
+                                vec![t, b, tab_id],
+                            ),
+                        }
+                    }
+                    SplitLayoutKind::LeftMainRightStack => {
+                        let (l, tr, br) = (sv.pane_tab_ids[0], sv.pane_tab_ids[1], sv.pane_tab_ids[2]);
+                        match edge {
+                            SplitEdge::Top => {
+                                SplitViewState::new(SplitLayoutKind::Grid4, vec![tab_id, tr, l, br])
+                            }
+                            _ => {
+                                SplitViewState::new(SplitLayoutKind::Grid4, vec![l, tr, tab_id, br])
+                            }
+                        }
+                    }
+                    SplitLayoutKind::RightMainLeftStack => {
+                        let (tl, bl, r) = (sv.pane_tab_ids[0], sv.pane_tab_ids[1], sv.pane_tab_ids[2]);
+                        match edge {
+                            SplitEdge::Top => {
+                                SplitViewState::new(SplitLayoutKind::Grid4, vec![tl, tab_id, bl, r])
+                            }
+                            _ => {
+                                SplitViewState::new(SplitLayoutKind::Grid4, vec![tl, r, bl, tab_id])
+                            }
+                        }
+                    }
+                    SplitLayoutKind::Columns3 => {
+                        let (a, b, c) = (sv.pane_tab_ids[0], sv.pane_tab_ids[1], sv.pane_tab_ids[2]);
+                        SplitViewState::new(SplitLayoutKind::Grid4, vec![a, b, c, tab_id])
+                    }
+                    SplitLayoutKind::Grid4 => {
+                        let mut next = sv.clone();
+                        let idx = target_pane.unwrap_or(3).min(3);
+                        next.pane_tab_ids[idx] = tab_id;
+                        next
+                    }
+                };
+
+                if let Some(win) = self.window_mut(win_id) {
+                    win.stamp_active_tab_now();
+                    if let Some(ws) = win.active_workspace_mut() {
+                        ws.split_view = Some(next_sv);
+                        ws.active_tab_id = Some(tab_id);
+                    }
+                    win.stamp_active_tab_now();
+                }
+                (
+                    Vec::new(),
+                    StateMutation {
+                        active_tab_changed: true,
+                        dirty: !is_private,
+                        ..Default::default()
+                    },
+                )
+            }
+        }
+    }
+
+    pub fn replace_split_pane_with_tab(
+        &mut self,
+        win_id: u64,
+        pane_index: usize,
+        tab_id: u64,
+    ) -> StateMutation {
+        self.drop_tab_in_split(win_id, tab_id, SplitDropAction::ReplacePane { pane_index })
+            .1
+    }
+
+    pub fn detach_pane_from_split(&mut self, win_id: u64, pane_index: usize) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let Some(ws) = win.active_workspace_mut() else {
+            return StateMutation::default();
+        };
+        let Some(sv) = ws.split_view.take() else {
+            return StateMutation::default();
+        };
+        let Some(&removed_id) = sv.pane_tab_ids.get(pane_index) else {
+            ws.split_view = Some(sv);
+            return StateMutation::default();
+        };
+        let next_sv = sv.remove_tab(removed_id);
+        if ws.active_tab_id == Some(removed_id) {
+            if let Some(ref s) = next_sv {
+                if let Some(&first) = s.pane_tab_ids.first() {
+                    ws.active_tab_id = Some(first);
+                }
+            }
+        }
+        ws.split_view = next_sv;
+        win.stamp_active_tab_now();
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn close_split_view(
+        &mut self,
+        win_id: u64,
+        keep_pane_index: Option<usize>,
+    ) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let Some(ws) = win.active_workspace_mut() else {
+            return StateMutation::default();
+        };
+        let Some(sv) = ws.split_view.take() else {
+            return StateMutation::default();
+        };
+        if let Some(idx) = keep_pane_index {
+            if let Some(&target) = sv.pane_tab_ids.get(idx) {
+                if ws.tabs.iter().any(|t| t.id == target) {
+                    ws.active_tab_id = Some(target);
+                }
+            }
+        }
+        win.stamp_active_tab_now();
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn swap_split_panes(
+        &mut self,
+        win_id: u64,
+        pane_a: Option<usize>,
+        pane_b: Option<usize>,
+    ) -> StateMutation {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return StateMutation::default();
+        };
+        let Some(ws) = win.active_workspace_mut() else {
+            return StateMutation::default();
+        };
+        if ws.active_split().is_none() {
+            return StateMutation::default();
+        }
+        if let Some(sv) = ws.split_view.as_mut() {
+            let n = sv.pane_tab_ids.len();
+            if n < 2 {
+                return StateMutation::default();
+            }
+            match (pane_a, pane_b) {
+                (Some(a), Some(b)) if a < n && b < n && a != b => {
+                    sv.pane_tab_ids.swap(a, b);
+                }
+                _ if n == 2 => {
+                    sv.pane_tab_ids.swap(0, 1);
+                }
+                _ => {
+                    sv.pane_tab_ids.rotate_right(1);
+                }
+            }
+        }
+        StateMutation {
+            active_tab_changed: true,
+            dirty: !is_private,
+            ..Default::default()
+        }
+    }
+
+    pub fn set_split_ratios(
+        &mut self,
+        win_id: u64,
+        col_ratio: Option<f64>,
+        col_ratio_2: Option<f64>,
+        row_ratio: Option<f64>,
+    ) -> bool {
+        let Some(win) = self.window_mut(win_id) else {
+            return false;
+        };
+        let Some(ws) = win.active_workspace_mut() else {
+            return false;
+        };
+        if ws.active_split().is_none() {
+            return false;
+        }
+        let Some(sv) = ws.split_view.as_mut() else {
+            return false;
+        };
+        if let Some(c1) = col_ratio {
+            sv.col_ratio = c1;
+        }
+        if let Some(c2) = col_ratio_2 {
+            sv.col_ratio_2 = c2;
+        }
+        if let Some(r) = row_ratio {
+            sv.row_ratio = r;
+        }
+        sv.normalize_ratios();
+        true
+    }
+
+    pub fn focus_split_pane_index(
+        &mut self,
+        win_id: u64,
+        pane_index: usize,
+    ) -> (bool, StateMutation) {
+        let is_private = self.is_window_private(win_id);
+        let Some(win) = self.window_mut(win_id) else {
+            return (false, StateMutation::default());
+        };
+        let Some(sv) = win.active_split().cloned() else {
+            return (false, StateMutation::default());
+        };
+        let Some(&target_id) = sv.pane_tab_ids.get(pane_index) else {
+            return (false, StateMutation::default());
+        };
+        if win.active_tab_id() == Some(target_id) {
+            return (false, StateMutation::default());
+        }
+        if let Some(ws) = win.active_workspace_mut() {
+            ws.active_tab_id = Some(target_id);
+        }
+        win.stamp_active_tab_now();
+        (
+            true,
+            StateMutation {
+                active_tab_changed: true,
+                dirty: !is_private,
+                ..Default::default()
+            },
+        )
+    }
 }
 
 pub fn is_internal_url(url: &str) -> bool {
@@ -3022,6 +5042,8 @@ pub fn is_internal_url(url: &str) -> bool {
         || trimmed.starts_with(BOOKMARKS_URL)
         || trimmed.starts_with(HISTORY_URL)
         || trimmed.starts_with(DOWNLOADS_URL)
+        || trimmed.starts_with(PASSWORDS_URL)
+        || trimmed.starts_with(TASKS_URL)
 }
 
 pub fn internal_page_title(url: &str) -> &'static str {
@@ -3036,9 +5058,26 @@ pub fn internal_page_title(url: &str) -> &'static str {
         "Historique"
     } else if lower.starts_with(DOWNLOADS_URL) {
         "Téléchargements"
+    } else if lower.starts_with(PASSWORDS_URL) {
+        "Mots de passe"
+    } else if lower.starts_with(TASKS_URL) {
+        "Gestionnaire de tâches"
     } else {
         "Nouvel onglet"
     }
+}
+
+/// Converts user input from the address bar into a valid URL or search URL,
+/// honoring configured `@keyword` site search shortcuts first.
+pub fn resolve_address_with_keywords(
+    input: &str,
+    search_template: &str,
+    keywords: &[SearchKeyword],
+) -> String {
+    if let Some(url) = resolve_keyword_address(input, keywords) {
+        return url;
+    }
+    resolve_address(input, search_template)
 }
 
 /// Converts user input from the address bar into a valid URL or search URL.
@@ -3054,6 +5093,10 @@ pub fn resolve_address(input: &str, search_template: &str) -> String {
         || trimmed.starts_with("about:")
         || trimmed.starts_with("chromanion://")
     {
+        let lower = trimmed.to_ascii_lowercase();
+        if lower == "chromanion://task-manager" || lower == "chromanion://taskmanager" {
+            return TASKS_URL.to_string();
+        }
         return trimmed.to_string();
     }
 
@@ -3154,7 +5197,7 @@ pub fn search_engine_display_name(search_template: &str) -> String {
     "Google".to_string()
 }
 
-fn percent_encode_query(input: &str) -> String {
+pub(crate) fn percent_encode_query(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 2);
     for b in input.bytes() {
         match b {
@@ -3534,6 +5577,35 @@ mod tests {
         assert_eq!(
             resolve_address(DOWNLOADS_URL, DEFAULT_SEARCH_TEMPLATE),
             DOWNLOADS_URL
+        );
+    }
+
+    #[test]
+    fn passwords_url_is_recognized_as_internal() {
+        assert!(is_internal_url(PASSWORDS_URL));
+        assert!(is_internal_url("chromanion://passwords#autofill"));
+        assert_eq!(internal_page_title(PASSWORDS_URL), "Mots de passe");
+        assert_eq!(
+            resolve_address(PASSWORDS_URL, DEFAULT_SEARCH_TEMPLATE),
+            PASSWORDS_URL
+        );
+    }
+
+    #[test]
+    fn tasks_url_is_recognized_as_internal() {
+        assert!(is_internal_url(TASKS_URL));
+        assert_eq!(internal_page_title(TASKS_URL), "Gestionnaire de tâches");
+        assert_eq!(
+            resolve_address(TASKS_URL, DEFAULT_SEARCH_TEMPLATE),
+            TASKS_URL
+        );
+        assert_eq!(
+            resolve_address("chromanion://task-manager", DEFAULT_SEARCH_TEMPLATE),
+            TASKS_URL
+        );
+        assert_eq!(
+            resolve_address("chromanion://taskmanager", DEFAULT_SEARCH_TEMPLATE),
+            TASKS_URL
         );
     }
 
@@ -4013,5 +6085,366 @@ mod tests {
         assert_eq!(ws.tabs.len(), 1);
         assert_eq!(ws.tabs[0].id, tab_id);
         assert_eq!(ws.tabs[0].url, "https://rust-lang.org");
+    }
+
+    #[test]
+    fn tab_groups_lifecycle_contiguity_pinning_and_persistence() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws_id = state.window(w1).unwrap().active_workspace_id;
+
+        // Open 3 external deferred tabs
+        let (t1, _) = state.open_tab(w1, ws_id, "https://a.example".into(), true);
+        let (t2, _) = state.open_tab(w1, ws_id, "https://b.example".into(), true);
+        let (t3, _) = state.open_tab(w1, ws_id, "https://c.example".into(), true);
+
+        // Create sub-group on t1
+        let (created, m) = state.create_tab_group(t1, "Recherche".into(), "emerald".into());
+        assert!(m.dirty);
+        let (gw, g1) = created.unwrap();
+        assert_eq!(gw, w1);
+
+        // Add t3 (non-adjacent) -> should become contiguous right after t1!
+        let (_, m_add) = state.add_tab_to_group(t3, g1);
+        assert!(m_add.dirty);
+        let ws = state.window(w1).unwrap().active_workspace().unwrap();
+        let p1 = ws.tabs.iter().position(|t| t.id == t1).unwrap();
+        let p3 = ws.tabs.iter().position(|t| t.id == t3).unwrap();
+        assert_eq!(p3, p1 + 1);
+        assert_eq!(ws.tabs[p1].group_id, Some(g1));
+        assert_eq!(ws.tabs[p3].group_id, Some(g1));
+
+        // Opening a child link after t1 inherits group g1 and stays Deferred when background
+        let (t4, _) = state.open_tab_after(w1, ws_id, t1, "https://child.example".into(), true);
+        assert_eq!(state.find_tab(t4).unwrap().2.group_id, Some(g1));
+        assert_eq!(state.find_tab(t4).unwrap().2.load_state, TabLoadState::Deferred);
+
+        // Toggle collapsed & verify activating a tab inside uncollapses the group
+        let _ = state.toggle_tab_group_collapsed(w1, g1);
+        assert!(state.window(w1).unwrap().active_workspace().unwrap().tab_groups[0].collapsed);
+        let _ = state.activate_tab(t3);
+        assert!(!state.window(w1).unwrap().active_workspace().unwrap().tab_groups[0].collapsed);
+
+        // Pinning a grouped tab removes it from its group
+        let _ = state.toggle_pin_tab(t1);
+        assert!(state.find_tab(t1).unwrap().2.pinned);
+        assert_eq!(state.find_tab(t1).unwrap().2.group_id, None);
+        // Trying to group a pinned tab is rejected
+        assert!(state.create_tab_group(t1, "Nope".into(), "red".into()).0.is_none());
+
+        // Rename/recolor group
+        let _ = state.update_tab_group(w1, g1, "Docs Rust".into(), "amber".into());
+        let grp = &state.window(w1).unwrap().active_workspace().unwrap().tab_groups[0];
+        assert_eq!(grp.title, "Docs Rust");
+        assert_eq!(grp.color, "amber");
+
+        // New tab directly inside group
+        let (t5, m_new) = state.new_tab_in_group(w1, g1, Some("https://docs.rs".into()), true).unwrap();
+        assert!(m_new.dirty);
+        assert_eq!(state.find_tab(t5).unwrap().2.group_id, Some(g1));
+        assert_eq!(state.find_tab(t5).unwrap().2.load_state, TabLoadState::Deferred);
+
+        // Persistence round-trip preserves groups and keeps external tabs Deferred
+        let tmp = std::env::temp_dir().join(format!(
+            "chromanion-groups-test-{}.json",
+            std::process::id()
+        ));
+        state.save_to_disk(&tmp).unwrap();
+        let reloaded = SessionState::load_or_default(&tmp);
+        let _ = fs::remove_file(&tmp);
+        let rws = reloaded.window(w1).unwrap().active_workspace().unwrap();
+        assert_eq!(rws.tab_groups.len(), 1);
+        assert_eq!(rws.tab_groups[0].title, "Docs Rust");
+        assert_eq!(rws.tab_groups[0].color, "amber");
+        assert!(rws.tabs.iter().filter(|t| !t.is_internal()).all(|t| t.load_state == TabLoadState::Deferred));
+
+        // Ungroup leaves tabs open and removes group
+        let _ = state.ungroup_tab_group(w1, g1);
+        let ws_after = state.window(w1).unwrap().active_workspace().unwrap();
+        assert!(ws_after.tab_groups.is_empty());
+        assert!(ws_after.tabs.iter().all(|t| t.group_id.is_none()));
+
+        // Close tab group destroys its tabs & removes the group
+        let (Some((_, g2)), _) = state.create_tab_group(t2, "Temp".into(), "rose".into()) else {
+            panic!("group creation failed");
+        };
+        let (closed, m_close) = state.close_tab_group(w1, g2);
+        assert_eq!(m_close.destroy_webviews, vec![t2]);
+        assert_eq!(closed.len(), 1);
+        assert!(state.window(w1).unwrap().active_workspace().unwrap().tab_groups.is_empty());
+    }
+
+    #[test]
+    fn tab_comfort_settings_default_true_on_legacy_json() {
+        let legacy: BrowserSettings = serde_json::from_str(r#"{"sidebar_collapsed":true}"#).unwrap();
+        assert!(legacy.sidebar_collapsed);
+        assert!(legacy.sidebar_auto_expand_on_hover);
+        assert!(legacy.show_tab_hover_preview);
+    }
+
+    #[test]
+    fn split_view_lifecycle_templates_drag_drop_and_stepdown() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/1".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/2".into(), true);
+        let (t3, _) = state.open_tab(w1, ws, "https://example.com/3".into(), true);
+        let (t4, _) = state.open_tab(w1, ws, "https://example.com/4".into(), true);
+
+        // Toggle split view smartly reuses adjacent open tab t2 (no unneeded blank tab!)
+        let (created, m_toggle) = state.toggle_split_view(w1);
+        assert!(created.is_empty());
+        assert!(m_toggle.active_tab_changed);
+        let sv = state.window(w1).unwrap().active_split().unwrap().clone();
+        assert_eq!(sv.layout, SplitLayoutKind::Columns2);
+        assert_eq!(sv.pane_tab_ids, vec![t1, t2]);
+        assert_eq!(state.window(w1).unwrap().visible_tab_ids(), vec![t1, t2]);
+
+        // Focus pane 1
+        let (changed, m_focus) = state.focus_split_pane_index(w1, 1);
+        assert!(changed);
+        assert!(m_focus.active_tab_changed);
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t2));
+        assert_eq!(state.window(w1).unwrap().active_split_pane_index(), Some(1));
+
+        // Ratio clamping & NaN rejection
+        assert!(state.set_split_ratios(w1, Some(0.05), None, None));
+        assert_eq!(state.window(w1).unwrap().active_split().unwrap().col_ratio, SPLIT_RATIO_MIN);
+        assert!(state.set_split_ratios(w1, Some(0.95), None, None));
+        assert_eq!(state.window(w1).unwrap().active_split().unwrap().col_ratio, SPLIT_RATIO_MAX);
+        assert!(state.set_split_ratios(w1, Some(f64::NAN), None, Some(0.62)));
+        assert_eq!(state.window(w1).unwrap().active_split().unwrap().col_ratio, 0.5);
+        assert_eq!(state.window(w1).unwrap().active_split().unwrap().row_ratio, 0.62);
+
+        // Swap panes 0 and 1
+        let m_swap = state.swap_split_panes(w1, None, None);
+        assert!(m_swap.active_tab_changed);
+        assert_eq!(state.window(w1).unwrap().active_split().unwrap().pane_tab_ids, vec![t2, t1]);
+
+        // Drag t3 onto bottom edge of right pane (pane 1) -> upgrades Columns2 to LeftMainRightStack!
+        let (_, m_drop3) = state.drop_tab_in_split(
+            w1,
+            t3,
+            SplitDropAction::Edge {
+                edge: SplitEdge::Bottom,
+                target_pane: Some(1),
+            },
+        );
+        assert!(m_drop3.active_tab_changed);
+        let sv3 = state.window(w1).unwrap().active_split().unwrap().clone();
+        assert_eq!(sv3.layout, SplitLayoutKind::LeftMainRightStack);
+        assert_eq!(sv3.pane_tab_ids, vec![t2, t1, t3]);
+
+        // Drag t4 onto bottom edge -> upgrades 3-pane to 2x2 Grid4!
+        let (_, m_drop4) = state.drop_tab_in_split(
+            w1,
+            t4,
+            SplitDropAction::Edge {
+                edge: SplitEdge::Bottom,
+                target_pane: Some(0),
+            },
+        );
+        assert!(m_drop4.active_tab_changed);
+        let sv4 = state.window(w1).unwrap().active_split().unwrap().clone();
+        assert_eq!(sv4.layout, SplitLayoutKind::Grid4);
+        assert_eq!(sv4.pane_tab_ids, vec![t2, t1, t4, t3]);
+        assert_eq!(state.window(w1).unwrap().visible_tab_ids(), vec![t2, t1, t4, t3]);
+
+        // Dragging an already-split pane onto another pane swaps them cleanly
+        let _ = state.drop_tab_in_split(w1, t4, SplitDropAction::ReplacePane { pane_index: 1 });
+        assert_eq!(
+            state.window(w1).unwrap().active_split().unwrap().pane_tab_ids,
+            vec![t2, t4, t1, t3]
+        );
+
+        // Closing top-right pane (t4, index 1) steps down Grid4 -> RightMainLeftStack preserving TL, BL, BR!
+        let (_, m_close) = state.close_tab(t4);
+        assert!(m_close.active_tab_changed);
+        let sv_after = state.window(w1).unwrap().active_split().unwrap().clone();
+        assert_eq!(sv_after.layout, SplitLayoutKind::RightMainLeftStack);
+        assert_eq!(sv_after.pane_tab_ids, vec![t2, t1, t3]);
+
+        // Switching to Columns3 template keeps all 3 tabs
+        let (created_c3, _) = state.set_split_layout(w1, SplitLayoutKind::Columns3);
+        assert!(created_c3.is_empty());
+        assert_eq!(
+            state.window(w1).unwrap().active_split().unwrap().layout,
+            SplitLayoutKind::Columns3
+        );
+
+        // Exiting split view keeps all 3 tabs open and focuses chosen pane
+        let m_unsplit = state.close_split_view(w1, Some(2));
+        assert!(m_unsplit.active_tab_changed);
+        assert!(state.window(w1).unwrap().active_split().is_none());
+        assert_eq!(state.window(w1).unwrap().active_tab_id(), Some(t3));
+        assert!(state.find_tab(t1).is_some());
+        assert!(state.find_tab(t2).is_some());
+        assert!(state.find_tab(t3).is_some());
+
+        // Legacy v1 SplitViewState JSON deserializes cleanly into Columns2
+        let legacy_sv: SplitViewState =
+            serde_json::from_str(r#"{"left_tab_id":10,"right_tab_id":11,"ratio":0.42}"#).unwrap();
+        assert_eq!(legacy_sv.layout, SplitLayoutKind::Columns2);
+        assert_eq!(legacy_sv.pane_tab_ids, vec![10, 11]);
+        assert!((legacy_sv.col_ratio - 0.42).abs() < 1e-6);
+    }
+
+    #[test]
+    fn split_view_protects_all_visible_grid_panes_from_memory_saver_and_persists_deferred() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        state.settings.memory_saver_enabled = true;
+        state.settings.memory_saver_timeout_secs = 60;
+        state.settings.max_loaded_tabs = 4;
+
+        let (t1, _) = state.open_tab(w1, ws, "https://example.com/a".into(), false);
+        let (t2, _) = state.open_tab(w1, ws, "https://example.com/b".into(), true);
+        let (t3, _) = state.open_tab(w1, ws, "https://example.com/c".into(), true);
+        let (t4, _) = state.open_tab(w1, ws, "https://example.com/d".into(), true);
+        let (t5, _) = state.open_tab(w1, ws, "https://example.com/e".into(), true);
+
+        let (created, _) = state.set_split_layout(w1, SplitLayoutKind::Grid4);
+        assert!(created.is_empty());
+        assert!(state.set_split_ratios(w1, Some(0.38), None, Some(0.62)));
+
+        let now = Instant::now();
+        let old = now - Duration::from_secs(600);
+        for tid in [t1, t2, t3, t4, t5] {
+            let t = state.find_tab_mut(tid).unwrap().2;
+            t.load_state = TabLoadState::Loaded;
+            t.last_active_at = Some(old);
+        }
+
+        // None of the 4 visible grid panes can be manually unloaded
+        for tid in [t1, t2, t3, t4] {
+            assert!(state.unload_tab(tid).1.unload_webviews.is_empty());
+        }
+
+        // Automatic memory saver must unload ONLY background tab t5, protecting all 4 grid panes!
+        let unloaded = state.collect_tabs_to_auto_unload(now);
+        assert_eq!(unloaded, vec![(w1, t5)]);
+        for tid in [t1, t2, t3, t4] {
+            assert_eq!(state.find_tab(tid).unwrap().2.load_state, TabLoadState::Loaded);
+        }
+        assert_eq!(state.find_tab(t5).unwrap().2.load_state, TabLoadState::Deferred);
+
+        // Session round-trip persists Grid4 layout & ratios while resetting ALL external tabs to Deferred
+        let dir = unique_test_dir("split_grid_persist");
+        let path = dir.join("session.json");
+        state.save_to_disk(&path).unwrap();
+        let restored = SessionState::load_or_default(&path);
+        let _ = fs::remove_dir_all(&dir);
+
+        let rwin = restored.window(w1).unwrap();
+        let rsv = rwin.active_split().expect("grid4 split view must persist");
+        assert_eq!(rsv.layout, SplitLayoutKind::Grid4);
+        assert_eq!(rsv.pane_tab_ids, vec![t1, t2, t3, t4]);
+        assert!((rsv.col_ratio - 0.38).abs() < 1e-6);
+        assert!((rsv.row_ratio - 0.62).abs() < 1e-6);
+        for tid in [t1, t2, t3, t4, t5] {
+            assert_eq!(restored.find_tab(tid).unwrap().2.load_state, TabLoadState::Deferred);
+        }
+    }
+
+    #[test]
+    fn cross_window_drag_move_index_group_pinned_and_auto_close_empty_source() {
+        let mut state = SessionState::new_default();
+        let w1 = state.active_window_id;
+        let ws1 = state.window(w1).unwrap().active_workspace_id;
+        let only_default = state.window(w1).unwrap().active_tab_id().unwrap();
+        assert!(state.is_sole_tab_in_window(only_default));
+
+        let (t_pin, _) = state.open_tab(w1, ws1, "https://pin.example".into(), false);
+        let _ = state.toggle_pin_tab(t_pin);
+        let (t_norm, _) = state.open_tab(w1, ws1, "https://norm.example".into(), false);
+        assert!(!state.is_sole_tab_in_window(t_norm));
+
+        // Create second window with a pinned tab, two normal tabs, a tab group, and a second workspace
+        let (w2, _) = state.create_window(
+            false,
+            vec!["https://w2-a.example".into(), "https://w2-b.example".into()],
+        );
+        let w2_ws1 = state.window(w2).unwrap().active_workspace_id;
+        let w2_t0 = state.window(w2).unwrap().workspaces[0].tabs[0].id;
+        let w2_t1 = state.window(w2).unwrap().workspaces[0].tabs[1].id;
+        let _ = state.toggle_pin_tab(w2_t0);
+        let (grp_opt, _) = state.create_tab_group(w2_t1, "Travail".into(), "blue".into());
+        let (_, grp_id) = grp_opt.unwrap();
+        let _ = state.create_workspace(w2, "Perso".into(), "🏠".into(), "green".into());
+        let w2_ws2 = state.window(w2).unwrap().active_workspace_id;
+        let _ = state.switch_workspace(w2, w2_ws1);
+
+        // Moving an unpinned tab to index 0 MUST clamp after pinned tabs (index 1) and join group if requested
+        let res = state
+            .move_tab_to_window_at(t_norm, w2, None, Some(0), Some(Some(grp_id)), true)
+            .unwrap();
+        assert_eq!(res.src_win_id, w1);
+        assert_eq!(res.dst_win_id, w2);
+        assert_eq!(res.dst_ws_id, w2_ws1);
+        assert_eq!(res.dst_index, 1);
+        assert!(!res.src_window_emptied);
+        let moved = state.find_tab(t_norm).unwrap().2;
+        assert_eq!(moved.group_id, Some(grp_id));
+
+        // Moving a pinned tab with huge index MUST clamp inside pinned prefix (index 1, after w2_t0)
+        let res_pin = state
+            .move_tab_to_window_at(t_pin, w2, Some(w2_ws1), Some(99), None, true)
+            .unwrap();
+        assert_eq!(res_pin.dst_index, 1);
+        assert!(state.window(w2).unwrap().workspaces[0].tabs[0].pinned);
+        assert!(state.window(w2).unwrap().workspaces[0].tabs[1].pinned);
+        assert_eq!(state.window(w2).unwrap().workspaces[0].tabs[1].id, t_pin);
+
+        // Now w1 only has `only_default` in its sole workspace -> moving it with close_empty_source=true
+        // into w2's second workspace marks `src_window_emptied = true` and switches w2 to w2_ws2!
+        assert!(state.is_sole_tab_in_window(only_default));
+        let res_last = state
+            .move_tab_to_window_at(only_default, w2, Some(w2_ws2), Some(0), None, true)
+            .unwrap();
+        assert!(res_last.src_window_emptied);
+        assert_eq!(res_last.dst_ws_id, w2_ws2);
+        assert_eq!(state.window(w2).unwrap().active_workspace_id, w2_ws2);
+        assert!(state.window(w1).unwrap().workspaces[0].tabs.is_empty());
+    }
+
+    #[test]
+    fn memory_saver_protects_picture_in_picture_tabs_even_when_muted() {
+        let mut state = SessionState::new_default();
+        state.settings.memory_saver_enabled = true;
+        state.settings.memory_saver_timeout_secs = 60;
+        state.settings.max_loaded_tabs = 2;
+        state.settings.protect_audible_tabs = true;
+
+        let w1 = state.active_window_id;
+        let ws = state.window(w1).unwrap().active_workspace_id;
+        let (t_pip, _) = state.open_tab(w1, ws, "https://video.example/pip".into(), true);
+        let (t_idle, _) = state.open_tab(w1, ws, "https://idle.example/page".into(), true);
+        let (t_active, _) = state.open_tab(w1, ws, "https://active.example/work".into(), false);
+
+        let now = Instant::now();
+        let old = now - Duration::from_secs(600);
+        for tid in [t_pip, t_idle, t_active] {
+            let tab = state.find_tab_mut(tid).unwrap().2;
+            tab.load_state = TabLoadState::Loaded;
+            tab.last_active_at = Some(old);
+        }
+        // Tab is in PiP and muted (inaudible) -> must STILL be protected from auto-unload!
+        state.set_tab_in_pip(t_pip, true);
+        state.set_tab_muted(t_pip, true);
+        state.set_tab_audible(t_pip, false);
+
+        let win = state.window(w1).unwrap();
+        let pip_tab = win.find_tab(t_pip).unwrap().1;
+        assert_eq!(win.seconds_until_sleep(&state.settings, pip_tab, now), None);
+
+        let unloaded = state.collect_tabs_to_auto_unload(now);
+        assert_eq!(unloaded, vec![(w1, t_idle)]);
+        assert_eq!(
+            state.find_tab(t_pip).unwrap().2.load_state,
+            TabLoadState::Loaded
+        );
+        assert!(state.find_tab(t_pip).unwrap().2.in_pip);
     }
 }

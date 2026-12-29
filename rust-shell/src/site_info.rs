@@ -1,3 +1,4 @@
+use crate::adblock::SiteAdblockInfo;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -490,6 +491,9 @@ pub struct SiteInspectorSnapshot {
     pub cookies: Vec<SiteCookieInfo>,
     pub cookies_loading: bool,
     pub permissions: Vec<SitePermissionItem>,
+    pub adblock: SiteAdblockInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_tab: Option<String>,
     pub status_message: Option<String>,
 }
 

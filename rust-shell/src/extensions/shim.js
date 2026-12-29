@@ -1124,6 +1124,12 @@
       if (typeof query === "function") { callback = query; query = {}; }
       return withCallback(rpc("downloads.search", [query || {}]), callback);
     },
+    pause(downloadId, callback) {
+      return withCallback(rpc("downloads.pause", [downloadId]), callback);
+    },
+    resume(downloadId, callback) {
+      return withCallback(rpc("downloads.resume", [downloadId]), callback);
+    },
     cancel(downloadId, callback) {
       return withCallback(rpc("downloads.cancel", [downloadId]), callback);
     },

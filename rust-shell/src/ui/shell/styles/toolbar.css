@@ -1,0 +1,340 @@
+  /* ================= ULTRA-CLEAN TOOLBAR ================= */
+  #toolbar {
+    position: relative;
+    grid-area: toolbar;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 0 8px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  html[data-layout="top"] #toolbar {
+    padding: 0 10px;
+  }
+  .toolbar-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 6;
+  }
+  .toolbar-progress-bar {
+    width: 100%;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left center;
+    transform: scaleX(0);
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: transform 280ms var(--ease-out), opacity 220ms var(--ease-out);
+  }
+  .toolbar-progress.active .toolbar-progress-bar {
+    opacity: 1;
+  }
+  .toolbar-progress.finishing .toolbar-progress-bar {
+    opacity: 0;
+    transition: transform 160ms var(--ease-out), opacity 260ms var(--ease-out) 110ms;
+  }
+  html[data-bookmarks-bar="true"]:not([data-layout="right"]) #toolbar {
+    border-bottom: none;
+  }
+
+  .nav-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .omnibox-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .omnibox-form {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    align-items: center;
+    height: 30px;
+    background: var(--input-bg);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 0 8px 0 10px;
+    gap: 7px;
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+  }
+  .omnibox-form:hover {
+    border-color: var(--border-strong);
+  }
+  .omnibox-form:focus-within {
+    background: var(--input-bg-focus);
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  .omnibox-leading,
+  .omnibox-site-btn {
+    color: var(--text-faint);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .omnibox-site-btn {
+    position: relative;
+    height: 22px;
+    min-width: 22px;
+    padding: 0 4px;
+    margin-left: -4px;
+    border-radius: var(--radius-xs);
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    transition: background 110ms var(--ease-out), color 110ms var(--ease-out);
+  }
+  .omnibox-site-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .omnibox-site-btn.active {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .omnibox-site-btn.is-https {
+    color: var(--ws-emerald);
+  }
+  .omnibox-site-btn.is-https:hover,
+  .omnibox-site-btn.is-https.active {
+    color: var(--ws-emerald);
+    background: color-mix(in srgb, var(--ws-emerald) 12%, transparent);
+  }
+  .omnibox-site-btn.is-http {
+    color: var(--ws-amber);
+    padding: 0 6px;
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+  }
+  .omnibox-site-btn.is-http:hover,
+  .omnibox-site-btn.is-http.active {
+    color: var(--ws-amber);
+    background: color-mix(in srgb, var(--ws-amber) 17%, transparent);
+  }
+  .omnibox-site-btn.has-perms::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--input-bg);
+  }
+  .site-perm-domain-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .site-perm-domain-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .site-perm-domain-host {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .site-perm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .site-perm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
+    font-size: 11px;
+    font-weight: 500;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+  }
+  .site-perm-chip.allow {
+    color: var(--ws-emerald);
+    border-color: color-mix(in srgb, var(--ws-emerald) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-emerald) 10%, transparent);
+  }
+  .site-perm-chip.deny {
+    color: var(--ws-red);
+    border-color: color-mix(in srgb, var(--ws-red) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-red) 10%, transparent);
+  }
+  .site-perm-chip-x {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    font-size: 12px;
+    line-height: 1;
+    color: currentColor;
+    opacity: 0.72;
+  }
+  .site-perm-chip-x:hover {
+    opacity: 1;
+    background: var(--bg-hover);
+  }
+
+  .omnibox-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none !important;
+    font-size: 12.5px;
+    color: var(--text);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .omnibox-input::placeholder {
+    color: var(--text-faint);
+  }
+
+  #btn-home {
+    display: none;
+  }
+  #btn-home.visible {
+    display: inline-flex;
+  }
+
+  .omnibox-pill-btn {
+    display: none;
+    align-items: center;
+    gap: 4px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .omnibox-pill-btn.visible {
+    display: inline-flex;
+  }
+  .omnibox-pill-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .omnibox-pill-btn.warn {
+    color: var(--ws-amber);
+    border-color: color-mix(in srgb, var(--ws-amber) 35%, var(--border));
+    background: color-mix(in srgb, var(--ws-amber) 10%, transparent);
+  }
+  .omnibox-pill-btn.accent {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .omnibox-pill-btn.accent:hover {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--text);
+  }
+  .omnibox-key-btn {
+    display: none;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .omnibox-key-btn.visible {
+    display: inline-flex;
+  }
+  .omnibox-key-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .omnibox-key-btn.has-match {
+    color: var(--accent);
+  }
+  .omnibox-shield-btn {
+    display: none;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .omnibox-shield-btn.visible {
+    display: inline-flex;
+  }
+  .omnibox-shield-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .omnibox-shield-btn.is-active {
+    color: var(--ok, #22c55e);
+  }
+  .omnibox-shield-btn.is-paused {
+    color: var(--text-faint);
+    opacity: 0.72;
+  }
+  .omnibox-shield-badge {
+    position: absolute;
+    top: 0px;
+    right: -1px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 99px;
+    background: var(--ok, #16a34a);
+    color: #fff;
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .omnibox-key-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 12px;
+    height: 12px;
+    padding: 0 3px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 12px;
+    text-align: center;
+    pointer-events: none;
+  }
+

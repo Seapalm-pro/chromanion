@@ -1,18 +1,27 @@
+use crate::adblock::{AdblockRuntime, UiAdblockStatus};
 use crate::downloads::{DownloadItem, DownloadStatus};
 use crate::extensions::{extract_store_listing_id, InstalledExtension};
 use crate::favicons::FaviconStore;
 use crate::importer::{BrowserKind, ImportOptions, ImportReport};
 use crate::os_integration::OsRegistrationStatus;
+use crate::passwords::{
+    detect_external_password_manager_name, AutofillProfile, PasswordStore, UiPasswordMatch,
+    UiPasswordSummary, UiWebView2PasswordSummary,
+};
 use crate::places::{Bookmark, ClearHistoryRange, HistoryEntry, PlacesStore};
 use crate::resources::ResourceSnapshot;
+use crate::screenshot::ScreenshotRegion;
+use crate::shortcuts::{
+    build_ui_browser_shortcuts, parse_shortcut_chord, ShortcutChord, UiBrowserShortcut,
+};
 use crate::site_info::{
     PermissionDecision, SitePermissionDomainSummary, SitePermissionKind, SitePermissionsStore,
 };
 use crate::state::{
-    BrowserSettings, CloseTabFocus, LayoutMode, NewTabHeaderMode, NewTabLayoutAlign,
-    NewTabPosition, NewTabTileStyle, NewTabTilesSource, NewTabWallpaperMode, SessionState,
-    StartupBehavior, TabLoadState, ThemePreference, TrackingPreventionLevel, UiDensity,
-    WorkspaceDisplayMode,
+    BrowserSettings, CloseTabFocus, DevToolsDockSide, LayoutMode, NewTabHeaderMode,
+    NewTabLayoutAlign, NewTabPosition, NewTabTileStyle, NewTabTilesSource, NewTabWallpaperMode,
+    SessionState, SplitDropAction, SplitLayoutKind, StartupBehavior, TabLoadState, ThemePreference,
+    TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -64,9 +73,115 @@ pub enum FromUi {
     ZoomReset,
     ToggleFullscreen,
     PrintPage,
-    OpenDevTools,
+    #[serde(rename = "open_devtools", alias = "open_dev_tools")]
+    OpenDevTools {
+        #[serde(default)]
+        panel: Option<String>,
+        #[serde(default)]
+        picker: bool,
+        #[serde(default)]
+        toggle: Option<bool>,
+    },
+    #[serde(rename = "close_devtools", alias = "close_dev_tools")]
+    CloseDevTools,
+    #[serde(rename = "set_devtools_dock", alias = "set_dev_tools_dock")]
+    SetDevToolsDock {
+        side: DevToolsDockSide,
+    },
+    #[serde(rename = "undock_devtools", alias = "undock_dev_tools")]
+    UndockDevTools,
+    #[serde(rename = "resize_devtools", alias = "resize_dev_tools")]
+    ResizeDevTools {
+        size: f64,
+        #[serde(default)]
+        commit: bool,
+    },
+    #[serde(rename = "devtools_start_picker", alias = "dev_tools_start_picker")]
+    DevToolsStartPicker,
+    #[serde(rename = "devtools_toggle_device", alias = "dev_tools_toggle_device")]
+    DevToolsToggleDevice,
+    #[serde(rename = "devtools_set_device", alias = "dev_tools_set_device")]
+    DevToolsSetDevice {
+        active: bool,
+        preset: String,
+        #[serde(default)]
+        landscape: bool,
+    },
     ViewPageSource,
     OpenTabSearch,
+    OpenCommandPalette {
+        #[serde(default)]
+        mode: Option<String>,
+    },
+    OpenFindBar,
+    CloseFindBar,
+    FindBarReady,
+    FindInPageQuery {
+        query: String,
+        #[serde(default)]
+        case_sensitive: bool,
+        #[serde(default)]
+        whole_word: bool,
+    },
+    FindInPageNext,
+    FindInPagePrev,
+    InternalFindResult {
+        tab_id: u64,
+        seq: u64,
+        active_match: u32,
+        match_count: u32,
+    },
+    ShowTabHoverPreview {
+        tab_id: u64,
+        anchor_x: f64,
+        anchor_y: f64,
+        anchor_w: f64,
+        anchor_h: f64,
+    },
+    HideTabHoverPreview,
+    SetSidebarHoverExpanded {
+        expanded: bool,
+    },
+    SetTabComfortPrefs {
+        show_tab_hover_preview: bool,
+        sidebar_auto_expand_on_hover: bool,
+    },
+    CreateTabGroup {
+        tab_id: u64,
+        title: String,
+        color: String,
+    },
+    UpdateTabGroup {
+        group_id: u64,
+        title: String,
+        color: String,
+    },
+    ToggleTabGroupCollapsed {
+        group_id: u64,
+    },
+    AddTabToGroup {
+        tab_id: u64,
+        group_id: u64,
+    },
+    RemoveTabFromGroup {
+        tab_id: u64,
+    },
+    UngroupTabGroup {
+        group_id: u64,
+    },
+    CloseTabGroup {
+        group_id: u64,
+    },
+    UnloadTabGroup {
+        group_id: u64,
+    },
+    NewTabInGroup {
+        group_id: u64,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        background: bool,
+    },
     AllowBlockedPopup,
     AllowBlockedPopupForDomain,
     ToggleSiteInfo {
@@ -74,6 +189,8 @@ pub enum FromUi {
         anchor_x: Option<f64>,
         #[serde(default)]
         anchor_y: Option<f64>,
+        #[serde(default)]
+        initial_tab: Option<String>,
     },
     CloseSiteInfo {
         #[serde(default)]
@@ -114,6 +231,8 @@ pub enum FromUi {
     ReorderTab {
         tab_id: u64,
         target_index: usize,
+        #[serde(default)]
+        target_group_id: Option<Option<u64>>,
     },
     MoveTabToWorkspace {
         tab_id: u64,
@@ -125,6 +244,39 @@ pub enum FromUi {
     },
     MoveTabToNewWindow {
         tab_id: u64,
+    },
+    TabDragStart {
+        tab_id: u64,
+    },
+    TabDragMove {
+        tab_id: u64,
+        #[serde(default)]
+        detached: bool,
+        #[serde(default)]
+        screen_x: Option<f64>,
+        #[serde(default)]
+        screen_y: Option<f64>,
+    },
+    TabDragEnd {
+        tab_id: u64,
+        #[serde(default)]
+        handled_locally: bool,
+        #[serde(default)]
+        cancelled: bool,
+        #[serde(default)]
+        detached: bool,
+        #[serde(default)]
+        screen_x: Option<f64>,
+        #[serde(default)]
+        screen_y: Option<f64>,
+    },
+    TabDragTargetHint {
+        #[serde(default)]
+        workspace_id: Option<u64>,
+        #[serde(default)]
+        target_index: Option<usize>,
+        #[serde(default)]
+        target_group_id: Option<Option<u64>>,
     },
     OpenUrlInPrivate {
         url: String,
@@ -294,6 +446,27 @@ pub enum FromUi {
     RemoveMemoryExcludedDomain {
         domain: String,
     },
+    SetAdblockSettings {
+        enabled: bool,
+        easylist: bool,
+        easyprivacy: bool,
+        #[serde(default = "default_ipc_true")]
+        ublock_filters: bool,
+        liste_fr: bool,
+        auto_update: bool,
+    },
+    ToggleAdblockForDomain {
+        domain: String,
+        #[serde(default)]
+        reload_active: bool,
+    },
+    AddAdblockWhitelistDomain {
+        domain: String,
+    },
+    RemoveAdblockWhitelistDomain {
+        domain: String,
+    },
+    UpdateAdblockLists,
     SetPrivacySettings {
         tracking_prevention: TrackingPreventionLevel,
         record_history: bool,
@@ -334,7 +507,20 @@ pub enum FromUi {
         bookmarks: bool,
         history: bool,
         open_tabs: bool,
+        #[serde(default = "default_ipc_true")]
+        search_suggestions: bool,
     },
+    AddSearchKeyword {
+        keyword: String,
+        name: String,
+        url_template: String,
+        #[serde(default)]
+        suggest_url: Option<String>,
+    },
+    RemoveSearchKeyword {
+        keyword: String,
+    },
+    ResetSearchKeywords,
     ExportBookmarksHtml,
     ImportBookmarksHtml {
         html: String,
@@ -485,6 +671,14 @@ pub enum FromUi {
     SetShortcutCapture {
         active: bool,
     },
+    SetBrowserShortcut {
+        action: String,
+        shortcut: String,
+    },
+    ResetBrowserShortcut {
+        action: String,
+    },
+    ResetAllBrowserShortcuts,
     RemoveExtension {
         key: String,
     },
@@ -497,6 +691,8 @@ pub enum FromUi {
     CloseSidePanel,
     ResizeSidePanel {
         width: f64,
+        #[serde(default)]
+        commit: bool,
     },
     OpenExtensionOptions {
         key: String,
@@ -510,8 +706,72 @@ pub enum FromUi {
         key: String,
         menu_item_id: String,
     },
+    // Split View (Vue scindée) commands
+    ToggleSplitView,
+    SetSplitLayout {
+        layout: SplitLayoutKind,
+    },
+    SplitWithTab {
+        tab_id: u64,
+    },
+    SplitWithNewTab {
+        #[serde(default)]
+        tab_id: Option<u64>,
+        #[serde(default)]
+        url: Option<String>,
+    },
+    DropTabInSplit {
+        tab_id: u64,
+        action: SplitDropAction,
+    },
+    ReplaceSplitPane {
+        pane_index: usize,
+        tab_id: u64,
+    },
+    DetachSplitPane {
+        pane_index: usize,
+    },
+    SetSplitDropOverlay {
+        active: bool,
+    },
+    CloseSplitView {
+        #[serde(default)]
+        keep_pane_index: Option<usize>,
+    },
+    SwapSplitPanes {
+        #[serde(default)]
+        pane_a: Option<usize>,
+        #[serde(default)]
+        pane_b: Option<usize>,
+    },
+    ResizeSplitView {
+        #[serde(default)]
+        col_ratio: Option<f64>,
+        #[serde(default)]
+        col_ratio_2: Option<f64>,
+        #[serde(default)]
+        row_ratio: Option<f64>,
+        #[serde(default)]
+        commit: bool,
+    },
+    FocusSplitPane {
+        pane_index: usize,
+    },
+    NavigatePane {
+        tab_id: u64,
+        input: String,
+    },
     // Downloads Manager commands
     OpenDownloads,
+    PauseDownload {
+        download_id: u64,
+    },
+    ResumeDownload {
+        download_id: u64,
+    },
+    RetryDownload {
+        download_id: u64,
+    },
     CancelDownload {
         download_id: u64,
     },
@@ -529,6 +789,251 @@ pub enum FromUi {
     SetDownloadDir {
         path: String,
     },
+    SetDownloadAskSaveAs {
+        ask: bool,
+    },
+    // Password Manager & Autofill UI (chromanion://passwords)
+    OpenPasswords {
+        #[serde(default)]
+        section: Option<String>,
+    },
+    AddPassword {
+        url: String,
+        #[serde(default)]
+        title: String,
+        username: String,
+        password: String,
+        #[serde(default)]
+        notes: String,
+    },
+    UpdatePassword {
+        id: u64,
+        url: String,
+        #[serde(default)]
+        title: String,
+        username: String,
+        #[serde(default)]
+        password: Option<String>,
+        #[serde(default)]
+        notes: String,
+    },
+    DeletePassword {
+        id: u64,
+    },
+    RevealPassword {
+        id: u64,
+        #[serde(default)]
+        action: String,
+    },
+    RevealWebView2Password {
+        key: String,
+        #[serde(default)]
+        action: String,
+    },
+    RefreshWebView2Passwords,
+    ImportWebView2Passwords {
+        #[serde(default)]
+        key: Option<String>,
+    },
+    ExportPasswordsCsv {
+        #[serde(default = "default_ipc_true")]
+        include_webview2: bool,
+    },
+    ImportPasswordsCsv {
+        csv: String,
+    },
+    GeneratePassword {
+        #[serde(default)]
+        length: Option<usize>,
+        #[serde(default)]
+        uppercase: Option<bool>,
+        #[serde(default)]
+        lowercase: Option<bool>,
+        #[serde(default)]
+        digits: Option<bool>,
+        #[serde(default)]
+        symbols: Option<bool>,
+    },
+    AddAutofillProfile {
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        full_name: String,
+        #[serde(default)]
+        email: String,
+        #[serde(default)]
+        phone: String,
+        #[serde(default)]
+        organization: String,
+        #[serde(default)]
+        street: String,
+        #[serde(default)]
+        city: String,
+        #[serde(default)]
+        postal_code: String,
+        #[serde(default)]
+        country: String,
+    },
+    UpdateAutofillProfile {
+        id: u64,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        full_name: String,
+        #[serde(default)]
+        email: String,
+        #[serde(default)]
+        phone: String,
+        #[serde(default)]
+        organization: String,
+        #[serde(default)]
+        street: String,
+        #[serde(default)]
+        city: String,
+        #[serde(default)]
+        postal_code: String,
+        #[serde(default)]
+        country: String,
+    },
+    DeleteAutofillProfile {
+        id: u64,
+    },
+    AddNeverSaveDomain {
+        domain: String,
+    },
+    RemoveNeverSaveDomain {
+        domain: String,
+    },
+    AutofillActiveTab {
+        password_id: u64,
+    },
+    AutofillProfileActiveTab {
+        profile_id: u64,
+    },
+    SavePendingPassword {
+        #[serde(default)]
+        username: Option<String>,
+    },
+    DismissPendingPassword {
+        #[serde(default)]
+        never_for_domain: bool,
+    },
+    // Task Manager (chromanion://tasks — Shift+Esc)
+    OpenTaskManager,
+    RefreshTaskManager,
+    EndTask {
+        kind: TaskKind,
+        #[serde(default)]
+        pid: Option<u32>,
+        #[serde(default)]
+        tab_id: Option<u64>,
+        #[serde(default)]
+        ext_key: Option<String>,
+    },
+    // Built-in Screenshot Tool (Ctrl+Shift+X)
+    OpenScreenshotTool {
+        #[serde(default)]
+        mode: Option<String>,
+    },
+    CloseScreenshotTool,
+    ScreenshotOverlayReady,
+    RequestFullPageScreenshotPreview,
+    ExecuteScreenshot {
+        mode: String,
+        #[serde(default)]
+        format: Option<String>,
+        #[serde(default)]
+        action: Option<String>,
+        #[serde(default)]
+        region: Option<ScreenshotRegion>,
+    },
+    // Global Media Controller & Picture-in-Picture (PiP)
+    ToggleMediaHub {
+        #[serde(default)]
+        anchor_x: Option<f64>,
+        #[serde(default)]
+        anchor_y: Option<f64>,
+    },
+    CloseMediaHub {
+        #[serde(default)]
+        from_blur: bool,
+    },
+    MediaHubReady,
+    ResizeMediaHub {
+        height: f64,
+    },
+    MediaControl {
+        tab_id: u64,
+        action: String,
+        #[serde(default)]
+        value: Option<f64>,
+    },
+    TogglePip {
+        #[serde(default)]
+        tab_id: Option<u64>,
+    },
+    FocusMediaTab {
+        tab_id: u64,
+    },
+    PauseAllMedia,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskKind {
+    Tab,
+    Extension,
+    Subprocess,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskManagerEntry {
+    pub id: String,
+    pub kind: TaskKind,
+    pub title: String,
+    pub subtitle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    pub ram_kb: u64,
+    pub cpu_percent: f64,
+    pub shared_process: bool,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ext_key: Option<String>,
+    pub is_active: bool,
+    pub is_audible: bool,
+    pub is_pinned: bool,
+    pub is_deferred: bool,
+    pub is_protected: bool,
+    pub can_terminate: bool,
+    pub terminate_label: String,
+    pub can_focus: bool,
+    pub can_enable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskManagerSnapshot {
+    pub total_ram_mb: u64,
+    pub total_cpu_percent: f64,
+    pub process_count: usize,
+    pub loaded_tabs_count: usize,
+    pub deferred_tabs_count: usize,
+    pub extensions_count: usize,
+    pub active_extensions_count: usize,
+    pub subprocesses_count: usize,
+    pub logical_cpus: usize,
+    pub entries: Vec<TaskManagerEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_message: Option<String>,
+    pub updated_at_ms: u64,
 }
 
 fn default_ipc_true() -> bool {
@@ -541,9 +1046,88 @@ pub enum FromContent {
     OpenBackgroundLink { url: String },
     OpenLink { url: String, disposition: String },
     Shortcut { action: String },
+    FocusTab,
     StoreSync { url: String },
     StoreInstall { ext_id: String },
     StoreRemove { ext_id: String },
+    FindResult {
+        seq: u64,
+        active_match: u32,
+        match_count: u32,
+    },
+    PasswordSubmitted {
+        url: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        username: String,
+        password: String,
+    },
+    AdblockScriptletBlocked {
+        #[serde(default)]
+        host: String,
+        #[serde(default)]
+        kind: String,
+        #[serde(default = "default_one_u64")]
+        count: u64,
+    },
+    MediaState {
+        #[serde(default)]
+        has_media: bool,
+        #[serde(default)]
+        has_video: bool,
+        #[serde(default)]
+        is_playing: bool,
+        #[serde(default)]
+        in_pip: bool,
+        #[serde(default)]
+        can_pip: bool,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        artist: String,
+        #[serde(default)]
+        album: String,
+        #[serde(default)]
+        artwork_url: String,
+        #[serde(default)]
+        current_time: f64,
+        #[serde(default)]
+        duration: f64,
+        #[serde(default)]
+        is_live: bool,
+        #[serde(default)]
+        can_seek: bool,
+        #[serde(default)]
+        can_prev: bool,
+        #[serde(default)]
+        can_next: bool,
+    },
+}
+
+fn default_one_u64() -> u64 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiPendingPasswordSave {
+    pub tab_id: u64,
+    pub origin: String,
+    pub domain: String,
+    pub url: String,
+    pub title: String,
+    pub username: String,
+    pub is_update: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing_id: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UiTabGroup {
+    pub id: u64,
+    pub title: String,
+    pub color: String,
+    pub collapsed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -553,13 +1137,31 @@ pub struct UiTab {
     pub title: String,
     pub pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub favicon_key: Option<String>,
     pub load_state: TabLoadState,
     pub is_audible: bool,
     pub is_muted: bool,
+    pub in_pip: bool,
     pub zoom_percent: Option<u16>,
     pub auto_unloaded: bool,
     pub sleep_in_secs: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_mb: Option<u64>,
+    pub ram_shared: bool,
+    pub blocked_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiSplitView {
+    pub layout: SplitLayoutKind,
+    pub pane_tab_ids: Vec<u64>,
+    pub active_pane_index: usize,
+    pub col_ratio: f64,
+    pub col_ratio_2: f64,
+    pub row_ratio: f64,
+    pub panes_internal: Vec<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -569,6 +1171,9 @@ pub struct UiWorkspace {
     pub icon: String,
     pub color: String,
     pub active_tab_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub split_tab_ids: Vec<u64>,
+    pub tab_groups: Vec<UiTabGroup>,
     pub tabs: Vec<UiTab>,
 }
 
@@ -604,6 +1209,20 @@ pub struct UiSidePanel {
     pub width: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct UiDevTools {
+    pub dock_side: DevToolsDockSide,
+    pub width: f64,
+    pub height: f64,
+    pub tab_id: u64,
+    pub target_title: String,
+    pub target_url: String,
+    pub visible: bool,
+    pub device_mode: bool,
+    pub device_preset: String,
+    pub device_landscape: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct UiExtension {
     pub key: String,
@@ -628,6 +1247,17 @@ pub struct UiExtension {
     pub last_updated_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct UiScreenshotStatus {
+    pub seq: u64,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_id: Option<u64>,
+    pub is_error: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct UiDownload {
     pub id: u64,
@@ -641,6 +1271,11 @@ pub struct UiDownload {
     pub started_at: u64,
     pub completed_at: Option<u64>,
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_bps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eta_secs: Option<u64>,
+    pub can_resume: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -650,8 +1285,19 @@ pub struct UiSnapshot {
     pub is_maximized: bool,
     pub is_fullscreen: bool,
     pub is_focused: bool,
+    pub sidebar_hover_expanded: bool,
     pub app_menu_open: bool,
     pub site_info_open: bool,
+    pub media_hub_open: bool,
+    pub media_count: usize,
+    pub media_playing_count: usize,
+    pub media_pip_count: usize,
+    pub active_tab_has_video: bool,
+    pub active_tab_in_pip: bool,
+    pub find_bar_open: bool,
+    pub screenshot_open: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screenshot_status: Option<UiScreenshotStatus>,
     pub active_site_permissions_count: usize,
     pub site_permissions_domains: Vec<SitePermissionDomainSummary>,
     pub active_zoom_percent: u16,
@@ -664,6 +1310,8 @@ pub struct UiSnapshot {
     pub workspaces: Vec<UiWorkspace>,
     pub active_workspace_id: u64,
     pub active_tab_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_split: Option<UiSplitView>,
     pub active_url: String,
     pub active_title: String,
     pub active_is_internal: bool,
@@ -675,6 +1323,8 @@ pub struct UiSnapshot {
     pub extensions: Vec<UiExtension>,
     pub active_popup_ext: Option<String>,
     pub active_side_panel: Option<UiSidePanel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_devtools: Option<UiDevTools>,
     pub store_listing_id: Option<String>,
     pub installing_store_ids: Vec<String>,
     pub ext_status: Option<String>,
@@ -705,6 +1355,21 @@ pub struct UiSnapshot {
     pub last_import_report: Option<ImportReport>,
     pub os_registration: OsRegistrationStatus,
     pub site_favicons: HashMap<String, String>,
+    pub passwords: Vec<UiPasswordSummary>,
+    pub webview2_passwords: Vec<UiWebView2PasswordSummary>,
+    pub webview2_never_save_domains: Vec<String>,
+    pub autofill_profiles: Vec<AutofillProfile>,
+    pub never_save_domains: Vec<String>,
+    pub password_status: Option<String>,
+    pub active_tab_password_matches: Vec<UiPasswordMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_password_save: Option<UiPendingPasswordSave>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_password_manager: Option<String>,
+    pub adblock: UiAdblockStatus,
+    pub active_tab_blocked_count: u64,
+    pub active_domain_adblock_whitelisted: bool,
+    pub browser_shortcuts: Vec<UiBrowserShortcut>,
 }
 
 impl UiSnapshot {
@@ -712,6 +1377,11 @@ impl UiSnapshot {
     pub fn from_window(
         session: &SessionState,
         places: &PlacesStore,
+        passwords: &PasswordStore,
+        webview2_passwords: &[UiWebView2PasswordSummary],
+        webview2_never_save_domains: &[String],
+        password_status: Option<&str>,
+        pending_password_save: Option<UiPendingPasswordSave>,
         favicons: &FaviconStore,
         win_id: u64,
         system_dark: bool,
@@ -722,6 +1392,7 @@ impl UiSnapshot {
         installing_store_ids: &[String],
         active_popup_ext: Option<&str>,
         active_side_panel: Option<UiSidePanel>,
+        active_devtools: Option<UiDevTools>,
         ext_status: Option<&str>,
         ext_update_checking: bool,
         last_ext_update_check: u64,
@@ -741,13 +1412,27 @@ impl UiSnapshot {
         is_maximized: bool,
         is_fullscreen: bool,
         is_focused: bool,
+        sidebar_hover_expanded: bool,
         app_menu_open: bool,
         site_info_open: bool,
+        media_hub_open: bool,
+        media_count: usize,
+        media_playing_count: usize,
+        media_pip_count: usize,
+        active_tab_has_video: bool,
+        active_tab_in_pip: bool,
+        find_bar_open: bool,
+        screenshot_open: bool,
+        screenshot_status: Option<UiScreenshotStatus>,
         site_permissions: &SitePermissionsStore,
         recently_closed_count: usize,
         blocked_popup_url: Option<&str>,
         auto_unloaded_count: usize,
         resources: ResourceSnapshot,
+        tab_ram_map: &HashMap<u64, (u64, bool)>,
+        adblock: &AdblockRuntime,
+        adblock_updating: bool,
+        adblock_status: Option<&str>,
     ) -> Option<Self> {
         let win = session.window(win_id)?;
         let now = Instant::now();
@@ -778,6 +1463,12 @@ impl UiSnapshot {
             .map(|t| session.effective_tab_zoom(t))
             .unwrap_or(session.settings.default_zoom_percent);
         let (total_tabs, loaded_tabs, deferred_tabs) = win.tab_counts();
+        let tab_blocked_map = adblock.tab_blocked_counts_snapshot();
+        let active_tab_blocked_count = active_tab_id
+            .and_then(|tid| tab_blocked_map.get(&tid).copied())
+            .unwrap_or(0);
+        let active_domain_adblock_whitelisted =
+            !active_is_internal && adblock.is_url_whitelisted(&active_url);
 
         let store_listing_id = if !win.is_private {
             extract_store_listing_id(&active_url)
@@ -794,6 +1485,28 @@ impl UiSnapshot {
                 icon: ws.icon.clone(),
                 color: ws.color.clone(),
                 active_tab_id: ws.active_tab_id,
+                split_tab_ids: ws
+                    .split_view
+                    .as_ref()
+                    .filter(|sv| {
+                        sv.pane_tab_ids.len() >= 2
+                            && sv
+                                .pane_tab_ids
+                                .iter()
+                                .all(|&tid| ws.tabs.iter().any(|t| t.id == tid))
+                    })
+                    .map(|sv| sv.pane_tab_ids.clone())
+                    .unwrap_or_default(),
+                tab_groups: ws
+                    .tab_groups
+                    .iter()
+                    .map(|g| UiTabGroup {
+                        id: g.id,
+                        title: g.title.clone(),
+                        color: g.color.clone(),
+                        collapsed: g.collapsed,
+                    })
+                    .collect(),
                 tabs: ws
                     .tabs
                     .iter()
@@ -807,18 +1520,34 @@ impl UiSnapshot {
                                 .map(|k| k.to_string())
                                 .or_else(|| favicons.lookup_key_for_url(&t.url, win.is_private))
                         };
+                        let (ram_mb, ram_shared) = if matches!(
+                            t.load_state,
+                            TabLoadState::Loaded | TabLoadState::Loading
+                        ) {
+                            match tab_ram_map.get(&t.id).copied() {
+                                Some((mb, shared)) => (Some(mb), shared),
+                                None => (None, false),
+                            }
+                        } else {
+                            (None, false)
+                        };
                         UiTab {
                             id: t.id,
                             url: t.url.clone(),
                             title: t.display_title(),
                             pinned: t.pinned,
+                            group_id: t.group_id,
                             favicon_key,
                             load_state: t.load_state,
                             is_audible: t.is_audible,
                             is_muted: t.is_muted,
+                            in_pip: t.in_pip,
                             zoom_percent: t.zoom_percent,
                             auto_unloaded: t.auto_unloaded,
                             sleep_in_secs: win.seconds_until_sleep(&session.settings, t, now),
+                            ram_mb,
+                            ram_shared,
+                            blocked_count: tab_blocked_map.get(&t.id).copied().unwrap_or(0),
                         }
                     })
                     .collect(),
@@ -915,7 +1644,7 @@ impl UiSnapshot {
             .collect();
         let active_downloads = visible_downloads
             .iter()
-            .filter(|d| d.status == DownloadStatus::InProgress)
+            .filter(|d| d.status.is_active())
             .count();
         let ui_downloads = visible_downloads
             .into_iter()
@@ -931,8 +1660,27 @@ impl UiSnapshot {
                 started_at: d.started_at,
                 completed_at: d.completed_at,
                 error: d.error.clone(),
+                speed_bps: d.speed_bps,
+                eta_secs: d.eta_secs,
+                can_resume: d.can_resume,
             })
             .collect();
+
+        let mut ext_chord_owners: HashMap<ShortcutChord, String> = HashMap::new();
+        for ext in extensions {
+            if !ext.enabled || (win.is_private && !ext.allow_in_private) {
+                continue;
+            }
+            for cmd in &ext.commands {
+                if let Some(chord) = parse_shortcut_chord(cmd.effective_shortcut()) {
+                    ext_chord_owners
+                        .entry(chord)
+                        .or_insert_with(|| ext.name.clone());
+                }
+            }
+        }
+        let browser_shortcuts =
+            build_ui_browser_shortcuts(&session.settings.custom_shortcuts, &ext_chord_owners);
 
         let recent_history = if win.is_private {
             Vec::new()
@@ -958,9 +1706,44 @@ impl UiSnapshot {
                         .map(|t| t.url.as_str()),
                 )
                 .chain(recent_history.iter().map(|h| h.url.as_str()))
+                .chain(passwords.entries.iter().map(|p| p.url.as_str()))
+                .chain(webview2_passwords.iter().map(|p| p.url.as_str()))
                 .chain(default_shortcuts.into_iter()),
             win.is_private,
         );
+
+        let active_tab_password_matches = if active_is_internal {
+            Vec::new()
+        } else {
+            passwords.matching_entries_for_url(&active_url)
+        };
+        let external_password_manager = detect_external_password_manager_name(
+            extensions
+                .iter()
+                .map(|e| (e.key.as_str(), e.name.as_str(), e.enabled)),
+        );
+
+        let active_split = win.active_split().map(|sv| {
+            let active_pane_index = win.active_split_pane_index().unwrap_or(0);
+            let panes_internal: Vec<bool> = sv
+                .pane_tab_ids
+                .iter()
+                .map(|&tid| {
+                    win.find_tab(tid)
+                        .map(|(_, t)| t.is_internal())
+                        .unwrap_or(true)
+                })
+                .collect();
+            UiSplitView {
+                layout: sv.layout,
+                pane_tab_ids: sv.pane_tab_ids.clone(),
+                active_pane_index,
+                col_ratio: sv.col_ratio,
+                col_ratio_2: sv.col_ratio_2,
+                row_ratio: sv.row_ratio,
+                panes_internal,
+            }
+        });
 
         Some(Self {
             window_id: win.id,
@@ -968,8 +1751,18 @@ impl UiSnapshot {
             is_maximized,
             is_fullscreen,
             is_focused,
+            sidebar_hover_expanded,
             app_menu_open,
             site_info_open,
+            media_hub_open,
+            media_count,
+            media_playing_count,
+            media_pip_count,
+            active_tab_has_video,
+            active_tab_in_pip,
+            find_bar_open,
+            screenshot_open,
+            screenshot_status,
             active_site_permissions_count,
             site_permissions_domains,
             active_zoom_percent,
@@ -982,6 +1775,7 @@ impl UiSnapshot {
             workspaces,
             active_workspace_id: win.active_workspace_id,
             active_tab_id,
+            active_split,
             active_url,
             active_title,
             active_is_internal,
@@ -993,6 +1787,7 @@ impl UiSnapshot {
             extensions: ui_extensions,
             active_popup_ext: active_popup_ext.map(|s| s.to_string()),
             active_side_panel,
+            active_devtools,
             store_listing_id,
             installing_store_ids: if win.is_private {
                 Vec::new()
@@ -1047,6 +1842,19 @@ impl UiSnapshot {
             },
             os_registration,
             site_favicons,
+            passwords: passwords.ui_summaries(),
+            webview2_passwords: webview2_passwords.to_vec(),
+            webview2_never_save_domains: webview2_never_save_domains.to_vec(),
+            autofill_profiles: passwords.autofill_profiles.clone(),
+            never_save_domains: passwords.never_save_domains.clone(),
+            password_status: password_status.map(|s| s.to_string()),
+            active_tab_password_matches,
+            pending_password_save,
+            external_password_manager,
+            adblock: adblock.ui_status(adblock_updating, adblock_status),
+            active_tab_blocked_count,
+            active_domain_adblock_whitelisted,
+            browser_shortcuts,
         })
     }
 }

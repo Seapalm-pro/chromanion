@@ -1,6 +1,8 @@
-use crate::extensions::{vk_to_shortcut_key, ShortcutChord};
 use crate::importer::{CookieSameSite, ImportedCookie};
 use crate::places::ClearHistoryRange;
+use crate::shortcuts::{
+    is_modifier_vk, validate_shortcut_chord, vk_to_shortcut_key, BrowserShortcutMap, ShortcutChord,
+};
 use crate::state::{BrowserSettings, ThemePreference, TrackingPreventionLevel};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +13,10 @@ use wry::WebView;
 pub enum AcceleratorEvent {
     BuiltIn(&'static str),
     ExtensionCommand { ext_key: String, command: String },
+    /// Emitted when `shortcut_capture_active` is true: `Some(canonical_chord)` or `None` (Escape cancel).
+    ShortcutCaptured(Option<String>),
+    /// Emitted when `shortcut_capture_active` is true and the user pressed a disallowed chord (e.g. bare letter or AltGr).
+    ShortcutCaptureRejected(&'static str),
 }
 
 pub type ExtShortcutMap = Arc<RwLock<HashMap<ShortcutChord, (String, String)>>>;
@@ -70,10 +76,11 @@ pub fn print_webview(webview: &WebView) {
 }
 
 /// Attaches a native WebView2 `AcceleratorKeyPressed` handler on a WebView so
-/// standard Chrome browser shortcuts AND user-configurable extension commands (`chrome.commands`)
-/// work reliably inside web pages, iframes, PDFs, and SPAs.
+/// customizable native Chromanion shortcuts AND user-configurable extension commands (`chrome.commands`)
+/// work reliably inside web pages, iframes, PDFs, SPAs, and shell overlays.
 pub fn attach_webview2_accelerator_handler<F>(
     webview: &WebView,
+    browser_shortcuts: BrowserShortcutMap,
     ext_shortcuts: ExtShortcutMap,
     shortcut_capture_active: Arc<AtomicBool>,
     on_event: F,
@@ -83,11 +90,45 @@ where
 {
     #[cfg(target_os = "windows")]
     {
-        native::attach_accelerator_com(webview, ext_shortcuts, shortcut_capture_active, on_event)
+        native::attach_accelerator_com(
+            webview,
+            browser_shortcuts,
+            ext_shortcuts,
+            shortcut_capture_active,
+            on_event,
+        )
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (webview, ext_shortcuts, shortcut_capture_active, on_event);
+        let _ = (
+            webview,
+            browser_shortcuts,
+            ext_shortcuts,
+            shortcut_capture_active,
+            on_event,
+        );
+        Ok(())
+    }
+}
+
+/// Attaches a minimal accelerator handler to the docked DevTools WebView2 so pressing
+/// the configured DevTools / reload / task-manager shortcuts (or `Ctrl+Shift+M` device toggle)
+/// while focus is inside DevTools works seamlessly without swallowing DevTools' own keys.
+pub fn attach_devtools_accelerator_handler<F>(
+    webview: &WebView,
+    browser_shortcuts: BrowserShortcutMap,
+    on_action: F,
+) -> Result<(), String>
+where
+    F: Fn(&'static str) + 'static,
+{
+    #[cfg(target_os = "windows")]
+    {
+        native::attach_devtools_accelerator_com(webview, browser_shortcuts, on_action)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, browser_shortcuts, on_action);
         Ok(())
     }
 }
@@ -188,8 +229,9 @@ mod native {
         Microsoft::Web::WebView2::Win32::{
             GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2Profile2,
             ICoreWebView2Profile3, ICoreWebView2Profile5, ICoreWebView2Profile6,
-            ICoreWebView2Settings4, ICoreWebView2Settings5, ICoreWebView2Settings6,
-            ICoreWebView2_13, ICoreWebView2_16, ICoreWebView2_2, ICoreWebView2_8,
+            ICoreWebView2Settings3, ICoreWebView2Settings4, ICoreWebView2Settings5,
+            ICoreWebView2Settings6, ICoreWebView2_13, ICoreWebView2_16, ICoreWebView2_2,
+            ICoreWebView2_8,
             COREWEBVIEW2_BROWSING_DATA_KINDS, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
@@ -220,6 +262,12 @@ mod native {
                 let _ = s.SetAreDevToolsEnabled(settings.enable_devtools);
                 let _ = s.SetIsScriptEnabled(settings.enable_javascript);
 
+                if let Ok(s3) = s.cast::<ICoreWebView2Settings3>() {
+                    // Disable Chromium's hardcoded built-in browser accelerators (F5, Ctrl+R, Ctrl+F,
+                    // Ctrl+P, F12, Ctrl++/-) so user-remapped or unbound shortcuts never fall back to
+                    // WebView2's uncustomized defaults; standard editing shortcuts (Ctrl+C/V/X/A/Z) remain intact.
+                    let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+                }
                 if let Ok(s4) = s.cast::<ICoreWebView2Settings4>() {
                     let _ = s4.SetIsGeneralAutofillEnabled(settings.enable_native_autofill);
                     let _ = s4.SetIsPasswordAutosaveEnabled(settings.enable_native_password_save);
@@ -267,6 +315,7 @@ mod native {
 
     pub fn attach_accelerator_com<F>(
         webview: &WebView,
+        browser_shortcuts: BrowserShortcutMap,
         ext_shortcuts: ExtShortcutMap,
         shortcut_capture_active: Arc<AtomicBool>,
         on_event: F,
@@ -275,13 +324,19 @@ mod native {
         F: Fn(AcceleratorEvent) + 'static,
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_ADD, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_BROWSER_HOME,
-            VK_BROWSER_REFRESH, VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_F11, VK_F12, VK_F4, VK_F5,
-            VK_F6, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2,
-            VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9,
-            VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RIGHT, VK_SHIFT, VK_SUBTRACT,
-            VK_TAB,
+            GetKeyState, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_BROWSER_HOME, VK_BROWSER_REFRESH,
+            VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
         };
+
+        // Ensure WebView2's hardcoded default browser keys (F5, Ctrl+R, Ctrl+F, Ctrl+P, F12)
+        // never override Chromanion's customizable shortcut map on this WebView.
+        unsafe {
+            if let Ok(s) = webview.webview().Settings() {
+                if let Ok(s3) = s.cast::<ICoreWebView2Settings3>() {
+                    let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+                }
+            }
+        }
 
         let controller = webview.controller();
         let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_ctrl, args| {
@@ -295,12 +350,6 @@ mod native {
             if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                 && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
             {
-                return Ok(());
-            }
-
-            // While the user is recording a custom extension shortcut in chromanion://extensions,
-            // let the key event pass directly to the UI keydown listener.
-            if shortcut_capture_active.load(Ordering::Relaxed) {
                 return Ok(());
             }
 
@@ -319,31 +368,45 @@ mod native {
 
             let vk_u16 = vk as u16;
 
-            // Check dynamic extension command shortcuts first (allows overriding e.g. Ctrl+Shift+L / Y
-            // or binding any custom chord like Alt+Shift+K per extension).
-            if let Some(key_name) = vk_to_shortcut_key(vk_u16) {
-                let is_altgr_plain = ctrl && alt && !shift;
-                if !is_altgr_plain {
-                    let chord = ShortcutChord {
-                        ctrl,
-                        shift,
-                        alt,
-                        key: key_name,
-                    };
-                    let matched = ext_shortcuts
-                        .read()
-                        .ok()
-                        .and_then(|map| map.get(&chord).cloned());
-                    if let Some((ext_key, command)) = matched {
-                        let _ = unsafe { args.SetHandled(true) };
-                        on_event(AcceleratorEvent::ExtensionCommand { ext_key, command });
-                        return Ok(());
+            // While the user is recording a custom shortcut in chromanion://settings,
+            // capture the Win32 virtual key chord directly here so keys like F5, F12, Ctrl+R,
+            // Ctrl+Tab, or AZERTY letters match runtime accelerators 1:1 without triggering side effects.
+            if shortcut_capture_active.load(Ordering::Relaxed) {
+                if is_modifier_vk(vk_u16) {
+                    return Ok(());
+                }
+                let _ = unsafe { args.SetHandled(true) };
+                if vk_u16 == VK_ESCAPE && !ctrl && !shift && !alt {
+                    on_event(AcceleratorEvent::ShortcutCaptured(None));
+                    return Ok(());
+                }
+                let Some(key_name) = vk_to_shortcut_key(vk_u16) else {
+                    on_event(AcceleratorEvent::ShortcutCaptureRejected(
+                        "Touche non prise en charge pour un raccourci.",
+                    ));
+                    return Ok(());
+                };
+                let chord = ShortcutChord {
+                    ctrl,
+                    shift,
+                    alt,
+                    key: key_name,
+                };
+                match validate_shortcut_chord(&chord) {
+                    Ok(()) => {
+                        on_event(AcceleratorEvent::ShortcutCaptured(Some(
+                            chord.canonical_string(),
+                        )));
+                    }
+                    Err(reason) => {
+                        on_event(AcceleratorEvent::ShortcutCaptureRejected(reason));
                     }
                 }
+                return Ok(());
             }
 
-            // Never hijack AltGr combinations (Ctrl+Alt on European/AZERTY keyboards)
-            if ctrl && alt {
+            // Never hijack AltGr combinations (Ctrl+Alt without Shift on European/AZERTY keyboards)
+            if ctrl && alt && !shift {
                 return Ok(());
             }
 
@@ -353,89 +416,51 @@ mod native {
                 return Ok(());
             }
 
-            let action: Option<&'static str> = if !ctrl && !alt && !shift {
-                match vk_u16 {
+            if let Some(key_name) = vk_to_shortcut_key(vk_u16) {
+                let chord = ShortcutChord {
+                    ctrl,
+                    shift,
+                    alt,
+                    key: key_name,
+                };
+
+                // 1. Check dynamic extension command shortcuts first (allows overriding e.g.
+                // Ctrl+Shift+L / Y or binding any custom chord per extension).
+                let ext_matched = ext_shortcuts
+                    .read()
+                    .ok()
+                    .and_then(|map| map.get(&chord).cloned());
+                if let Some((ext_key, command)) = ext_matched {
+                    let _ = unsafe { args.SetHandled(true) };
+                    on_event(AcceleratorEvent::ExtensionCommand { ext_key, command });
+                    return Ok(());
+                }
+
+                // 2. Check customizable native Chromanion browser shortcuts
+                let browser_matched = browser_shortcuts
+                    .read()
+                    .ok()
+                    .and_then(|map| map.get(&chord).copied());
+                if let Some(action) = browser_matched {
+                    let _ = unsafe { args.SetHandled(true) };
+                    on_event(AcceleratorEvent::BuiltIn(action));
+                    return Ok(());
+                }
+            }
+
+            // 3. Dedicated hardware browser keys (not typable chords)
+            if !ctrl && !alt && !shift {
+                let hw_action: Option<&'static str> = match vk_u16 {
                     x if x == VK_BROWSER_BACK => Some("back"),
                     x if x == VK_BROWSER_FORWARD => Some("forward"),
-                    x if x == VK_BROWSER_REFRESH || x == VK_F5 => Some("reload"),
+                    x if x == VK_BROWSER_REFRESH => Some("reload"),
                     x if x == VK_BROWSER_HOME => Some("go_home"),
-                    x if x == VK_F6 => Some("focus_omnibox"),
-                    x if x == VK_F11 => Some("toggle_fullscreen"),
-                    x if x == VK_F12 => Some("open_devtools"),
                     _ => None,
+                };
+                if let Some(act) = hw_action {
+                    let _ = unsafe { args.SetHandled(true) };
+                    on_event(AcceleratorEvent::BuiltIn(act));
                 }
-            } else if shift && !ctrl && !alt {
-                match vk_u16 {
-                    x if x == VK_F5 => Some("hard_reload"),
-                    _ => None,
-                }
-            } else if alt && !ctrl && !shift {
-                match vk_u16 {
-                    x if x == VK_LEFT => Some("back"),
-                    x if x == VK_RIGHT => Some("forward"),
-                    x if x == VK_HOME => Some("go_home"),
-                    0x44 => Some("focus_omnibox"), // Alt+D
-                    _ => None,
-                }
-            } else if ctrl && shift && !alt {
-                match vk_u16 {
-                    0x4E => Some("new_private_window"),            // Ctrl+Shift+N
-                    0x57 => Some("close_window"),                  // Ctrl+Shift+W
-                    0x54 => Some("reopen_closed_tab"),             // Ctrl+Shift+T
-                    0x41 => Some("tab_search"),                    // Ctrl+Shift+A
-                    0x52 => Some("hard_reload"),                   // Ctrl+Shift+R
-                    0x49 | 0x4A | 0x43 => Some("open_devtools"),   // Ctrl+Shift+I / J / C
-                    0x4F => Some("open_bookmarks"),                // Ctrl+Shift+O
-                    0x42 => Some("toggle_bookmarks_bar"),          // Ctrl+Shift+B
-                    0x59 => Some("ext_open_popup"),                // Ctrl+Shift+Y
-                    0x4C => Some("ext_autofill_login"),            // Ctrl+Shift+L
-                    x if x == VK_DELETE => Some("open_clear_browsing_data"),
-                    x if x == VK_TAB => Some("prev_tab"),
-                    x if x == VK_PRIOR => Some("move_tab_prev"),   // Ctrl+Shift+PageUp
-                    x if x == VK_NEXT => Some("move_tab_next"),    // Ctrl+Shift+PageDown
-                    x if x == VK_OEM_PLUS || x == VK_ADD => Some("zoom_in"), // AZERTY Ctrl++
-                    _ => None,
-                }
-            } else if ctrl && !shift && !alt {
-                match vk_u16 {
-                    0x4E => Some("new_window"),          // Ctrl+N
-                    0x54 => Some("new_tab"),             // Ctrl+T
-                    0x57 => Some("close_tab"),           // Ctrl+W
-                    x if x == VK_F4 => Some("close_tab"), // Ctrl+F4
-                    0x4C => Some("focus_omnibox"),       // Ctrl+L
-                    0x52 => Some("reload"),              // Ctrl+R
-                    x if x == VK_F5 => Some("hard_reload"),
-                    0x42 => Some("toggle_sidebar"),      // Ctrl+B
-                    0x44 => Some("bookmark_current"),    // Ctrl+D
-                    0x48 => Some("open_history"),        // Ctrl+H
-                    0x4A => Some("open_downloads"),      // Ctrl+J
-                    0x4D => Some("toggle_mute_tab"),     // Ctrl+M
-                    0x50 => Some("print_page"),          // Ctrl+P
-                    0x55 => Some("view_source"),         // Ctrl+U
-                    x if x == VK_TAB || x == VK_NEXT => Some("next_tab"),
-                    x if x == VK_PRIOR => Some("prev_tab"),
-                    x if x == 0x31 || x == VK_NUMPAD1 => Some("tab_1"),
-                    x if x == 0x32 || x == VK_NUMPAD2 => Some("tab_2"),
-                    x if x == 0x33 || x == VK_NUMPAD3 => Some("tab_3"),
-                    x if x == 0x34 || x == VK_NUMPAD4 => Some("tab_4"),
-                    x if x == 0x35 || x == VK_NUMPAD5 => Some("tab_5"),
-                    x if x == 0x36 || x == VK_NUMPAD6 => Some("tab_6"),
-                    x if x == 0x37 || x == VK_NUMPAD7 => Some("tab_7"),
-                    x if x == 0x38 || x == VK_NUMPAD8 => Some("tab_8"),
-                    x if x == 0x39 || x == VK_NUMPAD9 => Some("tab_last"),
-                    x if x == 0x30 || x == VK_NUMPAD0 => Some("zoom_reset"),
-                    x if x == VK_OEM_PLUS || x == VK_ADD => Some("zoom_in"),
-                    x if x == VK_OEM_MINUS || x == VK_SUBTRACT => Some("zoom_out"),
-                    x if x == VK_OEM_COMMA => Some("open_settings"),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-
-            if let Some(act) = action {
-                let _ = unsafe { args.SetHandled(true) };
-                on_event(AcceleratorEvent::BuiltIn(act));
             }
             Ok(())
         }));
@@ -443,6 +468,87 @@ mod native {
         let mut token = 0i64;
         unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) }
             .map_err(|e| format!("add_AcceleratorKeyPressed failed: {e}"))
+    }
+
+    pub fn attach_devtools_accelerator_com<F>(
+        webview: &WebView,
+        browser_shortcuts: BrowserShortcutMap,
+        on_action: F,
+    ) -> Result<(), String>
+    where
+        F: Fn(&'static str) + 'static,
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
+        };
+
+        let controller = webview.controller();
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_ctrl, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+            if unsafe { args.KeyEventKind(&mut kind) }.is_err() {
+                return Ok(());
+            }
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+            {
+                return Ok(());
+            }
+
+            let mut vk: u32 = 0;
+            if unsafe { args.VirtualKey(&mut vk) }.is_err() {
+                return Ok(());
+            }
+            let (ctrl, shift, alt) = unsafe {
+                (
+                    GetKeyState(VK_CONTROL as i32) < 0,
+                    GetKeyState(VK_SHIFT as i32) < 0,
+                    GetKeyState(VK_MENU as i32) < 0,
+                )
+            };
+            let vk_u16 = vk as u16;
+            if ctrl && shift && !alt && vk_u16 == 0x4D {
+                let _ = unsafe { args.SetHandled(true) };
+                on_action("devtools_toggle_device");
+                return Ok(());
+            }
+            if ctrl && alt && !shift {
+                return Ok(());
+            }
+            if let Some(key_name) = vk_to_shortcut_key(vk_u16) {
+                let chord = ShortcutChord {
+                    ctrl,
+                    shift,
+                    alt,
+                    key: key_name,
+                };
+                let matched = browser_shortcuts
+                    .read()
+                    .ok()
+                    .and_then(|map| map.get(&chord).copied());
+                if let Some(act) = matched.filter(|a| {
+                    matches!(
+                        *a,
+                        "open_devtools"
+                            | "open_devtools_console"
+                            | "open_devtools_picker"
+                            | "reload"
+                            | "hard_reload"
+                            | "open_task_manager"
+                    )
+                }) {
+                    let _ = unsafe { args.SetHandled(true) };
+                    on_action(act);
+                }
+            }
+            Ok(())
+        }));
+
+        let mut token = 0i64;
+        unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) }
+            .map_err(|e| format!("add_AcceleratorKeyPressed(devtools) failed: {e}"))
     }
 
     pub fn apply_profile_com_settings(

@@ -7,14 +7,14 @@
 <style>
   :root {
     --bg-elevated: #ffffff;
-    --bg-subtle: #ebedf0;
+    --bg-subtle: #eff1f4;
     --bg-hover: rgba(20, 22, 26, 0.055);
     --bg-active: rgba(20, 22, 26, 0.095);
-    --border: rgba(20, 22, 26, 0.09);
+    --border: rgba(20, 22, 26, 0.085);
     --border-strong: rgba(20, 22, 26, 0.16);
     --text: #141518;
     --text-muted: #525663;
-    --text-faint: #666b78;
+    --text-faint: #5f6472;
     --ws-blue: #2563eb;
     --ws-indigo: #4f46e5;
     --ws-purple: #7c3aed;
@@ -42,14 +42,14 @@
 
   html[data-theme="dark"] {
     --bg-elevated: #1e2026;
-    --bg-subtle: #191b20;
+    --bg-subtle: #17191e;
     --bg-hover: rgba(244, 245, 248, 0.065);
     --bg-active: rgba(244, 245, 248, 0.11);
     --border: rgba(244, 245, 248, 0.085);
     --border-strong: rgba(244, 245, 248, 0.16);
     --text: #ededf0;
-    --text-muted: #989ca8;
-    --text-faint: #818694;
+    --text-muted: #9da1ae;
+    --text-faint: #8d92a0;
     --ws-blue: #60a5fa;
     --ws-indigo: #818cf8;
     --ws-purple: #a78bfa;
@@ -70,14 +70,14 @@
 
   html[data-private="true"] {
     --bg-elevated: #1f1c2b;
-    --bg-subtle: #1a1724;
+    --bg-subtle: #181523;
     --bg-hover: rgba(214, 206, 250, 0.075);
     --bg-active: rgba(214, 206, 250, 0.125);
     --border: rgba(214, 206, 250, 0.10);
     --border-strong: rgba(214, 206, 250, 0.20);
     --text: #efedf7;
-    --text-muted: #a49cc0;
-    --text-faint: #8980a8;
+    --text-muted: #aba3c7;
+    --text-faint: #948bb5;
     --accent: #9d86f5;
   }
 
@@ -85,6 +85,11 @@
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--text);
   }
 
   html, body {
@@ -105,13 +110,12 @@
     width: 100%;
     height: 100%;
     overflow-y: auto;
-    padding: 6px;
-    border-radius: 10px;
+    overflow-x: hidden;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--bg-elevated);
     display: flex;
     flex-direction: column;
-    gap: 2px;
   }
 
   ::-webkit-scrollbar {
@@ -125,6 +129,32 @@
     border-radius: 99px;
   }
 
+  .menu-view {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+  .menu-view.enter-forward {
+    animation: viewSlideIn 130ms var(--ease-out);
+  }
+  .menu-view.enter-back {
+    animation: viewSlideBack 130ms var(--ease-out);
+  }
+  @keyframes viewSlideIn {
+    from { opacity: 0.4; transform: translateX(6px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes viewSlideBack {
+    from { opacity: 0.4; transform: translateX(-6px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .menu-view.enter-forward,
+    .menu-view.enter-back {
+      animation: none;
+    }
+  }
+
   button {
     font-family: inherit;
     font-size: inherit;
@@ -133,21 +163,25 @@
     background: transparent;
     cursor: pointer;
     padding: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-xs);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transition: background 100ms var(--ease-out), color 100ms var(--ease-out), border-color 100ms var(--ease-out);
   }
-  button:hover {
+  button:hover:not(:disabled) {
     background: var(--bg-hover);
   }
-  button:active {
+  button:active:not(:disabled) {
     background: var(--bg-active);
   }
   button:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
     outline-offset: -1px;
+  }
+  button:disabled {
+    opacity: 0.42;
+    cursor: default;
   }
 
   svg.icon {
@@ -169,65 +203,45 @@
     height: 12px;
   }
 
-  .app-menu-brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 5px 8px 8px;
-    margin-bottom: 2px;
-    border-bottom: 1px solid var(--border);
-  }
-  .app-menu-brand img {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    object-fit: contain;
-    flex-shrink: 0;
-  }
-  .app-menu-brand-info {
-    flex: 1;
-    min-width: 0;
+  /* Main content body */
+  .menu-body {
+    padding: 5px;
     display: flex;
     flex-direction: column;
     gap: 1px;
   }
-  .app-menu-brand-name {
+
+  /* Subview header */
+  .subview-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .subview-back {
+    width: 100%;
+    height: 28px;
+    padding: 0 6px;
+    gap: 7px;
+    justify-content: flex-start;
+    border-radius: var(--radius-xs);
     font-size: 12.5px;
     font-weight: 600;
     color: var(--text);
-    line-height: 1.15;
   }
-  .app-menu-brand-sub {
-    font-size: 10.5px;
-    color: var(--text-faint);
-    line-height: 1.15;
+  .subview-back svg.icon {
+    color: var(--text-muted);
   }
-  .app-menu-quick-settings {
-    height: 26px;
-    padding: 0 9px;
-    gap: 5px;
-    border-radius: var(--radius-xs);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
+  .subview-back:hover svg.icon {
     color: var(--text);
-    font-size: 11.5px;
-    font-weight: 500;
-    flex-shrink: 0;
-  }
-  .app-menu-quick-settings:hover {
-    background: var(--bg-hover);
-    border-color: var(--border-strong);
   }
 
-  .menu-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
+  /* Standard menu row */
   .menu-item {
     width: 100%;
-    height: 31px;
-    padding: 0 9px;
+    height: 29px;
+    padding: 0 8px;
     gap: 9px;
     justify-content: flex-start;
     border-radius: var(--radius-xs);
@@ -238,44 +252,191 @@
   .menu-item svg.icon {
     color: var(--text-muted);
   }
-  .menu-item:hover svg.icon {
+  .menu-item:hover:not(:disabled) svg.icon {
     color: var(--text);
   }
-  .menu-item.danger {
+  .menu-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu-item.danger:hover:not(:disabled),
+  .menu-item.danger:focus-visible {
+    color: var(--ws-red);
+    background: color-mix(in srgb, var(--ws-red) 10%, transparent);
+  }
+  .menu-item.danger:hover:not(:disabled) svg.icon,
+  .menu-item.danger:focus-visible svg.icon {
     color: var(--ws-red);
   }
-  .menu-item.danger svg.icon {
-    color: var(--ws-red);
-  }
-  .menu-item.danger:hover {
-    background: color-mix(in srgb, var(--ws-red) 11%, transparent);
-  }
+
   .menu-kbd {
     margin-left: auto;
+    flex-shrink: 0;
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text-faint);
     font-variant-numeric: tabular-nums;
   }
+  .menu-hint {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .menu-badge {
+    margin-left: auto;
+    flex-shrink: 0;
+    min-width: 18px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+  .menu-chevron {
+    flex-shrink: 0;
+    color: var(--text-faint);
+    margin-left: 2px;
+  }
+  .menu-item:hover .menu-chevron {
+    color: var(--text-muted);
+  }
 
-  .ws-divider {
+  /* Toggle pill indicator inside subview */
+  .menu-check-pill {
+    margin-left: auto;
+    flex-shrink: 0;
+    width: 28px;
+    height: 16px;
+    border-radius: 99px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-strong);
+    position: relative;
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out);
+  }
+  .menu-check-pill::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: transform 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+  .menu-check-pill.on {
+    background: var(--accent);
+    border-color: transparent;
+  }
+  .menu-check-pill.on::after {
+    transform: translateX(12px);
+    background: #ffffff;
+  }
+  html[data-theme="dark"] .menu-check-pill.on::after {
+    background: #111318;
+  }
+
+  .menu-divider {
     height: 1px;
     background: var(--border);
-    margin: 4px 2px;
+    margin: 4px 4px;
   }
 
-  .menu-inline-block {
-    padding: 5px 8px;
+  /* Inline Zoom + Fullscreen row */
+  .menu-zoom-row {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 8px;
   }
-  .menu-inline-head {
+  .menu-zoom-row > svg.icon {
+    color: var(--text-muted);
+  }
+  .menu-zoom-label {
+    font-size: 12.5px;
+    color: var(--text);
+    margin-right: auto;
+  }
+  .menu-zoom-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 2px;
+  }
+  .menu-zoom-btn {
+    width: 22px;
+    height: 20px;
+    border-radius: 4px;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .menu-zoom-btn:hover:not(:disabled) {
+    background: var(--bg-elevated);
+    color: var(--text);
+  }
+  .menu-zoom-pct {
+    min-width: 42px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 4px;
     font-size: 11px;
     font-weight: 500;
-    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .menu-zoom-pct:hover:not(:disabled) {
+    background: var(--bg-elevated);
+  }
+  .menu-fs-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .menu-fs-btn:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .menu-fs-btn.active {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
   }
 
+  /* Appearance subview segmented controls */
+  .pref-block {
+    padding: 6px 8px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .pref-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .pref-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
   .segmented {
     display: flex;
     width: 100%;
@@ -305,70 +466,83 @@
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--border);
   }
 
-  .menu-zoom-row {
+  /* Quiet Brand + Memory Footer Strip */
+  .menu-footer {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px;
+    padding: 5px 9px 6px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-subtle);
+    border-bottom-left-radius: calc(var(--radius-md) - 1px);
+    border-bottom-right-radius: calc(var(--radius-md) - 1px);
   }
-  .menu-zoom-label {
-    font-size: 12.5px;
-    color: var(--text);
+  .footer-brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
     margin-right: auto;
   }
-  .menu-zoom-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    padding: 2px;
-  }
-  .menu-zoom-btn {
-    width: 24px;
-    height: 22px;
+  .footer-brand img {
+    width: 15px;
+    height: 15px;
     border-radius: 4px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .footer-brand-text {
+    font-size: 11px;
+    font-weight: 500;
     color: var(--text-muted);
-    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .footer-ver {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .footer-private-tag {
+    font-size: 10.5px;
     font-weight: 600;
+    color: var(--accent);
   }
-  .menu-zoom-btn:hover:not(:disabled) {
-    background: var(--bg-elevated);
-    color: var(--text);
-  }
-  .menu-zoom-pct {
-    min-width: 44px;
+  .footer-ram-btn {
     height: 22px;
-    padding: 0 4px;
-    border-radius: 4px;
-    font-size: 11.5px;
+    padding: 0 7px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    font-size: 11px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
-    color: var(--text);
-  }
-  .menu-zoom-pct:hover:not(:disabled) {
-    background: var(--bg-elevated);
-  }
-  .menu-fs-btn {
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-xs);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
     color: var(--text-muted);
+    border: 1px solid transparent;
   }
-  .menu-fs-btn:hover {
+  .footer-ram-btn:hover {
     color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--bg-elevated);
+    border-color: var(--border);
   }
-  .menu-fs-btn.active {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  .footer-ram-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ws-emerald);
+    flex-shrink: 0;
   }
-  button:disabled {
-    opacity: 0.42;
-    cursor: default;
+  .footer-sleep-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    border: 1px solid transparent;
+  }
+  .footer-sleep-btn:hover {
+    color: var(--text);
+    background: var(--bg-elevated);
+    border-color: var(--border);
   }
 </style>
 </head>
@@ -387,14 +561,25 @@
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
     shield: '<path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/>',
-    cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
     layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    splitView: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+    swapHoriz: '<path d="m7 16-4-4 4-4"/><path d="M3 12h18"/><path d="m17 8 4 4-4 4"/>',
     rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    zoomIn: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6M8 11h6"/>',
     printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
     code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+    activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    pip: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1.2" fill="currentColor" stroke="none"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    chevronLeft: '<path d="m15 18-6-6 6-6"/>',
   };
 
   function iconSvg(name, cls = "") {
@@ -422,14 +607,395 @@
   }
 
   function closeAndSend(payload) {
+    currentView = "main";
+    pendingTransition = "";
     send({ cmd: "close_app_menu", from_blur: false });
     send(payload);
   }
 
+  let currentState = null;
+  let currentView = "main"; // "main" | "tools" | "appearance"
+  let pendingTransition = ""; // "" | "forward" | "back"
+  let pendingFocusId = null;
   let lastReportedHeight = 0;
+
+  function setView(nextView, focusId = null) {
+    if (nextView === currentView) return;
+    pendingTransition = nextView === "main" ? "back" : "forward";
+    pendingFocusId = focusId;
+    currentView = nextView;
+    if (currentState) renderMenu(currentState);
+  }
+
+  function addRow(parent, { id, icon, label, kbd, hint, badge, hasSubmenu, checked, danger, disabled, onClick }) {
+    const b = document.createElement("button");
+    b.className = "menu-item" + (danger ? " danger" : "");
+    b.setAttribute("role", checked !== undefined ? "menuitemcheckbox" : "menuitem");
+    if (id) b.dataset.menuId = id;
+    if (hasSubmenu) b.setAttribute("aria-haspopup", "menu");
+    if (checked !== undefined) b.setAttribute("aria-checked", checked ? "true" : "false");
+    if (disabled) b.disabled = true;
+
+    let trailing = "";
+    if (badge) {
+      trailing += `<span class="menu-badge">${escapeHtml(badge)}</span>`;
+    } else if (hint) {
+      trailing += `<span class="menu-hint">${escapeHtml(hint)}</span>`;
+    } else if (kbd) {
+      trailing += `<span class="menu-kbd">${escapeHtml(kbd)}</span>`;
+    }
+    if (checked !== undefined) {
+      trailing += `<span class="menu-check-pill${checked ? " on" : ""}" aria-hidden="true"></span>`;
+    }
+    if (hasSubmenu) {
+      trailing += `<span class="menu-chevron">${iconSvg("chevronRight", "icon-xs")}</span>`;
+    }
+
+    b.innerHTML = `${iconSvg(icon, "icon-sm")}<span class="menu-label">${escapeHtml(label)}</span>${trailing}`;
+    if (!disabled) b.addEventListener("click", onClick);
+    parent.appendChild(b);
+    return b;
+  }
+
+  function addDivider(parent) {
+    const d = document.createElement("div");
+    d.className = "menu-divider";
+    d.setAttribute("role", "separator");
+    parent.appendChild(d);
+  }
+
+  function addSubviewHeader(viewEl, title, returnFocusId) {
+    const head = document.createElement("div");
+    head.className = "subview-head";
+    const backBtn = document.createElement("button");
+    backBtn.className = "subview-back";
+    backBtn.dataset.menuId = "subview-back";
+    backBtn.setAttribute("aria-label", `Retour depuis ${title}`);
+    backBtn.innerHTML = `${iconSvg("chevronLeft", "icon-sm")}<span>${escapeHtml(title)}</span>`;
+    backBtn.addEventListener("click", () => setView("main", returnFocusId));
+    head.appendChild(backBtn);
+    viewEl.appendChild(head);
+  }
+
+  function themeLabel(theme) {
+    if (theme === "light") return "Clair";
+    if (theme === "dark") return "Sombre";
+    return "Auto";
+  }
+
+  function shortcutLabel(state, action, fallback = "") {
+    const list = state && Array.isArray(state.browser_shortcuts) ? state.browser_shortcuts : null;
+    if (!list) return fallback;
+    const found = list.find(item => item.action === action);
+    if (!found) return fallback;
+    return found.display || "";
+  }
+
+  function renderMainView(viewEl, state) {
+    const body = document.createElement("div");
+    body.className = "menu-body";
+    const sc = (action, fb = "") => shortcutLabel(state, action, fb);
+
+    // 1. Fenêtres & onglets
+    addRow(body, { icon: "plus", label: "Nouvel onglet", kbd: sc("new_tab", "Ctrl+T"), onClick: () => closeAndSend({ cmd: "new_tab" }) });
+    addRow(body, { icon: "window", label: "Nouvelle fenêtre", kbd: sc("new_window", "Ctrl+N"), onClick: () => closeAndSend({ cmd: "new_window", private: false }) });
+    addRow(body, { icon: "shield", label: "Nouvelle fenêtre privée", kbd: sc("new_private_window", "Ctrl+Shift+N"), onClick: () => closeAndSend({ cmd: "new_window", private: true }) });
+    if (!state.is_private && state.can_reopen_closed_tab) {
+      addRow(body, { icon: "rotateCcw", label: "Rouvrir l'onglet fermé", kbd: sc("reopen_closed_tab", "Ctrl+Shift+T"), onClick: () => closeAndSend({ cmd: "reopen_closed_tab" }) });
+    }
+
+    addDivider(body);
+
+    // 2. Bibliothèque
+    addRow(body, { icon: "star", label: "Favoris", kbd: sc("open_bookmarks", "Ctrl+Shift+O"), onClick: () => closeAndSend({ cmd: "open_bookmarks" }) });
+    addRow(body, { icon: "clock", label: "Historique", kbd: sc("open_history", "Ctrl+H"), onClick: () => closeAndSend({ cmd: "open_history" }) });
+    addRow(body, {
+      icon: "download",
+      label: "Téléchargements",
+      kbd: state.active_downloads > 0 ? "" : sc("open_downloads", "Ctrl+J"),
+      badge: state.active_downloads > 0 ? String(state.active_downloads) : "",
+      onClick: () => closeAndSend({ cmd: "open_downloads" }),
+    });
+    const pwCount = state.passwords ? state.passwords.length : 0;
+    addRow(body, {
+      icon: "key",
+      label: "Mots de passe",
+      kbd: pwCount > 0 ? "" : sc("open_passwords"),
+      hint: pwCount > 0 ? String(pwCount) : "",
+      onClick: () => closeAndSend({ cmd: "open_passwords" }),
+    });
+    if (!state.is_private) {
+      addRow(body, { icon: "puzzle", label: "Extensions", onClick: () => closeAndSend({ cmd: "open_settings", section: "extensions" }) });
+    }
+
+    addDivider(body);
+
+    // 3. Page & outils
+    const zoomRow = document.createElement("div");
+    zoomRow.className = "menu-zoom-row";
+    zoomRow.innerHTML = iconSvg("zoomIn", "icon-sm");
+    const zLbl = document.createElement("span");
+    zLbl.className = "menu-zoom-label";
+    zLbl.textContent = "Zoom";
+
+    const zControls = document.createElement("div");
+    zControls.className = "menu-zoom-controls";
+    const zOutKbd = sc("zoom_out", "Ctrl+-");
+    const zOut = document.createElement("button");
+    zOut.className = "menu-zoom-btn";
+    zOut.title = zOutKbd ? `Zoom arrière (${zOutKbd})` : "Zoom arrière";
+    zOut.setAttribute("aria-label", "Zoom arrière");
+    zOut.textContent = "−";
+    zOut.disabled = !!state.active_is_internal;
+    zOut.addEventListener("click", () => send({ cmd: "zoom_out" }));
+
+    const zResetKbd = sc("zoom_reset", "Ctrl+0");
+    const zPct = document.createElement("button");
+    zPct.className = "menu-zoom-pct";
+    zPct.title = zResetKbd ? `Réinitialiser le zoom (${zResetKbd})` : "Réinitialiser le zoom";
+    zPct.textContent = `${state.active_zoom_percent || (state.settings && state.settings.default_zoom_percent) || 100} %`;
+    zPct.disabled = !!state.active_is_internal;
+    zPct.addEventListener("click", () => send({ cmd: "zoom_reset" }));
+
+    const zInKbd = sc("zoom_in", "Ctrl++");
+    const zIn = document.createElement("button");
+    zIn.className = "menu-zoom-btn";
+    zIn.title = zInKbd ? `Zoom avant (${zInKbd})` : "Zoom avant";
+    zIn.setAttribute("aria-label", "Zoom avant");
+    zIn.textContent = "+";
+    zIn.disabled = !!state.active_is_internal;
+    zIn.addEventListener("click", () => send({ cmd: "zoom_in" }));
+    zControls.append(zOut, zPct, zIn);
+
+    const fsKbd = sc("toggle_fullscreen", "F11");
+    const fsBtn = document.createElement("button");
+    fsBtn.className = "menu-fs-btn" + (state.is_fullscreen ? " active" : "");
+    fsBtn.title = (state.is_fullscreen ? "Quitter le plein écran" : "Plein écran") + (fsKbd ? ` (${fsKbd})` : "");
+    fsBtn.setAttribute("aria-label", state.is_fullscreen ? "Quitter le plein écran" : "Plein écran");
+    fsBtn.innerHTML = iconSvg("maximize", "icon-xs");
+    fsBtn.addEventListener("click", () => closeAndSend({ cmd: "toggle_fullscreen" }));
+
+    zoomRow.append(zLbl, zControls, fsBtn);
+    body.appendChild(zoomRow);
+
+    addRow(body, { icon: "search", label: "Rechercher dans la page", kbd: sc("find_in_page", "Ctrl+F"), onClick: () => closeAndSend({ cmd: "open_find_bar" }) });
+    if (!state.active_is_internal) {
+      addRow(body, { icon: "printer", label: "Imprimer…", kbd: sc("print_page", "Ctrl+P"), onClick: () => closeAndSend({ cmd: "print_page" }) });
+    }
+    addRow(body, {
+      id: "trigger-tools",
+      icon: "sliders",
+      label: "Plus d'outils",
+      hasSubmenu: true,
+      onClick: () => setView("tools", "first"),
+    });
+    addRow(body, {
+      id: "trigger-appearance",
+      icon: "palette",
+      label: "Apparence",
+      hint: themeLabel(state.settings && state.settings.theme),
+      hasSubmenu: true,
+      onClick: () => setView("appearance", "subview-back"),
+    });
+
+    addDivider(body);
+
+    // 4. Paramètres & fenêtre
+    addRow(body, { icon: "settings", label: "Paramètres", kbd: sc("open_settings", "Ctrl+,"), onClick: () => closeAndSend({ cmd: "open_settings", section: "resources" }) });
+    addRow(body, { icon: "x", label: "Fermer la fenêtre", kbd: sc("close_window", "Ctrl+Shift+W"), danger: true, onClick: () => closeAndSend({ cmd: "close_window" }) });
+
+    viewEl.appendChild(body);
+
+    // 5. Quiet Brand + Memory Footer
+    const footer = document.createElement("div");
+    footer.className = "menu-footer";
+
+    const brand = document.createElement("div");
+    brand.className = "footer-brand";
+    const img = document.createElement("img");
+    img.src = "/logo.png";
+    img.alt = "Chromanion";
+    const brandTxt = document.createElement("span");
+    brandTxt.className = "footer-brand-text";
+    brandTxt.textContent = "Chromanion";
+    brand.append(img, brandTxt);
+
+    if (state.is_private) {
+      const priv = document.createElement("span");
+      priv.className = "footer-private-tag";
+      priv.textContent = "Privé";
+      brand.appendChild(priv);
+    } else {
+      const ver = document.createElement("span");
+      ver.className = "footer-ver";
+      ver.textContent = `v${state.app_version || "0.1.0"}`;
+      brand.appendChild(ver);
+    }
+    footer.appendChild(brand);
+
+    const ramBtn = document.createElement("button");
+    ramBtn.className = "footer-ram-btn";
+    ramBtn.title = "Ressources et économiseur de mémoire";
+    const ramTxt = state.ram_mb > 0
+      ? `${state.ram_mb} Mo`
+      : `${state.loaded_tabs} actif${state.loaded_tabs > 1 ? "s" : ""}`;
+    ramBtn.innerHTML = `<span class="footer-ram-dot" aria-hidden="true"></span><span>${escapeHtml(ramTxt)}</span>`;
+    ramBtn.addEventListener("click", () => closeAndSend({ cmd: "open_settings", section: "resources" }));
+    footer.appendChild(ramBtn);
+
+    const visibleExtCount = state.active_split
+      ? (state.active_split.panes_internal || []).filter(isInt => !isInt).length
+      : (state.active_is_internal ? 0 : 1);
+    if (state.loaded_tabs > visibleExtCount) {
+      const sleepBtn = document.createElement("button");
+      sleepBtn.className = "footer-sleep-btn";
+      sleepBtn.title = "Mettre les onglets inactifs en veille";
+      sleepBtn.setAttribute("aria-label", "Mettre les onglets inactifs en veille");
+      sleepBtn.innerHTML = iconSvg("moon", "icon-xs");
+      sleepBtn.addEventListener("click", () => closeAndSend({ cmd: "unload_other_tabs" }));
+      footer.appendChild(sleepBtn);
+    }
+
+    viewEl.appendChild(footer);
+  }
+
+  function renderToolsView(viewEl, state) {
+    addSubviewHeader(viewEl, "Plus d'outils", "trigger-tools");
+
+    const body = document.createElement("div");
+    body.className = "menu-body";
+    const sc = (action, fb = "") => shortcutLabel(state, action, fb);
+
+    addRow(body, { icon: "search", label: "Rechercher un onglet", kbd: sc("tab_search", "Ctrl+Shift+A"), onClick: () => closeAndSend({ cmd: "open_tab_search" }) });
+    addRow(body, {
+      icon: "music",
+      label: "Médias en cours",
+      kbd: sc("toggle_media_hub", "Alt+Shift+M"),
+      badge: state.media_count > 0 ? String(state.media_count) : "",
+      onClick: () => closeAndSend({ cmd: "toggle_media_hub" }),
+    });
+    addRow(body, {
+      icon: "pip",
+      label: state.active_tab_in_pip || state.media_pip_count > 0 ? "Quitter Picture-in-Picture" : "Picture-in-Picture",
+      kbd: sc("toggle_pip", "Alt+P"),
+      onClick: () => closeAndSend({ cmd: "toggle_pip" }),
+    });
+    addRow(body, { icon: "camera", label: "Capture d'écran…", kbd: sc("open_screenshot", "Ctrl+Shift+X"), onClick: () => closeAndSend({ cmd: "open_screenshot_tool" }) });
+    if (!state.active_is_internal && (!state.settings || state.settings.enable_devtools !== false)) {
+      const dtOpen = !!(state.active_devtools && state.active_devtools.visible);
+      addRow(body, {
+        icon: "code",
+        label: dtOpen ? "Fermer l'inspecteur" : "Outils de développement",
+        kbd: sc("open_devtools", "F12"),
+        onClick: () => closeAndSend({ cmd: "open_devtools", toggle: true }),
+      });
+    }
+
+    addDivider(body);
+
+    addRow(body, {
+      icon: "splitView",
+      label: state.active_split ? "Quitter la vue scindée" : "Vue scindée",
+      kbd: sc("toggle_split_view", "Ctrl+Shift+S"),
+      onClick: () => closeAndSend({ cmd: "toggle_split_view" }),
+    });
+    if (state.active_split) {
+      addRow(body, {
+        icon: "swapHoriz",
+        label: "Permuter les panneaux",
+        kbd: sc("swap_split_panes", "Ctrl+Shift+E"),
+        onClick: () => closeAndSend({ cmd: "swap_split_panes" }),
+      });
+    }
+
+    addDivider(body);
+
+    addRow(body, { icon: "activity", label: "Gestionnaire de tâches", kbd: sc("open_task_manager", "Shift+Esc"), onClick: () => closeAndSend({ cmd: "open_task_manager" }) });
+    const visibleExtCount = state.active_split
+      ? (state.active_split.panes_internal || []).filter(isInt => !isInt).length
+      : (state.active_is_internal ? 0 : 1);
+    if (state.loaded_tabs > visibleExtCount) {
+      addRow(body, { icon: "moon", label: "Mettre les onglets en veille", kbd: sc("unload_other_tabs"), onClick: () => closeAndSend({ cmd: "unload_other_tabs" }) });
+    }
+    if (!state.is_private) {
+      addRow(body, { icon: "upload", label: "Importer d'un navigateur…", onClick: () => closeAndSend({ cmd: "open_settings", section: "import" }) });
+    }
+
+    viewEl.appendChild(body);
+  }
+
+  function renderAppearanceView(viewEl, state) {
+    addSubviewHeader(viewEl, "Apparence", "trigger-appearance");
+
+    const settings = state.settings || {};
+    const prefBlock = document.createElement("div");
+    prefBlock.className = "pref-block";
+
+    const addSeg = (title, options, activeId, onSelect) => {
+      const group = document.createElement("div");
+      group.className = "pref-group";
+      const lbl = document.createElement("div");
+      lbl.className = "pref-label";
+      lbl.textContent = title;
+      const seg = document.createElement("div");
+      seg.className = "segmented";
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", title);
+      options.forEach(opt => {
+        const b = document.createElement("button");
+        b.className = "seg-btn" + (activeId === opt.id ? " active" : "");
+        b.setAttribute("aria-pressed", activeId === opt.id ? "true" : "false");
+        b.textContent = opt.label;
+        b.addEventListener("click", () => onSelect(opt.id));
+        seg.appendChild(b);
+      });
+      group.append(lbl, seg);
+      prefBlock.appendChild(group);
+    };
+
+    addSeg(
+      "Thème",
+      [{ id: "system", label: "Auto" }, { id: "light", label: "Clair" }, { id: "dark", label: "Sombre" }],
+      settings.theme || "system",
+      (theme) => send({ cmd: "set_theme", theme })
+    );
+    addSeg(
+      "Disposition des onglets",
+      [{ id: "left", label: "Gauche" }, { id: "right", label: "Droite" }, { id: "top", label: "Haut" }],
+      settings.layout || "left",
+      (layout) => send({ cmd: "set_layout", layout })
+    );
+    addSeg(
+      "Affichage des espaces",
+      [{ id: "selector", label: "Sélecteur" }, { id: "sidebar", label: "Barre d'icônes" }],
+      settings.workspace_display || "selector",
+      (display) => send({ cmd: "set_workspace_display", display })
+    );
+
+    viewEl.appendChild(prefBlock);
+
+    const body = document.createElement("div");
+    body.className = "menu-body";
+    addDivider(body);
+    addRow(body, {
+      icon: "layout",
+      label: "Barre de favoris",
+      checked: !!settings.show_bookmarks_bar,
+      onClick: () => send({ cmd: "set_show_bookmarks_bar", show: !settings.show_bookmarks_bar }),
+    });
+    addDivider(body);
+    addRow(body, {
+      icon: "settings",
+      label: "Paramètres d'apparence",
+      onClick: () => closeAndSend({ cmd: "open_settings", section: "appearance" }),
+    });
+    viewEl.appendChild(body);
+  }
 
   function renderMenu(state) {
     if (!state) return;
+    currentState = state;
+
     const html = document.documentElement;
     html.dataset.theme = state.effective_theme || "dark";
     html.dataset.private = state.is_private ? "true" : "false";
@@ -443,188 +1009,35 @@
     const root = document.getElementById("menu-surface");
     root.innerHTML = "";
 
-    const brandHead = document.createElement("div");
-    brandHead.className = "app-menu-brand";
-    const brandImg = document.createElement("img");
-    brandImg.src = "/logo.png";
-    brandImg.alt = "Chromanion";
-    const brandInfo = document.createElement("div");
-    brandInfo.className = "app-menu-brand-info";
-    const brandName = document.createElement("div");
-    brandName.className = "app-menu-brand-name";
-    brandName.textContent = "Chromanion";
-    const brandSub = document.createElement("div");
-    brandSub.className = "app-menu-brand-sub";
-    brandSub.textContent = state.is_private
-      ? "Navigation privée"
-      : `v${state.app_version || "0.1.0"}`;
-    brandInfo.append(brandName, brandSub);
+    const viewEl = document.createElement("div");
+    viewEl.className = "menu-view" + (pendingTransition ? ` enter-${pendingTransition}` : "");
+    pendingTransition = "";
 
-    const quickSettings = document.createElement("button");
-    quickSettings.className = "app-menu-quick-settings";
-    quickSettings.title = "Ouvrir les paramètres (Ctrl+,)";
-    quickSettings.innerHTML = `${iconSvg("settings", "icon-xs")}<span>Paramètres</span>`;
-    quickSettings.addEventListener("click", () => closeAndSend({ cmd: "open_settings", section: "resources" }));
-    brandHead.append(brandImg, brandInfo, quickSettings);
-    root.appendChild(brandHead);
+    if (currentView === "tools") {
+      renderToolsView(viewEl, state);
+    } else if (currentView === "appearance") {
+      renderAppearanceView(viewEl, state);
+    } else {
+      renderMainView(viewEl, state);
+    }
 
-    const list = document.createElement("div");
-    list.className = "menu-list";
+    root.appendChild(viewEl);
 
-    const addRow = ({ icon, label, kbd, danger, disabled, onClick }) => {
-      const b = document.createElement("button");
-      b.className = "menu-item" + (danger ? " danger" : "");
-      if (disabled) b.disabled = true;
-      b.innerHTML = `${iconSvg(icon, "icon-sm")}<span>${escapeHtml(label)}</span>${kbd ? `<span class="menu-kbd">${escapeHtml(kbd)}</span>` : ""}`;
-      if (!disabled) b.addEventListener("click", onClick);
-      list.appendChild(b);
-    };
-
-    const addDivider = () => {
-      const d = document.createElement("div");
-      d.className = "ws-divider";
-      list.appendChild(d);
-    };
-
-    addRow({ icon: "plus", label: "Nouvel onglet", kbd: "Ctrl+T", onClick: () => closeAndSend({ cmd: "new_tab" }) });
-    if (!state.is_private) {
-      addRow({
-        icon: "rotateCcw",
-        label: "Rouvrir l'onglet fermé",
-        kbd: "Ctrl+Shift+T",
-        disabled: !state.can_reopen_closed_tab,
-        onClick: () => closeAndSend({ cmd: "reopen_closed_tab" }),
+    if (pendingFocusId) {
+      const targetId = pendingFocusId;
+      pendingFocusId = null;
+      requestAnimationFrame(() => {
+        const el = targetId === "first"
+          ? root.querySelector(".menu-item:not(:disabled)")
+          : root.querySelector(`[data-menu-id="${targetId}"]`);
+        if (el) el.focus();
       });
     }
-    addRow({ icon: "search", label: "Rechercher un onglet", kbd: "Ctrl+Shift+A", onClick: () => closeAndSend({ cmd: "open_tab_search" }) });
-    addRow({ icon: "window", label: "Nouvelle fenêtre", kbd: "Ctrl+N", onClick: () => closeAndSend({ cmd: "new_window", private: false }) });
-    addRow({ icon: "shield", label: "Nouvelle fenêtre privée", kbd: "Ctrl+Shift+N", onClick: () => closeAndSend({ cmd: "new_window", private: true }) });
-
-    addDivider();
-
-    // Inline Zoom + Fullscreen row (Chrome / Edge / Firefox signature control)
-    const zoomRow = document.createElement("div");
-    zoomRow.className = "menu-zoom-row";
-    const zLbl = document.createElement("span");
-    zLbl.className = "menu-zoom-label";
-    zLbl.textContent = "Zoom";
-    const zControls = document.createElement("div");
-    zControls.className = "menu-zoom-controls";
-    const zOut = document.createElement("button");
-    zOut.className = "menu-zoom-btn";
-    zOut.title = "Zoom arrière (Ctrl+-)";
-    zOut.textContent = "−";
-    zOut.disabled = !!state.active_is_internal;
-    zOut.addEventListener("click", () => send({ cmd: "zoom_out" }));
-    const zPct = document.createElement("button");
-    zPct.className = "menu-zoom-pct";
-    zPct.title = "Réinitialiser le zoom (Ctrl+0)";
-    zPct.textContent = `${state.active_zoom_percent || (state.settings && state.settings.default_zoom_percent) || 100} %`;
-    zPct.disabled = !!state.active_is_internal;
-    zPct.addEventListener("click", () => send({ cmd: "zoom_reset" }));
-    const zIn = document.createElement("button");
-    zIn.className = "menu-zoom-btn";
-    zIn.title = "Zoom avant (Ctrl++)";
-    zIn.textContent = "+";
-    zIn.disabled = !!state.active_is_internal;
-    zIn.addEventListener("click", () => send({ cmd: "zoom_in" }));
-    zControls.append(zOut, zPct, zIn);
-
-    const fsBtn = document.createElement("button");
-    fsBtn.className = "menu-fs-btn" + (state.is_fullscreen ? " active" : "");
-    fsBtn.title = state.is_fullscreen ? "Quitter le plein écran (F11)" : "Plein écran (F11)";
-    fsBtn.innerHTML = iconSvg("maximize", "icon-xs");
-    fsBtn.addEventListener("click", () => closeAndSend({ cmd: "toggle_fullscreen" }));
-
-    zoomRow.append(zLbl, zControls, fsBtn);
-    list.appendChild(zoomRow);
-
-    if (!state.active_is_internal) {
-      addRow({ icon: "printer", label: "Imprimer…", kbd: "Ctrl+P", onClick: () => closeAndSend({ cmd: "print_page" }) });
-      if (state.settings && state.settings.enable_devtools !== false) {
-        addRow({ icon: "code", label: "Outils de développement", kbd: "F12", onClick: () => closeAndSend({ cmd: "open_devtools" }) });
-      }
-    }
-
-    addDivider();
-
-    addRow({ icon: "star", label: "Favoris", kbd: "Ctrl+Shift+O", onClick: () => closeAndSend({ cmd: "open_bookmarks" }) });
-    addRow({
-      icon: "layout",
-      label: state.settings.show_bookmarks_bar ? "Masquer la barre de favoris" : "Afficher la barre de favoris",
-      kbd: "Ctrl+Shift+B",
-      onClick: () => closeAndSend({ cmd: "set_show_bookmarks_bar", show: !state.settings.show_bookmarks_bar }),
-    });
-    addRow({ icon: "clock", label: "Historique", kbd: "Ctrl+H", onClick: () => closeAndSend({ cmd: "open_history" }) });
-    addRow({
-      icon: "download",
-      label: state.active_downloads > 0 ? `Téléchargements (${state.active_downloads})` : "Téléchargements",
-      kbd: "Ctrl+J",
-      onClick: () => closeAndSend({ cmd: "open_downloads" }),
-    });
-    if (!state.is_private) {
-      addRow({ icon: "puzzle", label: "Extensions", onClick: () => closeAndSend({ cmd: "open_settings", section: "extensions" }) });
-      addRow({ icon: "upload", label: "Importer d'un navigateur…", onClick: () => closeAndSend({ cmd: "open_settings", section: "import" }) });
-    }
-
-    addDivider();
-
-    const quickBlock = document.createElement("div");
-    quickBlock.className = "menu-inline-block";
-
-    const addSeg = (title, options, activeId, onSelect) => {
-      const head = document.createElement("div");
-      head.className = "menu-inline-head";
-      head.textContent = title;
-      const seg = document.createElement("div");
-      seg.className = "segmented";
-      options.forEach(opt => {
-        const b = document.createElement("button");
-        b.className = "seg-btn" + (activeId === opt.id ? " active" : "");
-        b.textContent = opt.label;
-        b.addEventListener("click", () => onSelect(opt.id));
-        seg.appendChild(b);
-      });
-      quickBlock.append(head, seg);
-    };
-
-    addSeg(
-      "Disposition",
-      [{ id: "left", label: "Gauche" }, { id: "right", label: "Droite" }, { id: "top", label: "Haut" }],
-      state.settings.layout || "left",
-      (layout) => send({ cmd: "set_layout", layout })
-    );
-    addSeg(
-      "Espaces",
-      [{ id: "selector", label: "Sélecteur" }, { id: "sidebar", label: "Barre d'icônes" }],
-      state.settings.workspace_display || "selector",
-      (display) => send({ cmd: "set_workspace_display", display })
-    );
-    addSeg(
-      "Thème",
-      [{ id: "system", label: "Auto" }, { id: "light", label: "Clair" }, { id: "dark", label: "Sombre" }],
-      state.settings.theme || "system",
-      (theme) => send({ cmd: "set_theme", theme })
-    );
-    list.appendChild(quickBlock);
-
-    addDivider();
-
-    const ramTxt = state.ram_mb > 0 ? `${state.ram_mb} Mo` : `${state.loaded_tabs} actif${state.loaded_tabs > 1 ? "s" : ""}`;
-    addRow({ icon: "cpu", label: "Ressources & mémoire", kbd: ramTxt, onClick: () => closeAndSend({ cmd: "open_settings", section: "resources" }) });
-    if (state.loaded_tabs > (state.active_is_internal ? 0 : 1)) {
-      addRow({ icon: "moon", label: "Mettre les onglets en veille", onClick: () => closeAndSend({ cmd: "unload_other_tabs" }) });
-    }
-    addRow({ icon: "settings", label: "Paramètres", kbd: "Ctrl+,", onClick: () => closeAndSend({ cmd: "open_settings", section: "resources" }) });
-    addRow({ icon: "x", label: "Fermer la fenêtre", kbd: "Ctrl+Shift+W", danger: true, onClick: () => closeAndSend({ cmd: "close_window" }) });
-
-    root.appendChild(list);
 
     requestAnimationFrame(() => {
-      // Measure natural height without forcing artificial scroll
       const prevH = root.style.height;
       root.style.height = "auto";
-      const naturalH = Math.ceil(root.scrollHeight + 2);
+      const naturalH = Math.ceil(root.getBoundingClientRect().height);
       root.style.height = prevH;
       if (naturalH > 100 && Math.abs(naturalH - lastReportedHeight) > 1) {
         lastReportedHeight = naturalH;
@@ -634,15 +1047,60 @@
   }
 
   window.__chromanionMenuRender = renderMenu;
+  window.__chromanionMenuReset = () => {
+    currentView = "main";
+    pendingTransition = "";
+    pendingFocusId = null;
+    lastReportedHeight = 0;
+  };
 
   window.addEventListener("blur", () => {
+    currentView = "main";
+    pendingTransition = "";
     send({ cmd: "close_app_menu", from_blur: true });
   });
 
   window.addEventListener("keydown", (e) => {
+    const root = document.getElementById("menu-surface");
     if (e.key === "Escape") {
       e.preventDefault();
-      send({ cmd: "close_app_menu", from_blur: false });
+      if (currentView !== "main") {
+        const returnId = currentView === "tools" ? "trigger-tools" : "trigger-appearance";
+        setView("main", returnId);
+      } else {
+        send({ cmd: "close_app_menu", from_blur: false });
+      }
+      return;
+    }
+
+    if ((e.key === "ArrowLeft" || e.key === "Backspace") && currentView !== "main") {
+      e.preventDefault();
+      const returnId = currentView === "tools" ? "trigger-tools" : "trigger-appearance";
+      setView("main", returnId);
+      return;
+    }
+
+    if (e.key === "ArrowRight" && currentView === "main") {
+      const active = document.activeElement;
+      if (active && active.dataset && active.dataset.menuId === "trigger-tools") {
+        e.preventDefault();
+        setView("tools", "first");
+      } else if (active && active.dataset && active.dataset.menuId === "trigger-appearance") {
+        e.preventDefault();
+        setView("appearance", "subview-back");
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = Array.from(root.querySelectorAll(".menu-item:not(:disabled), .subview-back"));
+      if (items.length === 0) return;
+      e.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      const next = e.key === "ArrowDown"
+        ? (idx < 0 ? 0 : (idx + 1) % items.length)
+        : (idx <= 0 ? items.length - 1 : idx - 1);
+      items[next].focus();
     }
   });
 

@@ -37,133 +37,7 @@ impl ExtensionCommand {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ShortcutChord {
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
-    pub key: String,
-}
-
-impl ShortcutChord {
-    pub fn canonical_string(&self) -> String {
-        let mut parts: Vec<&str> = Vec::with_capacity(4);
-        if self.ctrl {
-            parts.push("Ctrl");
-        }
-        if self.alt {
-            parts.push("Alt");
-        }
-        if self.shift {
-            parts.push("Shift");
-        }
-        parts.push(&self.key);
-        parts.join("+")
-    }
-}
-
-/// Parses a Chrome command shortcut (e.g. `"Ctrl+Shift+L"`, `"Alt+Shift+P"`, `"Command+Shift+Y"`)
-/// into a normalized `ShortcutChord`. Rejects incomplete/modifier-only or invalid chords.
-pub fn parse_shortcut_chord(raw: &str) -> Option<ShortcutChord> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let mut ctrl = false;
-    let mut shift = false;
-    let mut alt = false;
-    let mut key: Option<String> = None;
-
-    for token in trimmed.split('+').map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        let lower = token.to_ascii_lowercase();
-        match lower.as_str() {
-            "ctrl" | "control" | "command" | "macctrl" | "meta" => ctrl = true,
-            "shift" => shift = true,
-            "alt" | "option" => alt = true,
-            _ => {
-                if key.is_some() {
-                    return None;
-                }
-                key = normalize_shortcut_key_token(token);
-                key.as_ref()?;
-            }
-        }
-    }
-
-    let key = key?;
-    // Function keys F1..F12 can stand alone or with modifiers; all other keys require Ctrl or Alt
-    let is_fn_key = key.starts_with('F')
-        && key.len() >= 2
-        && key[1..].parse::<u8>().map(|n| (1..=12).contains(&n)).unwrap_or(false);
-    if !is_fn_key && !ctrl && !alt {
-        return None;
-    }
-    // Avoid Ctrl+Alt on Windows (AltGr conflict) unless Shift is also pressed or user explicitly only uses Ctrl/Alt
-    Some(ShortcutChord {
-        ctrl,
-        shift,
-        alt,
-        key,
-    })
-}
-
-pub fn normalize_command_shortcut(raw: &str) -> Option<String> {
-    parse_shortcut_chord(raw).map(|c| c.canonical_string())
-}
-
-fn normalize_shortcut_key_token(token: &str) -> Option<String> {
-    let upper = token.trim().to_ascii_uppercase();
-    if upper.len() == 1 {
-        let b = upper.as_bytes()[0];
-        if b.is_ascii_uppercase() || b.is_ascii_digit() {
-            return Some(upper);
-        }
-    }
-    match upper.as_str() {
-        "COMMA" | "," => Some("Comma".to_string()),
-        "PERIOD" | "." => Some("Period".to_string()),
-        "SPACE" | " " => Some("Space".to_string()),
-        "UP" | "ARROWUP" => Some("Up".to_string()),
-        "DOWN" | "ARROWDOWN" => Some("Down".to_string()),
-        "LEFT" | "ARROWLEFT" => Some("Left".to_string()),
-        "RIGHT" | "ARROWRIGHT" => Some("Right".to_string()),
-        "HOME" => Some("Home".to_string()),
-        "END" => Some("End".to_string()),
-        "PAGEUP" | "PRIOR" => Some("PageUp".to_string()),
-        "PAGEDOWN" | "NEXT" => Some("PageDown".to_string()),
-        "INSERT" => Some("Insert".to_string()),
-        "DELETE" | "DEL" => Some("Delete".to_string()),
-        "TAB" => Some("Tab".to_string()),
-        "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12" => {
-            Some(upper)
-        }
-        _ => None,
-    }
-}
-
-/// Converts a Windows Virtual-Key code to a normalized Chrome command key name.
-pub fn vk_to_shortcut_key(vk: u16) -> Option<String> {
-    match vk {
-        0x41..=0x5A => Some(((vk as u8) as char).to_string()), // A-Z
-        0x30..=0x39 => Some(((vk as u8) as char).to_string()), // 0-9
-        0x70..=0x7B => Some(format!("F{}", vk - 0x6F)),        // F1-F12
-        0xBC => Some("Comma".to_string()),
-        0xBE => Some("Period".to_string()),
-        0x20 => Some("Space".to_string()),
-        0x26 => Some("Up".to_string()),
-        0x28 => Some("Down".to_string()),
-        0x25 => Some("Left".to_string()),
-        0x27 => Some("Right".to_string()),
-        0x24 => Some("Home".to_string()),
-        0x23 => Some("End".to_string()),
-        0x21 => Some("PageUp".to_string()),
-        0x22 => Some("PageDown".to_string()),
-        0x2D => Some("Insert".to_string()),
-        0x2E => Some("Delete".to_string()),
-        0x09 => Some("Tab".to_string()),
-        _ => None,
-    }
-}
+pub use crate::shortcuts::{normalize_command_shortcut, parse_shortcut_chord};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledExtension {
@@ -1663,12 +1537,14 @@ fn exclude_shell_origin_in_manifest(manifest: &mut Value) -> bool {
             if let Some(obj) = cs.as_object_mut() {
                 let excludes = obj.entry("exclude_matches").or_insert_with(|| json!([]));
                 if let Some(arr) = excludes.as_array_mut() {
-                    if !arr
-                        .iter()
-                        .any(|v| v.as_str() == Some("*://chromanion-ui.localhost/*"))
-                    {
-                        arr.push(json!("*://chromanion-ui.localhost/*"));
-                        changed = true;
+                    for excluded in [
+                        "*://chromanion-ui.localhost/*",
+                        "http://127.0.0.1/devtools/*",
+                    ] {
+                        if !arr.iter().any(|v| v.as_str() == Some(excluded)) {
+                            arr.push(json!(excluded));
+                            changed = true;
+                        }
                     }
                 }
             }

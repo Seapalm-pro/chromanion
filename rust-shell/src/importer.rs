@@ -29,6 +29,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const WEBKIT_EPOCH_OFFSET_US: i64 = 11_644_473_600_000_000;
 const MAX_IMPORT_HISTORY: usize = 5_000;
 const MAX_IMPORT_COOKIES: usize = 10_000;
+const MAX_IMPORT_PASSWORDS: usize = 5_000;
 const MAX_IMPORT_TABS: usize = 250;
 const MAX_IMPORT_DOWNLOADS: usize = 200;
 const MAX_MOZLZ4_OUTPUT: usize = 64 * 1024 * 1024;
@@ -121,6 +122,10 @@ pub struct DetectedProfile {
     pub has_cookies: bool,
     #[serde(default)]
     pub cookies_locked: bool,
+    #[serde(default)]
+    pub has_passwords: bool,
+    #[serde(default)]
+    pub passwords_locked: bool,
     pub has_open_tabs: bool,
     pub has_downloads: bool,
     pub has_search_engine: bool,
@@ -131,6 +136,8 @@ pub struct ImportOptions {
     pub bookmarks: bool,
     pub history: bool,
     pub cookies: bool,
+    #[serde(default)]
+    pub passwords: bool,
     pub open_tabs: bool,
     #[serde(default = "default_true")]
     pub tabs_in_new_workspace: bool,
@@ -150,6 +157,7 @@ impl Default for ImportOptions {
             bookmarks: true,
             history: true,
             cookies: true,
+            passwords: true,
             open_tabs: true,
             tabs_in_new_workspace: true,
             downloads: true,
@@ -212,6 +220,17 @@ pub struct ImportedDownload {
     pub completed_at: Option<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedPassword {
+    pub url: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub notes: String,
+    pub created_at_ms: u64,
+    pub last_used_ms: Option<u64>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ExtractedBrowserData {
     pub bookmarks: Vec<ImportedBookmark>,
@@ -220,6 +239,11 @@ pub struct ExtractedBrowserData {
     pub cookies_locked: bool,
     pub cookies_skipped_app_bound: usize,
     pub cookies_skipped_unreadable: usize,
+    pub passwords: Vec<ImportedPassword>,
+    pub passwords_locked: bool,
+    pub passwords_skipped_app_bound: usize,
+    pub passwords_skipped_unreadable: usize,
+    pub never_save_domains: Vec<String>,
     pub open_tabs: Vec<ImportedTab>,
     pub downloads: Vec<ImportedDownload>,
     pub search_engine_template: Option<String>,
@@ -239,6 +263,18 @@ pub struct ImportReport {
     pub cookies_imported: usize,
     pub cookies_skipped_app_bound: usize,
     pub cookies_failed: usize,
+    #[serde(default)]
+    pub passwords_requested: bool,
+    #[serde(default)]
+    pub passwords_locked: bool,
+    #[serde(default)]
+    pub passwords_imported: usize,
+    #[serde(default)]
+    pub passwords_updated: usize,
+    #[serde(default)]
+    pub passwords_skipped_app_bound: usize,
+    #[serde(default)]
+    pub passwords_failed: usize,
     pub tabs_imported: usize,
     pub workspace_created: Option<String>,
     pub downloads_imported: usize,
@@ -257,6 +293,10 @@ impl ImportReport {
         }
         if self.cookies_imported > 0 {
             parts.push(format!("{} cookie(s)", self.cookies_imported));
+        }
+        if self.passwords_imported > 0 || self.passwords_updated > 0 {
+            let total_pw = self.passwords_imported + self.passwords_updated;
+            parts.push(format!("{total_pw} mot(s) de passe"));
         }
         if self.tabs_imported > 0 {
             parts.push(format!("{} onglet(s) différé(s)", self.tabs_imported));
@@ -365,9 +405,14 @@ pub fn inspect_custom_profile(
             .unwrap_or("Profil personnalisé")
             .to_string();
         let det = build_firefox_detected(profile_dir, &name);
-        if !det.has_bookmarks && !det.has_history && !det.has_cookies && !det.has_open_tabs {
+        if !det.has_bookmarks
+            && !det.has_history
+            && !det.has_cookies
+            && !det.has_passwords
+            && !det.has_open_tabs
+        {
             return Err(
-                "Ce dossier ne semble pas contenir de données Firefox (places.sqlite, cookies.sqlite ou session)."
+                "Ce dossier ne semble pas contenir de données Firefox (places.sqlite, cookies.sqlite, logins.json ou session)."
                     .to_string(),
             );
         }
@@ -388,9 +433,14 @@ pub fn inspect_custom_profile(
             .unwrap_or("Profil personnalisé")
             .to_string();
         let det = build_chromium_detected(browser, profile_dir, &name, local_state.as_deref());
-        if !det.has_bookmarks && !det.has_history && !det.has_cookies && !det.has_open_tabs {
+        if !det.has_bookmarks
+            && !det.has_history
+            && !det.has_cookies
+            && !det.has_passwords
+            && !det.has_open_tabs
+        {
             return Err(
-                "Ce dossier ne semble pas contenir de données Chromium/Opera (Bookmarks, History, Cookies ou Sessions)."
+                "Ce dossier ne semble pas contenir de données Chromium/Opera (Bookmarks, History, Cookies, Login Data ou Sessions)."
                     .to_string(),
             );
         }
@@ -479,7 +529,12 @@ fn discover_chromium_user_data(browser: BrowserKind, user_data_dir: &Path) -> Ve
     for (dir_name, display) in candidate_dirs {
         let pdir = user_data_dir.join(&dir_name);
         let det = build_chromium_detected(browser, &pdir, &display, local_state_opt.as_deref());
-        if det.has_bookmarks || det.has_history || det.has_cookies || det.has_open_tabs {
+        if det.has_bookmarks
+            || det.has_history
+            || det.has_cookies
+            || det.has_passwords
+            || det.has_open_tabs
+        {
             profiles.push(det);
         }
     }
@@ -505,6 +560,7 @@ fn discover_opera_profiles(browser: BrowserKind, root_dir: &Path) -> Vec<Detecte
     if main_profile.has_bookmarks
         || main_profile.has_history
         || main_profile.has_cookies
+        || main_profile.has_passwords
         || main_profile.has_open_tabs
     {
         profiles.push(main_profile);
@@ -519,7 +575,12 @@ fn discover_opera_profiles(browser: BrowserKind, root_dir: &Path) -> Vec<Detecte
             "Default",
             local_state_opt.as_deref(),
         );
-        if det.has_bookmarks || det.has_history || det.has_cookies || det.has_open_tabs {
+        if det.has_bookmarks
+            || det.has_history
+            || det.has_cookies
+            || det.has_passwords
+            || det.has_open_tabs
+        {
             profiles.push(det);
         }
     }
@@ -546,7 +607,12 @@ fn discover_opera_profiles(browser: BrowserKind, root_dir: &Path) -> Vec<Detecte
                 .to_string();
             let display = read_opera_side_profile_name(&dir).unwrap_or(folder_name);
             let det = build_chromium_detected(browser, &dir, &display, ls.as_deref());
-            if det.has_bookmarks || det.has_history || det.has_cookies || det.has_open_tabs {
+            if det.has_bookmarks
+                || det.has_history
+                || det.has_cookies
+                || det.has_passwords
+                || det.has_open_tabs
+            {
                 profiles.push(det);
             }
         }
@@ -578,6 +644,12 @@ fn build_chromium_detected(
     let cookies_locked = cookies_path
         .as_deref()
         .is_some_and(is_file_exclusively_locked);
+    let login_paths = find_chromium_login_data_paths(profile_dir);
+    let has_passwords = !login_paths.is_empty();
+    let passwords_locked = has_passwords
+        && login_paths
+            .iter()
+            .any(|p| is_file_exclusively_locked(p));
     let has_open_tabs = find_chromium_session_files(profile_dir)
         .first()
         .is_some();
@@ -601,6 +673,8 @@ fn build_chromium_detected(
         has_history,
         has_cookies,
         cookies_locked,
+        has_passwords,
+        passwords_locked,
         has_open_tabs,
         has_downloads,
         has_search_engine,
@@ -735,7 +809,12 @@ fn discover_firefox_profiles(firefox_root: &Path) -> Vec<DetectedProfile> {
     let mut out = Vec::new();
     for (dir, label, _) in found {
         let det = build_firefox_detected(&dir, &label);
-        if det.has_bookmarks || det.has_history || det.has_cookies || det.has_open_tabs {
+        if det.has_bookmarks
+            || det.has_history
+            || det.has_cookies
+            || det.has_passwords
+            || det.has_open_tabs
+        {
             out.push(det);
         }
     }
@@ -747,6 +826,10 @@ fn build_firefox_detected(profile_dir: &Path, display_name: &str) -> DetectedPro
     let cookies_path = profile_dir.join("cookies.sqlite");
     let has_cookies = cookies_path.is_file();
     let cookies_locked = has_cookies && is_file_exclusively_locked(&cookies_path);
+    let logins_path = profile_dir.join("logins.json");
+    let key4_path = profile_dir.join("key4.db");
+    let has_passwords = logins_path.is_file() && key4_path.is_file();
+    let passwords_locked = has_passwords && is_file_exclusively_locked(&key4_path);
     let has_open_tabs = find_firefox_session_file(profile_dir).is_some();
 
     let id = format!(
@@ -765,6 +848,8 @@ fn build_firefox_detected(profile_dir: &Path, display_name: &str) -> DetectedPro
         has_history: has_places,
         has_cookies,
         cookies_locked,
+        has_passwords,
+        passwords_locked,
         has_open_tabs,
         has_downloads: has_places,
         has_search_engine: false,
@@ -923,6 +1008,86 @@ fn extract_chromium_profile(
         }
     }
 
+    if options.passwords {
+        let login_paths = find_chromium_login_data_paths(profile_dir);
+        if !login_paths.is_empty() {
+            let mut key_error: Option<String> = None;
+            let aes_key = match local_state_path {
+                Some(ls) => match load_chromium_dpapi_key(ls) {
+                    Ok(k) => Some(k),
+                    Err(e) => {
+                        key_error = Some(e);
+                        None
+                    }
+                },
+                None => None,
+            };
+            let mut seen_pw: HashSet<(String, String)> = HashSet::new();
+            let mut seen_never: HashSet<String> = HashSet::new();
+            let mut any_locked = false;
+
+            for lp in &login_paths {
+                if is_file_exclusively_locked(lp) {
+                    any_locked = true;
+                    continue;
+                }
+                match extract_chromium_passwords_db(lp, aes_key.as_deref()) {
+                    Ok(res) => {
+                        out.passwords_skipped_app_bound += res.skipped_app_bound;
+                        out.passwords_skipped_unreadable += res.skipped_unreadable;
+                        for pw in res.passwords {
+                            let dedup = (
+                                pw.url.to_ascii_lowercase(),
+                                pw.username.to_ascii_lowercase(),
+                            );
+                            if seen_pw.insert(dedup) && out.passwords.len() < MAX_IMPORT_PASSWORDS {
+                                out.passwords.push(pw);
+                            }
+                        }
+                        for dom in res.never_save_domains {
+                            if seen_never.insert(dom.clone()) {
+                                out.never_save_domains.push(dom);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if e.contains("verrouillé") {
+                            any_locked = true;
+                        } else {
+                            out.warnings.push(format!("Mots de passe : {e}"));
+                        }
+                    }
+                }
+            }
+
+            if any_locked {
+                out.passwords_locked = true;
+                out.warnings.push(format!(
+                    "Mots de passe partiellement ou non importés : {browser_label} verrouille sa base Login Data sous Windows. Fermez complètement {browser_label}, puis relancez l'import (ou exportez un fichier CSV depuis {browser_label})."
+                ));
+            }
+            if out.passwords_skipped_app_bound > 0 {
+                out.warnings.push(format!(
+                    "{} mot(s) de passe protégé(s) par le chiffrement applicatif (App-Bound v20) n'ont pas pu être déchiffrés. Exportez un fichier CSV depuis {browser_label} et importez-le dans chromanion://passwords.",
+                    out.passwords_skipped_app_bound
+                ));
+            }
+            if out.passwords_skipped_unreadable > 0 {
+                if let Some(err) = key_error {
+                    out.warnings.push(format!(
+                        "{} mot(s) de passe ignoré(s) : clé de déchiffrement inaccessible ({err}).",
+                        out.passwords_skipped_unreadable
+                    ));
+                } else {
+                    out.warnings.push(format!(
+                        "{} mot(s) de passe illisible(s) ou chiffré(s) avec une clé incompatible ont été ignorés.",
+                        out.passwords_skipped_unreadable
+                    ));
+                }
+            }
+        }
+    }
+
     if options.open_tabs {
         match extract_chromium_open_tabs(profile_dir) {
             Ok(tabs) => out.open_tabs = tabs,
@@ -948,6 +1113,165 @@ fn find_chromium_cookies_path(profile_dir: &Path) -> Option<PathBuf> {
         return Some(legacy);
     }
     None
+}
+
+fn find_chromium_login_data_paths(profile_dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for name in ["Login Data", "Login Data For Account"] {
+        let p = profile_dir.join(name);
+        if p.is_file() {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct ChromiumPasswordExtract {
+    passwords: Vec<ImportedPassword>,
+    never_save_domains: Vec<String>,
+    skipped_app_bound: usize,
+    skipped_unreadable: usize,
+}
+
+fn extract_chromium_passwords_db(
+    db_path: &Path,
+    aes_key: Option<&[u8]>,
+) -> Result<ChromiumPasswordExtract, String> {
+    let snap = open_sqlite_snapshot(db_path)?;
+    let mut stmt = snap
+        .conn
+        .prepare(
+            "SELECT origin_url, action_url, username_value, password_value, date_created, date_last_used, blacklisted_by_user \
+             FROM logins \
+             ORDER BY date_last_used DESC, date_created DESC \
+             LIMIT ?1",
+        )
+        .map_err(|e| format!("requête SQLite Login Data invalide ({e})"))?;
+
+    let rows = stmt
+        .query_map([MAX_IMPORT_PASSWORDS as i64], |row| {
+            Ok((
+                row.get::<_, String>(0).unwrap_or_default(),
+                row.get::<_, String>(1).unwrap_or_default(),
+                row.get::<_, String>(2).unwrap_or_default(),
+                row.get::<_, Vec<u8>>(3).unwrap_or_default(),
+                row.get::<_, i64>(4).unwrap_or(0),
+                row.get::<_, i64>(5).unwrap_or(0),
+                row.get::<_, i64>(6).unwrap_or(0),
+            ))
+        })
+        .map_err(|e| format!("lecture Login Data impossible ({e})"))?;
+
+    let mut out = ChromiumPasswordExtract::default();
+    let mut seen_never = HashSet::new();
+
+    for item in rows.flatten() {
+        let (origin_url, action_url, username, encrypted, date_created, date_last_used, blacklisted) =
+            item;
+        let raw_url = if !origin_url.trim().is_empty() {
+            origin_url.trim()
+        } else {
+            action_url.trim()
+        };
+        if !is_importable_http_url(raw_url) {
+            continue;
+        }
+        if blacklisted != 0 {
+            if let Some(host) = extract_url_host(raw_url) {
+                if seen_never.insert(host.clone()) {
+                    out.never_save_domains.push(host);
+                }
+            }
+            continue;
+        }
+        if encrypted.is_empty() {
+            continue;
+        }
+
+        let password = if encrypted.starts_with(b"v20") {
+            out.skipped_app_bound += 1;
+            continue;
+        } else if (encrypted.starts_with(b"v10") || encrypted.starts_with(b"v11"))
+            && encrypted.len() >= 3 + 12 + 16
+        {
+            let Some(key) = aes_key else {
+                out.skipped_unreadable += 1;
+                continue;
+            };
+            let nonce = &encrypted[3..15];
+            let ct_and_tag = &encrypted[15..];
+            let tag_start = ct_and_tag.len() - 16;
+            match win_crypto::aes_gcm_decrypt(
+                key,
+                nonce,
+                &ct_and_tag[..tag_start],
+                &ct_and_tag[tag_start..],
+            )
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            {
+                Some(pw) if !pw.is_empty() => pw,
+                _ => {
+                    out.skipped_unreadable += 1;
+                    continue;
+                }
+            }
+        } else {
+            match win_crypto::dpapi_unprotect(&encrypted)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+            {
+                Some(pw) if !pw.is_empty() => pw,
+                _ => {
+                    out.skipped_unreadable += 1;
+                    continue;
+                }
+            }
+        };
+
+        let title = extract_url_host(raw_url).unwrap_or_else(|| raw_url.to_string());
+        let created_at_ms = webkit_us_to_unix_ms(date_created);
+        let last_used_ms = if date_last_used > 0 {
+            Some(webkit_us_to_unix_ms(date_last_used))
+        } else {
+            None
+        };
+        out.passwords.push(ImportedPassword {
+            url: raw_url.to_string(),
+            title,
+            username: username.trim().to_string(),
+            password,
+            notes: String::new(),
+            created_at_ms,
+            last_used_ms,
+        });
+    }
+
+    Ok(out)
+}
+
+fn extract_url_host(url: &str) -> Option<String> {
+    let rest = url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| url.trim().strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host_port.starts_with('[') {
+        host_port
+            .find(']')
+            .map(|i| &host_port[..=i])
+            .unwrap_or(host_port)
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    let clean = host.trim().to_ascii_lowercase();
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
 }
 
 fn extract_chromium_bookmarks(path: &Path) -> Result<Vec<ImportedBookmark>, String> {
@@ -1765,6 +2089,36 @@ fn extract_firefox_profile(
         }
     }
 
+    if options.passwords {
+        let logins_path = profile_dir.join("logins.json");
+        let key4_path = profile_dir.join("key4.db");
+        if logins_path.is_file() && key4_path.is_file() {
+            if is_file_exclusively_locked(&key4_path) {
+                out.passwords_locked = true;
+                out.warnings.push(format!(
+                    "Mots de passe non importés : {browser_label} verrouille key4.db. Fermez complètement {browser_label}, puis relancez l'import."
+                ));
+            } else {
+                match extract_firefox_passwords(&key4_path, &logins_path) {
+                    Ok(res) => {
+                        out.passwords = res.passwords;
+                        out.passwords_skipped_unreadable = res.skipped_unreadable;
+                        out.never_save_domains = res.never_save_domains;
+                        if let Some(w) = res.warning {
+                            out.warnings.push(w);
+                        }
+                    }
+                    Err(e) => {
+                        if e.contains("verrouillé") {
+                            out.passwords_locked = true;
+                        }
+                        out.warnings.push(format!("Mots de passe Firefox : {e}"));
+                    }
+                }
+            }
+        }
+    }
+
     if options.open_tabs {
         if let Some(session_path) = find_firefox_session_file(profile_dir) {
             match extract_firefox_open_tabs(&session_path) {
@@ -1773,6 +2127,382 @@ fn extract_firefox_profile(
             }
         }
     }
+}
+
+#[derive(Default)]
+struct FirefoxPasswordExtract {
+    passwords: Vec<ImportedPassword>,
+    never_save_domains: Vec<String>,
+    skipped_unreadable: usize,
+    warning: Option<String>,
+}
+
+fn extract_firefox_passwords(
+    key4_path: &Path,
+    logins_path: &Path,
+) -> Result<FirefoxPasswordExtract, String> {
+    let raw_json = read_file_shared_string(logins_path)
+        .map_err(|e| format!("impossible de lire logins.json ({e})"))?;
+    let json: Value = serde_json::from_str(&raw_json)
+        .map_err(|e| format!("logins.json invalide ({e})"))?;
+
+    let mut out = FirefoxPasswordExtract::default();
+    if let Some(disabled) = json.get("disabledHosts").and_then(Value::as_array) {
+        let mut seen = HashSet::new();
+        for h in disabled {
+            if let Some(s) = h.as_str() {
+                if let Some(host) = extract_url_host(s) {
+                    if seen.insert(host.clone()) {
+                        out.never_save_domains.push(host);
+                    }
+                }
+            }
+        }
+    }
+
+    let logins_arr = json
+        .get("logins")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if logins_arr.is_empty() {
+        return Ok(out);
+    }
+
+    let snap = open_sqlite_snapshot(key4_path)?;
+    let (global_salt, check_blob): (Vec<u8>, Vec<u8>) = snap
+        .conn
+        .query_row(
+            "SELECT item1, item2 FROM metadata WHERE id = 'password' LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|e| format!("métadonnées key4.db illisibles ({e})"))?;
+
+    // Verify empty Primary Password (standard default Firefox profile)
+    let check_plain = decrypt_firefox_nss_pbe(&global_salt, b"", &check_blob).unwrap_or_default();
+    if check_plain != b"password-check" {
+        out.skipped_unreadable = logins_arr.len();
+        out.warning = Some(
+            "Mot de passe principal Firefox actif : déchiffrement direct impossible sans ce mot de passe. Exportez vos mots de passe en CSV depuis Firefox et importez le fichier dans chromanion://passwords."
+                .to_string(),
+        );
+        return Ok(out);
+    }
+
+    // Extract the 24-byte 3DES master key from nssPrivate
+    const CKA_ID_PRIMARY: &[u8] = &[
+        0xf8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01,
+    ];
+    let mut stmt = snap
+        .conn
+        .prepare("SELECT a11, a102 FROM nssPrivate WHERE a11 IS NOT NULL")
+        .map_err(|e| format!("table nssPrivate illisible ({e})"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0).unwrap_or_default(),
+                row.get::<_, Vec<u8>>(1).unwrap_or_default(),
+            ))
+        })
+        .map_err(|e| format!("lecture nssPrivate impossible ({e})"))?;
+
+    let mut fallback_key: Option<Vec<u8>> = None;
+    let mut primary_key: Option<Vec<u8>> = None;
+    for (a11, a102) in rows.flatten() {
+        if let Ok(decrypted) = decrypt_firefox_nss_pbe(&global_salt, b"", &a11) {
+            if decrypted.len() >= 24 {
+                let k24 = decrypted[..24].to_vec();
+                if a102 == CKA_ID_PRIMARY {
+                    primary_key = Some(k24);
+                    break;
+                }
+                if fallback_key.is_none() {
+                    fallback_key = Some(k24);
+                }
+            }
+        }
+    }
+    let Some(des3_key) = primary_key.or(fallback_key) else {
+        out.skipped_unreadable = logins_arr.len();
+        out.warning = Some("Clé de déchiffrement NSS introuvable dans key4.db.".to_string());
+        return Ok(out);
+    };
+
+    for entry in logins_arr.iter().take(MAX_IMPORT_PASSWORDS) {
+        let raw_url = entry
+            .get("hostname")
+            .and_then(Value::as_str)
+            .or_else(|| entry.get("formSubmitURL").and_then(Value::as_str))
+            .unwrap_or("")
+            .trim();
+        if !is_importable_http_url(raw_url) {
+            continue;
+        }
+        let enc_user = entry
+            .get("encryptedUsername")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let enc_pass = entry
+            .get("encryptedPassword")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if enc_pass.is_empty() {
+            continue;
+        }
+        let Ok(password) = decrypt_firefox_login_field(&des3_key, enc_pass) else {
+            out.skipped_unreadable += 1;
+            continue;
+        };
+        if password.is_empty() {
+            continue;
+        }
+        let username = if enc_user.is_empty() {
+            String::new()
+        } else {
+            decrypt_firefox_login_field(&des3_key, enc_user).unwrap_or_default()
+        };
+        let created_at_ms = entry
+            .get("timeCreated")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let last_used_ms = entry
+            .get("timeLastUsed")
+            .and_then(Value::as_u64)
+            .filter(|&v| v > 0);
+        let title = extract_url_host(raw_url).unwrap_or_else(|| raw_url.to_string());
+        out.passwords.push(ImportedPassword {
+            url: raw_url.to_string(),
+            title,
+            username: username.trim().to_string(),
+            password,
+            notes: String::new(),
+            created_at_ms,
+            last_used_ms,
+        });
+    }
+
+    if out.skipped_unreadable > 0 {
+        out.warning = Some(format!(
+            "{} identifiant(s) Firefox n'ont pas pu être déchiffrés.",
+            out.skipped_unreadable
+        ));
+    }
+    Ok(out)
+}
+
+/// Minimal ASN.1 DER element reader for Firefox NSS `key4.db` and `logins.json`.
+fn der_read_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
+    if input.len() < 2 {
+        return Err("ASN.1 DER tronqué".to_string());
+    }
+    let tag = input[0];
+    let len_byte = input[1];
+    let (len, header_len) = if (len_byte & 0x80) == 0 {
+        (len_byte as usize, 2usize)
+    } else {
+        let num_octets = (len_byte & 0x7f) as usize;
+        if num_octets == 0 || num_octets > 4 || input.len() < 2 + num_octets {
+            return Err("longueur ASN.1 DER invalide".to_string());
+        }
+        let mut l = 0usize;
+        for &b in &input[2..2 + num_octets] {
+            l = (l << 8) | (b as usize);
+        }
+        (l, 2 + num_octets)
+    };
+    if input.len() < header_len + len {
+        return Err("contenu ASN.1 DER tronqué".to_string());
+    }
+    Ok((tag, &input[header_len..header_len + len], &input[header_len + len..]))
+}
+
+fn der_read_uint(bytes: &[u8]) -> Result<u64, String> {
+    if bytes.is_empty() || bytes.len() > 8 {
+        return Err("entier ASN.1 invalide".to_string());
+    }
+    let mut v = 0u64;
+    for &b in bytes {
+        v = (v << 8) | (b as u64);
+    }
+    Ok(v)
+}
+
+fn pkcs7_unpad(data: &[u8], block_size: usize) -> Result<Vec<u8>, String> {
+    if data.is_empty() || data.len() % block_size != 0 {
+        return Err("taille bloc PKCS#7 invalide".to_string());
+    }
+    let pad = *data.last().unwrap() as usize;
+    if pad == 0 || pad > block_size || pad > data.len() {
+        return Err("padding PKCS#7 invalide".to_string());
+    }
+    if !data[data.len() - pad..].iter().all(|&b| b as usize == pad) {
+        return Err("octets PKCS#7 incohérents".to_string());
+    }
+    Ok(data[..data.len() - pad].to_vec())
+}
+
+/// Decrypts a Firefox NSS `key4.db` PBE blob (supports modern PBES2/PBKDF2-SHA256+AES-256-CBC
+/// and legacy Mozilla SHA-1 PBE+3DES-CBC).
+fn decrypt_firefox_nss_pbe(
+    global_salt: &[u8],
+    master_password: &[u8],
+    der_blob: &[u8],
+) -> Result<Vec<u8>, String> {
+    const OID_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d];
+    const OID_NSS_PBE_SHA1_3DES: &[u8] =
+        &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x05, 0x01, 0x03];
+
+    let (t0, seq_body, _) = der_read_tlv(der_blob)?;
+    if t0 != 0x30 {
+        return Err("enveloppe PBE non SEQUENCE".to_string());
+    }
+    let (t_alg, alg_body, rest) = der_read_tlv(seq_body)?;
+    if t_alg != 0x30 {
+        return Err("algorithme PBE non SEQUENCE".to_string());
+    }
+    let (t_ct, ciphertext, _) = der_read_tlv(rest)?;
+    if t_ct != 0x04 {
+        return Err("ciphertext PBE non OCTET STRING".to_string());
+    }
+    let (t_oid, alg_oid, alg_params) = der_read_tlv(alg_body)?;
+    if t_oid != 0x06 {
+        return Err("OID algorithme PBE manquant".to_string());
+    }
+
+    let mut hp_input = Vec::with_capacity(global_salt.len() + master_password.len());
+    hp_input.extend_from_slice(global_salt);
+    hp_input.extend_from_slice(master_password);
+    let hp = win_crypto::sha1(&hp_input)?;
+
+    if alg_oid == OID_PBES2 {
+        // SEQUENCE { SEQUENCE { pbkdf2Oid, SEQUENCE { salt, iters, keyLen, prf? } }, SEQUENCE { aes256CbcOid, iv } }
+        let (t_p2, p2_body, _) = der_read_tlv(alg_params)?;
+        if t_p2 != 0x30 {
+            return Err("paramètres PBES2 invalides".to_string());
+        }
+        let (t_kdf, kdf_body, p2_rest) = der_read_tlv(p2_body)?;
+        if t_kdf != 0x30 {
+            return Err("KDF PBES2 invalide".to_string());
+        }
+        let (_, _kdf_oid, kdf_params_wrap) = der_read_tlv(kdf_body)?;
+        let (t_kp, kp_body, _) = der_read_tlv(kdf_params_wrap)?;
+        if t_kp != 0x30 {
+            return Err("paramètres PBKDF2 invalides".to_string());
+        }
+        let (t_salt, entry_salt, kp_r1) = der_read_tlv(kp_body)?;
+        if t_salt != 0x04 {
+            return Err("salt PBKDF2 manquant".to_string());
+        }
+        let (t_iter, iter_bytes, kp_r2) = der_read_tlv(kp_r1)?;
+        if t_iter != 0x02 {
+            return Err("itérations PBKDF2 manquantes".to_string());
+        }
+        let iterations = der_read_uint(iter_bytes)?;
+        let key_len = if !kp_r2.is_empty() {
+            if let Ok((0x02, kl_bytes, _)) = der_read_tlv(kp_r2) {
+                der_read_uint(kl_bytes).unwrap_or(32) as usize
+            } else {
+                32
+            }
+        } else {
+            32
+        };
+
+        let (t_enc, enc_body, _) = der_read_tlv(p2_rest)?;
+        if t_enc != 0x30 {
+            return Err("schéma chiffrement PBES2 invalide".to_string());
+        }
+        let (_, _enc_oid, enc_iv_tlv) = der_read_tlv(enc_body)?;
+        let (t_iv, raw_iv, _) = der_read_tlv(enc_iv_tlv)?;
+        if t_iv != 0x04 {
+            return Err("IV AES-CBC manquant".to_string());
+        }
+        let iv = if raw_iv.len() == 16 {
+            raw_iv.to_vec()
+        } else if raw_iv.len() == 14 {
+            // Firefox NSS prepends DER OCTET STRING tag+len (0x04, 0x0e) to its 14-byte IV
+            let mut full = Vec::with_capacity(16);
+            full.push(0x04);
+            full.push(0x0e);
+            full.extend_from_slice(raw_iv);
+            full
+        } else {
+            return Err("longueur IV AES-CBC inattendue".to_string());
+        };
+
+        let derived = win_crypto::pbkdf2_hmac_sha256(&hp, entry_salt, iterations, key_len)?;
+        let padded = win_crypto::aes_cbc_decrypt(&derived, &iv, ciphertext)?;
+        pkcs7_unpad(&padded, 16)
+    } else if alg_oid == OID_NSS_PBE_SHA1_3DES {
+        // Legacy NSS PBE (SHA-1 + 3DES-CBC)
+        let (t_p, p_body, _) = der_read_tlv(alg_params)?;
+        if t_p != 0x30 {
+            return Err("paramètres PBE 3DES invalides".to_string());
+        }
+        let (t_salt, entry_salt, _) = der_read_tlv(p_body)?;
+        if t_salt != 0x04 {
+            return Err("salt PBE 3DES manquant".to_string());
+        }
+        let mut pes = vec![0u8; 20];
+        let copy_len = entry_salt.len().min(20);
+        pes[..copy_len].copy_from_slice(&entry_salt[..copy_len]);
+
+        let mut chp_in = Vec::with_capacity(hp.len() + entry_salt.len());
+        chp_in.extend_from_slice(&hp);
+        chp_in.extend_from_slice(entry_salt);
+        let chp = win_crypto::sha1(&chp_in)?;
+
+        let mut k1_in = Vec::with_capacity(pes.len() + entry_salt.len());
+        k1_in.extend_from_slice(&pes);
+        k1_in.extend_from_slice(entry_salt);
+        let k1 = win_crypto::hmac_sha1(&chp, &k1_in)?;
+        let tk = win_crypto::hmac_sha1(&chp, &pes)?;
+        let mut k2_in = Vec::with_capacity(tk.len() + entry_salt.len());
+        k2_in.extend_from_slice(&tk);
+        k2_in.extend_from_slice(entry_salt);
+        let k2 = win_crypto::hmac_sha1(&chp, &k2_in)?;
+
+        let mut combined = [0u8; 40];
+        combined[..20].copy_from_slice(&k1);
+        combined[20..].copy_from_slice(&k2);
+        let padded = win_crypto::des3_cbc_decrypt(&combined[..24], &combined[32..40], ciphertext)?;
+        pkcs7_unpad(&padded, 8)
+    } else {
+        Err("algorithme PBE Firefox non pris en charge".to_string())
+    }
+}
+
+/// Decrypts a base64-encoded `encryptedUsername` / `encryptedPassword` field from Firefox `logins.json`.
+fn decrypt_firefox_login_field(des3_key: &[u8], b64_field: &str) -> Result<String, String> {
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(b64_field.trim())
+        .map_err(|e| format!("base64 logins.json invalide ({e})"))?;
+    let (t0, seq_body, _) = der_read_tlv(&der)?;
+    if t0 != 0x30 {
+        return Err("champ login Firefox non SEQUENCE".to_string());
+    }
+    let (t_id, _key_id, r1) = der_read_tlv(seq_body)?;
+    if t_id != 0x04 {
+        return Err("keyId Firefox manquant".to_string());
+    }
+    let (t_alg, alg_body, r2) = der_read_tlv(r1)?;
+    if t_alg != 0x30 {
+        return Err("AlgorithmIdentifier Firefox manquant".to_string());
+    }
+    let (_, _oid, iv_tlv) = der_read_tlv(alg_body)?;
+    let (t_iv, iv, _) = der_read_tlv(iv_tlv)?;
+    if t_iv != 0x04 || iv.len() != 8 {
+        return Err("IV 3DES Firefox invalide".to_string());
+    }
+    let (t_ct, ct, _) = der_read_tlv(r2)?;
+    if t_ct != 0x04 {
+        return Err("ciphertext login Firefox manquant".to_string());
+    }
+    let padded = win_crypto::des3_cbc_decrypt(des3_key, iv, ct)?;
+    let plain = pkcs7_unpad(&padded, 8)?;
+    String::from_utf8(plain).map_err(|_| "texte login Firefox non UTF-8".to_string())
 }
 
 fn query_firefox_bookmarks(conn: &Connection) -> Result<Vec<ImportedBookmark>, String> {
@@ -2423,12 +3153,13 @@ mod win_crypto {
     use std::ptr;
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
-        BCryptCloseAlgorithmProvider, BCryptDecrypt, BCryptDestroyKey,
+        BCryptCloseAlgorithmProvider, BCryptDecrypt, BCryptDeriveKeyPBKDF2, BCryptDestroyKey,
         BCryptGenerateSymmetricKey, BCryptHash, BCryptOpenAlgorithmProvider, BCryptSetProperty,
-        CryptUnprotectData, BCRYPT_AES_ALGORITHM, BCRYPT_ALG_HANDLE,
-        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO, BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION,
-        BCRYPT_CHAINING_MODE, BCRYPT_CHAIN_MODE_GCM, BCRYPT_KEY_HANDLE, BCRYPT_SHA256_ALGORITHM,
-        CRYPT_INTEGER_BLOB,
+        CryptUnprotectData, BCRYPT_3DES_ALGORITHM, BCRYPT_AES_ALGORITHM, BCRYPT_ALG_HANDLE,
+        BCRYPT_ALG_HANDLE_HMAC_FLAG, BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO,
+        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION, BCRYPT_CHAINING_MODE,
+        BCRYPT_CHAIN_MODE_CBC, BCRYPT_CHAIN_MODE_GCM, BCRYPT_KEY_HANDLE, BCRYPT_SHA1_ALGORITHM,
+        BCRYPT_SHA256_ALGORITHM, CRYPT_INTEGER_BLOB,
     };
 
     pub fn dpapi_unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
@@ -2575,6 +3306,243 @@ mod win_crypto {
         }
     }
 
+    pub fn sha1(data: &[u8]) -> Result<[u8; 20], String> {
+        unsafe {
+            let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+            let status =
+                BCryptOpenAlgorithmProvider(&mut alg, BCRYPT_SHA1_ALGORITHM, ptr::null(), 0);
+            if status != 0 {
+                return Err(format!("BCryptOpenAlgorithmProvider(SHA1) failed: {status:#x}"));
+            }
+            let mut hash = [0u8; 20];
+            let status = BCryptHash(
+                alg,
+                ptr::null_mut(),
+                0,
+                data.as_ptr() as *mut u8,
+                data.len() as u32,
+                hash.as_mut_ptr(),
+                hash.len() as u32,
+            );
+            BCryptCloseAlgorithmProvider(alg, 0);
+            if status != 0 {
+                return Err(format!("BCryptHash(SHA1) failed: {status:#x}"));
+            }
+            Ok(hash)
+        }
+    }
+
+    pub fn hmac_sha1(key: &[u8], data: &[u8]) -> Result<[u8; 20], String> {
+        unsafe {
+            let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+            let status = BCryptOpenAlgorithmProvider(
+                &mut alg,
+                BCRYPT_SHA1_ALGORITHM,
+                ptr::null(),
+                BCRYPT_ALG_HANDLE_HMAC_FLAG,
+            );
+            if status != 0 {
+                return Err(format!("BCryptOpenAlgorithmProvider(HMAC-SHA1) failed: {status:#x}"));
+            }
+            let mut mac = [0u8; 20];
+            let status = BCryptHash(
+                alg,
+                key.as_ptr() as *mut u8,
+                key.len() as u32,
+                data.as_ptr() as *mut u8,
+                data.len() as u32,
+                mac.as_mut_ptr(),
+                mac.len() as u32,
+            );
+            BCryptCloseAlgorithmProvider(alg, 0);
+            if status != 0 {
+                return Err(format!("BCryptHash(HMAC-SHA1) failed: {status:#x}"));
+            }
+            Ok(mac)
+        }
+    }
+
+    pub fn pbkdf2_hmac_sha256(
+        password: &[u8],
+        salt: &[u8],
+        iterations: u64,
+        out_len: usize,
+    ) -> Result<Vec<u8>, String> {
+        unsafe {
+            let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+            let status = BCryptOpenAlgorithmProvider(
+                &mut alg,
+                BCRYPT_SHA256_ALGORITHM,
+                ptr::null(),
+                BCRYPT_ALG_HANDLE_HMAC_FLAG,
+            );
+            if status != 0 {
+                return Err(format!("BCryptOpenAlgorithmProvider(PBKDF2) failed: {status:#x}"));
+            }
+            let mut out = vec![0u8; out_len];
+            let status = BCryptDeriveKeyPBKDF2(
+                alg,
+                password.as_ptr(),
+                password.len() as u32,
+                salt.as_ptr(),
+                salt.len() as u32,
+                iterations,
+                out.as_mut_ptr(),
+                out.len() as u32,
+                0,
+            );
+            BCryptCloseAlgorithmProvider(alg, 0);
+            if status != 0 {
+                return Err(format!("BCryptDeriveKeyPBKDF2 failed: {status:#x}"));
+            }
+            Ok(out)
+        }
+    }
+
+    fn cbc_decrypt(
+        alg_id: windows_sys::core::PCWSTR,
+        key: &[u8],
+        iv: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        unsafe {
+            let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+            let status = BCryptOpenAlgorithmProvider(&mut alg, alg_id, ptr::null(), 0);
+            if status != 0 {
+                return Err(format!("BCryptOpenAlgorithmProvider(CBC) failed: {status:#x}"));
+            }
+            let status = BCryptSetProperty(
+                alg,
+                BCRYPT_CHAINING_MODE,
+                BCRYPT_CHAIN_MODE_CBC as *const u8,
+                32,
+                0,
+            );
+            if status != 0 {
+                BCryptCloseAlgorithmProvider(alg, 0);
+                return Err(format!("BCryptSetProperty(CBC) failed: {status:#x}"));
+            }
+            let mut hkey: BCRYPT_KEY_HANDLE = ptr::null_mut();
+            let status = BCryptGenerateSymmetricKey(
+                alg,
+                &mut hkey,
+                ptr::null_mut(),
+                0,
+                key.as_ptr(),
+                key.len() as u32,
+                0,
+            );
+            if status != 0 {
+                BCryptCloseAlgorithmProvider(alg, 0);
+                return Err(format!("BCryptGenerateSymmetricKey(CBC) failed: {status:#x}"));
+            }
+            let mut iv_mut = iv.to_vec();
+            let mut plaintext = vec![0u8; ciphertext.len()];
+            let mut written: u32 = 0;
+            let status = BCryptDecrypt(
+                hkey,
+                ciphertext.as_ptr(),
+                ciphertext.len() as u32,
+                ptr::null(),
+                iv_mut.as_mut_ptr(),
+                iv_mut.len() as u32,
+                plaintext.as_mut_ptr(),
+                plaintext.len() as u32,
+                &mut written,
+                0,
+            );
+            BCryptDestroyKey(hkey);
+            BCryptCloseAlgorithmProvider(alg, 0);
+            if status != 0 {
+                return Err(format!("BCryptDecrypt(CBC) failed: {status:#x}"));
+            }
+            plaintext.truncate(written as usize);
+            Ok(plaintext)
+        }
+    }
+
+    pub fn aes_cbc_decrypt(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+        cbc_decrypt(BCRYPT_AES_ALGORITHM, key, iv, ciphertext)
+    }
+
+    pub fn des3_cbc_decrypt(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+        cbc_decrypt(BCRYPT_3DES_ALGORITHM, key, iv, ciphertext)
+    }
+
+    #[cfg(test)]
+    fn cbc_encrypt(
+        alg_id: windows_sys::core::PCWSTR,
+        key: &[u8],
+        iv: &[u8],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        use windows_sys::Win32::Security::Cryptography::BCryptEncrypt;
+        unsafe {
+            let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+            let status = BCryptOpenAlgorithmProvider(&mut alg, alg_id, ptr::null(), 0);
+            if status != 0 {
+                return Err(format!("BCryptOpenAlgorithmProvider(CBC enc) failed: {status:#x}"));
+            }
+            let status = BCryptSetProperty(
+                alg,
+                BCRYPT_CHAINING_MODE,
+                BCRYPT_CHAIN_MODE_CBC as *const u8,
+                32,
+                0,
+            );
+            if status != 0 {
+                BCryptCloseAlgorithmProvider(alg, 0);
+                return Err(format!("BCryptSetProperty(CBC enc) failed: {status:#x}"));
+            }
+            let mut hkey: BCRYPT_KEY_HANDLE = ptr::null_mut();
+            let status = BCryptGenerateSymmetricKey(
+                alg,
+                &mut hkey,
+                ptr::null_mut(),
+                0,
+                key.as_ptr(),
+                key.len() as u32,
+                0,
+            );
+            if status != 0 {
+                BCryptCloseAlgorithmProvider(alg, 0);
+                return Err(format!("BCryptGenerateSymmetricKey(CBC enc) failed: {status:#x}"));
+            }
+            let mut iv_mut = iv.to_vec();
+            let mut out = vec![0u8; plaintext.len()];
+            let mut written: u32 = 0;
+            let status = BCryptEncrypt(
+                hkey,
+                plaintext.as_ptr(),
+                plaintext.len() as u32,
+                ptr::null(),
+                iv_mut.as_mut_ptr(),
+                iv_mut.len() as u32,
+                out.as_mut_ptr(),
+                out.len() as u32,
+                &mut written,
+                0,
+            );
+            BCryptDestroyKey(hkey);
+            BCryptCloseAlgorithmProvider(alg, 0);
+            if status != 0 {
+                return Err(format!("BCryptEncrypt(CBC) failed: {status:#x}"));
+            }
+            out.truncate(written as usize);
+            Ok(out)
+        }
+    }
+
+    #[cfg(test)]
+    pub fn aes_cbc_encrypt(key: &[u8], iv: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        cbc_encrypt(BCRYPT_AES_ALGORITHM, key, iv, plaintext)
+    }
+
+    #[cfg(test)]
+    pub fn des3_cbc_encrypt(key: &[u8], iv: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        cbc_encrypt(BCRYPT_3DES_ALGORITHM, key, iv, plaintext)
+    }
+
     #[cfg(test)]
     pub fn dpapi_protect(data: &[u8]) -> Result<Vec<u8>, String> {
         use windows_sys::Win32::Security::Cryptography::CryptProtectData;
@@ -2695,6 +3663,30 @@ mod win_crypto {
         Err("CNG non disponible hors Windows".to_string())
     }
     pub fn sha256(_data: &[u8]) -> Result<[u8; 32], String> {
+        Err("CNG non disponible hors Windows".to_string())
+    }
+    pub fn sha1(_data: &[u8]) -> Result<[u8; 20], String> {
+        Err("CNG non disponible hors Windows".to_string())
+    }
+    pub fn hmac_sha1(_key: &[u8], _data: &[u8]) -> Result<[u8; 20], String> {
+        Err("CNG non disponible hors Windows".to_string())
+    }
+    pub fn pbkdf2_hmac_sha256(
+        _password: &[u8],
+        _salt: &[u8],
+        _iterations: u64,
+        _out_len: usize,
+    ) -> Result<Vec<u8>, String> {
+        Err("CNG non disponible hors Windows".to_string())
+    }
+    pub fn aes_cbc_decrypt(_key: &[u8], _iv: &[u8], _ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+        Err("CNG non disponible hors Windows".to_string())
+    }
+    pub fn des3_cbc_decrypt(
+        _key: &[u8],
+        _iv: &[u8],
+        _ciphertext: &[u8],
+    ) -> Result<Vec<u8>, String> {
         Err("CNG non disponible hors Windows".to_string())
     }
 }
@@ -3467,5 +4459,269 @@ mod tests {
         assert!(sess.expires_unix_secs.is_none());
 
         let _ = fs::remove_dir_all(&roaming_root);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn chromium_and_firefox_password_import_extracts_and_reports_v20() {
+        fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+            let mut out = vec![tag];
+            if body.len() < 128 {
+                out.push(body.len() as u8);
+            } else {
+                out.push(0x82);
+                out.push(((body.len() >> 8) & 0xff) as u8);
+                out.push((body.len() & 0xff) as u8);
+            }
+            out.extend_from_slice(body);
+            out
+        }
+        fn pkcs7_pad(data: &[u8], block: usize) -> Vec<u8> {
+            let pad = block - (data.len() % block);
+            let mut out = data.to_vec();
+            out.extend(std::iter::repeat_n(pad as u8, pad));
+            out
+        }
+
+        // --- 1. Chromium (Chrome) Login Data + Login Data For Account ---
+        let local_root = std::env::temp_dir().join(format!(
+            "chromanion-pw-imp-chrome-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&local_root);
+        let chrome_ud = local_root.join("Google").join("Chrome").join("User Data");
+        let chrome_def = chrome_ud.join("Default");
+        fs::create_dir_all(&chrome_def).unwrap();
+
+        let aes_key = [0x5Au8; 32];
+        let protected_key = win_crypto::dpapi_protect(&aes_key).unwrap();
+        let mut with_prefix = b"DPAPI".to_vec();
+        with_prefix.extend_from_slice(&protected_key);
+        let local_state = serde_json::json!({
+            "os_crypt": {
+                "encrypted_key": base64::engine::general_purpose::STANDARD.encode(with_prefix),
+            }
+        });
+        fs::write(chrome_ud.join("Local State"), local_state.to_string()).unwrap();
+
+        let enc_v10 = |plain: &[u8], n: u8| -> Vec<u8> {
+            let nonce = [n; 12];
+            let (ct, tag) = win_crypto::aes_gcm_encrypt(&aes_key, &nonce, plain).unwrap();
+            let mut blob = b"v10".to_vec();
+            blob.extend_from_slice(&nonce);
+            blob.extend_from_slice(&ct);
+            blob.extend_from_slice(&tag);
+            blob
+        };
+
+        {
+            let conn = Connection::open(chrome_def.join("Login Data")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE logins (
+                    origin_url TEXT NOT NULL,
+                    action_url TEXT,
+                    username_value TEXT,
+                    password_value BLOB,
+                    date_created INTEGER NOT NULL,
+                    date_last_used INTEGER NOT NULL,
+                    blacklisted_by_user INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO logins VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+                rusqlite::params![
+                    "https://github.com/login",
+                    "https://github.com/session",
+                    "alex@example.com",
+                    enc_v10(b"ChromeSecret!2026", 0x11),
+                    WEBKIT_EPOCH_OFFSET_US + 1_700_000_000_000_000i64,
+                    WEBKIT_EPOCH_OFFSET_US + 1_700_000_100_000_000i64,
+                ],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO logins VALUES (?1, '', ?2, ?3, 0, 0, 0)",
+                rusqlite::params![
+                    "https://appbound.example.com/",
+                    "locked-user",
+                    b"v20012345678901234567890123456789012".to_vec(),
+                ],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO logins VALUES (?1, '', '', ?2, 0, 0, 1)",
+                rusqlite::params!["https://never-chrome.example.com/", Vec::<u8>::new()],
+            )
+            .unwrap();
+        }
+        {
+            let conn = Connection::open(chrome_def.join("Login Data For Account")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE logins (
+                    origin_url TEXT NOT NULL,
+                    action_url TEXT,
+                    username_value TEXT,
+                    password_value BLOB,
+                    date_created INTEGER NOT NULL,
+                    date_last_used INTEGER NOT NULL,
+                    blacklisted_by_user INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO logins VALUES (?1, '', ?2, ?3, 0, 0, 0)",
+                rusqlite::params![
+                    "https://gitlab.com/users/sign_in",
+                    "alex-gl",
+                    enc_v10(b"SyncedAcctPass#77", 0x22),
+                ],
+            )
+            .unwrap();
+        }
+
+        let chrome_profiles = discover_browser_profiles_from_roots(Some(&local_root), None);
+        assert_eq!(chrome_profiles.len(), 1);
+        assert!(chrome_profiles[0].has_passwords);
+        assert!(!chrome_profiles[0].passwords_locked);
+
+        let chrome_opts = ImportOptions {
+            bookmarks: false,
+            history: false,
+            cookies: false,
+            passwords: true,
+            open_tabs: false,
+            tabs_in_new_workspace: false,
+            downloads: false,
+            search_engine: false,
+        };
+        let chrome_data = extract_profile_data(&chrome_profiles[0], &chrome_opts);
+        assert_eq!(chrome_data.passwords.len(), 2);
+        assert_eq!(chrome_data.passwords_skipped_app_bound, 1);
+        assert!(chrome_data
+            .passwords
+            .iter()
+            .any(|p| p.username == "alex@example.com" && p.password == "ChromeSecret!2026"));
+        assert!(chrome_data
+            .passwords
+            .iter()
+            .any(|p| p.username == "alex-gl" && p.password == "SyncedAcctPass#77"));
+        assert_eq!(chrome_data.never_save_domains, vec!["never-chrome.example.com"]);
+        let _ = fs::remove_dir_all(&local_root);
+
+        // --- 2. Firefox (PBES2 PBKDF2-HMAC-SHA256 + AES-256-CBC key4.db + 3DES logins.json) ---
+        let ff_dir = std::env::temp_dir().join(format!(
+            "chromanion-pw-imp-ff-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&ff_dir);
+        fs::create_dir_all(&ff_dir).unwrap();
+
+        let global_salt = [0x13u8; 20];
+        let hp = win_crypto::sha1(&global_salt).unwrap();
+        let des3_master = [0x37u8; 24];
+
+        let build_pbes2_blob = |plaintext: &[u8], salt_byte: u8, iv_byte: u8| -> Vec<u8> {
+            let entry_salt = [salt_byte; 32];
+            let iv14 = [iv_byte; 14];
+            let mut full_iv = vec![0x04u8, 0x0eu8];
+            full_iv.extend_from_slice(&iv14);
+            let derived = win_crypto::pbkdf2_hmac_sha256(&hp, &entry_salt, 10, 32).unwrap();
+            let ct = win_crypto::aes_cbc_encrypt(&derived, &full_iv, &pkcs7_pad(plaintext, 16))
+                .unwrap();
+
+            let oid_pbes2 = der_tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d]);
+            let oid_pbkdf2 = der_tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c]);
+            let oid_aes256 = der_tlv(0x06, &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a]);
+            let mut kp = Vec::new();
+            kp.extend_from_slice(&der_tlv(0x04, &entry_salt));
+            kp.extend_from_slice(&der_tlv(0x02, &[10]));
+            kp.extend_from_slice(&der_tlv(0x02, &[32]));
+            let mut kdf_seq = Vec::new();
+            kdf_seq.extend_from_slice(&oid_pbkdf2);
+            kdf_seq.extend_from_slice(&der_tlv(0x30, &kp));
+            let mut enc_seq = Vec::new();
+            enc_seq.extend_from_slice(&oid_aes256);
+            enc_seq.extend_from_slice(&der_tlv(0x04, &iv14));
+            let mut p2_params = Vec::new();
+            p2_params.extend_from_slice(&der_tlv(0x30, &kdf_seq));
+            p2_params.extend_from_slice(&der_tlv(0x30, &enc_seq));
+            let mut alg_id = Vec::new();
+            alg_id.extend_from_slice(&oid_pbes2);
+            alg_id.extend_from_slice(&der_tlv(0x30, &p2_params));
+            let mut outer = Vec::new();
+            outer.extend_from_slice(&der_tlv(0x30, &alg_id));
+            outer.extend_from_slice(&der_tlv(0x04, &ct));
+            der_tlv(0x30, &outer)
+        };
+
+        {
+            let conn = Connection::open(ff_dir.join("key4.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE metadata (id TEXT, item1 BLOB, item2 BLOB);
+                 CREATE TABLE nssPrivate (a11 BLOB, a102 BLOB);",
+            )
+            .unwrap();
+            let check_blob = build_pbes2_blob(b"password-check", 0x41, 0x51);
+            let key_blob = build_pbes2_blob(&des3_master, 0x42, 0x52);
+            let cka_id: Vec<u8> = vec![
+                0xf8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            ];
+            conn.execute(
+                "INSERT INTO metadata VALUES ('password', ?1, ?2)",
+                rusqlite::params![global_salt.to_vec(), check_blob],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO nssPrivate VALUES (?1, ?2)",
+                rusqlite::params![key_blob, cka_id],
+            )
+            .unwrap();
+        }
+
+        let enc_ff_field = |text: &str, iv_byte: u8| -> String {
+            let iv8 = [iv_byte; 8];
+            let ct = win_crypto::des3_cbc_encrypt(
+                &des3_master,
+                &iv8,
+                &pkcs7_pad(text.as_bytes(), 8),
+            )
+            .unwrap();
+            let key_id = der_tlv(0x04, &[0xf8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            let oid_3des = der_tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x03, 0x07]);
+            let mut alg = Vec::new();
+            alg.extend_from_slice(&oid_3des);
+            alg.extend_from_slice(&der_tlv(0x04, &iv8));
+            let mut body = Vec::new();
+            body.extend_from_slice(&key_id);
+            body.extend_from_slice(&der_tlv(0x30, &alg));
+            body.extend_from_slice(&der_tlv(0x04, &ct));
+            base64::engine::general_purpose::STANDARD.encode(der_tlv(0x30, &body))
+        };
+
+        let logins_json = serde_json::json!({
+            "logins": [
+                {
+                    "hostname": "https://mozilla.org",
+                    "formSubmitURL": "https://mozilla.org/login",
+                    "encryptedUsername": enc_ff_field("ff-user@example.org", 0x61),
+                    "encryptedPassword": enc_ff_field("FirefoxVault!42", 0x62),
+                    "timeCreated": 1700000000000u64,
+                    "timeLastUsed": 1700000050000u64
+                }
+            ],
+            "disabledHosts": ["https://bank.mozilla.test"]
+        });
+        fs::write(ff_dir.join("logins.json"), logins_json.to_string()).unwrap();
+
+        let ff_det = inspect_custom_profile(BrowserKind::Firefox, &ff_dir).unwrap();
+        assert!(ff_det.has_passwords);
+        let ff_data = extract_profile_data(&ff_det, &chrome_opts);
+        assert_eq!(ff_data.passwords.len(), 1);
+        assert_eq!(ff_data.passwords[0].username, "ff-user@example.org");
+        assert_eq!(ff_data.passwords[0].password, "FirefoxVault!42");
+        assert_eq!(ff_data.never_save_domains, vec!["bank.mozilla.test"]);
+
+        let _ = fs::remove_dir_all(&ff_dir);
     }
 }

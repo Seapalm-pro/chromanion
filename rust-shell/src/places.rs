@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -97,6 +97,13 @@ struct BookmarksFile {
     folders: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct BookmarksFileRef<'a> {
+    next_id: u64,
+    items: &'a [Bookmark],
+    folders: &'a [String],
+}
+
 impl Default for BookmarksFile {
     fn default() -> Self {
         Self {
@@ -111,6 +118,12 @@ impl Default for BookmarksFile {
 struct HistoryFile {
     next_id: u64,
     items: Vec<HistoryEntry>,
+}
+
+#[derive(Serialize)]
+struct HistoryFileRef<'a> {
+    next_id: u64,
+    items: &'a [HistoryEntry],
 }
 
 impl Default for HistoryFile {
@@ -203,20 +216,20 @@ impl PlacesStore {
     }
 
     pub fn save_bookmarks(&self, path: &Path) -> std::io::Result<()> {
-        let data = BookmarksFile {
+        let data = BookmarksFileRef {
             next_id: self.next_bookmark_id,
-            items: self.bookmarks.clone(),
-            folders: self.bookmark_folders.clone(),
+            items: &self.bookmarks,
+            folders: &self.bookmark_folders,
         };
-        atomic_write_json(path, &data)
+        atomic_write_json_compact(path, &data)
     }
 
     pub fn save_history(&self, path: &Path) -> std::io::Result<()> {
-        let data = HistoryFile {
+        let data = HistoryFileRef {
             next_id: self.next_history_id,
-            items: self.history.clone(),
+            items: &self.history,
         };
-        atomic_write_json(path, &data)
+        atomic_write_json_compact(path, &data)
     }
 
     fn alloc_bookmark_id(&mut self) -> u64 {
@@ -418,11 +431,10 @@ impl PlacesStore {
             if !is_recordable_url(&clean_url) {
                 continue;
             }
-            let key = normalize_url_key(&clean_url);
             if self
                 .bookmarks
                 .iter()
-                .any(|b| normalize_url_key(&b.url) == key)
+                .any(|b| normalized_url_eq(&b.url, &clean_url))
             {
                 continue;
             }
@@ -455,13 +467,13 @@ impl PlacesStore {
     }
 
     pub fn find_bookmark_by_url(&self, url: &str) -> Option<&Bookmark> {
-        let norm = normalize_url_key(url);
-        if norm.is_empty() {
+        let stripped = strip_normalized_url(url);
+        if stripped.is_empty() {
             return None;
         }
         self.bookmarks
             .iter()
-            .find(|b| normalize_url_key(&b.url) == norm)
+            .find(|b| strip_normalized_url(&b.url).eq_ignore_ascii_case(stripped))
     }
 
     pub fn add_or_update_bookmark(
@@ -481,11 +493,10 @@ impl PlacesStore {
             .unwrap_or_else(default_folder);
         self.register_folder_if_custom(&clean_folder);
 
-        let key = normalize_url_key(&clean_url);
         if let Some(existing) = self
             .bookmarks
             .iter_mut()
-            .find(|b| normalize_url_key(&b.url) == key)
+            .find(|b| normalized_url_eq(&b.url, &clean_url))
         {
             existing.url = clean_url;
             existing.title = clean_title;
@@ -537,12 +548,13 @@ impl PlacesStore {
     }
 
     pub fn remove_bookmark_by_url(&mut self, url: &str) -> bool {
-        let key = normalize_url_key(url);
-        if key.is_empty() {
+        let stripped = strip_normalized_url(url);
+        if stripped.is_empty() {
             return false;
         }
         let before = self.bookmarks.len();
-        self.bookmarks.retain(|b| normalize_url_key(&b.url) != key);
+        self.bookmarks
+            .retain(|b| !strip_normalized_url(&b.url).eq_ignore_ascii_case(stripped));
         self.bookmarks.len() != before
     }
 
@@ -689,25 +701,48 @@ impl PlacesStore {
         if !is_recordable_url(clean_url) {
             return false;
         }
-        let key = normalize_url_key(clean_url);
+        let stripped = strip_normalized_url(clean_url);
         let candidate_title = title.trim();
 
         if let Some(pos) = self
             .history
             .iter()
-            .position(|h| normalize_url_key(&h.url) == key)
+            .position(|h| strip_normalized_url(&h.url).eq_ignore_ascii_case(stripped))
         {
+            let within_dedup_window =
+                timestamp_ms.saturating_sub(self.history[pos].last_visited_ms) < 5_000;
+            let next_title: Option<String> =
+                if !candidate_title.is_empty() && !looks_like_raw_url(candidate_title, clean_url) {
+                    if self.history[pos].title != candidate_title {
+                        Some(candidate_title.to_string())
+                    } else {
+                        None
+                    }
+                } else if self.history[pos].title.trim().is_empty() {
+                    Some(clean_title_or_host(candidate_title, clean_url))
+                } else {
+                    None
+                };
+
+            // Avoid redundant history dirtying & Vec shifting when an identical rapid event
+            // arrives for the most recent entry (e.g. PageLoad::Started + PageLoad::Finished).
+            if pos == 0
+                && within_dedup_window
+                && next_title.is_none()
+                && self.history[0].url == clean_url
+            {
+                return false;
+            }
+
             let mut entry = self.history.remove(pos);
             entry.url = clean_url.to_string();
             // Avoid counting rapid duplicate events (e.g., navigation + load finished) within 5 seconds
-            if timestamp_ms.saturating_sub(entry.last_visited_ms) >= 5_000 {
+            if !within_dedup_window {
                 entry.visit_count = entry.visit_count.saturating_add(1);
             }
             entry.last_visited_ms = entry.last_visited_ms.max(timestamp_ms);
-            if !candidate_title.is_empty() && !looks_like_raw_url(candidate_title, clean_url) {
-                entry.title = candidate_title.to_string();
-            } else if entry.title.trim().is_empty() {
-                entry.title = clean_title_or_host(candidate_title, clean_url);
+            if let Some(t) = next_title {
+                entry.title = t;
             }
             self.history.insert(0, entry);
             return true;
@@ -734,11 +769,11 @@ impl PlacesStore {
         if clean_title.is_empty() || !is_recordable_url(url) {
             return false;
         }
-        let key = normalize_url_key(url);
+        let stripped = strip_normalized_url(url);
         if let Some(entry) = self
             .history
             .iter_mut()
-            .find(|h| normalize_url_key(&h.url) == key)
+            .find(|h| strip_normalized_url(&h.url).eq_ignore_ascii_case(stripped))
         {
             if entry.title != clean_title {
                 entry.title = clean_title.to_string();
@@ -909,15 +944,26 @@ impl PlacesStore {
 
         // Build scored candidates from Bookmarks, History, and Open Tabs
         let mut scored: Vec<(String, AutocompleteSuggestion)> = Vec::new();
+        let bookmarked_keys: HashSet<String> = self
+            .bookmarks
+            .iter()
+            .map(|b| normalize_url_key(&b.url))
+            .collect();
+        let mut history_by_key: Option<HashMap<String, &HistoryEntry>> = None;
 
         if filters.bookmarks {
             for bm in &self.bookmarks {
                 if let Some(match_score) = score_match(&bm.title, &bm.url, &raw_lower, &tokens) {
                     let key = normalize_url_key(&bm.url);
-                    let hist = self
-                        .history
-                        .iter()
-                        .find(|h| normalize_url_key(&h.url) == key);
+                    let hist = history_by_key
+                        .get_or_insert_with(|| {
+                            let mut map = HashMap::with_capacity(self.history.len());
+                            for h in &self.history {
+                                map.entry(normalize_url_key(&h.url)).or_insert(h);
+                            }
+                            map
+                        })
+                        .get(&key);
                     let visit_count = hist.map(|h| h.visit_count).unwrap_or(0);
                     let recency = hist
                         .map(|h| recency_bonus(h.last_visited_ms, current_ms))
@@ -948,7 +994,7 @@ impl PlacesStore {
                     let recency = recency_bonus(h.last_visited_ms, current_ms);
                     let freq = ((h.visit_count as f64).ln_1p() * 90.0) as i64;
                     let total = match_score + recency + freq;
-                    let is_bm = self.is_bookmarked(&h.url);
+                    let is_bm = bookmarked_keys.contains(&key);
                     scored.push((
                         key,
                         AutocompleteSuggestion {
@@ -973,7 +1019,7 @@ impl PlacesStore {
                 }
                 if let Some(match_score) = score_match(&tab.title, &tab.url, &raw_lower, &tokens) {
                     let key = normalize_url_key(&tab.url);
-                    let is_bm = self.is_bookmarked(&tab.url);
+                    let is_bm = bookmarked_keys.contains(&key);
                     let total = match_score + 320;
                     scored.push((
                         key,
@@ -1198,12 +1244,22 @@ pub fn normalize_url_key(url: &str) -> String {
         return String::new();
     }
     // Strip trailing slash only when there is no query/fragment
-    let stripped = if !trimmed.contains('?') && !trimmed.contains('#') {
+    strip_normalized_url(trimmed).to_ascii_lowercase()
+}
+
+#[inline]
+fn strip_normalized_url(url: &str) -> &str {
+    let trimmed = url.trim();
+    if !trimmed.contains('?') && !trimmed.contains('#') {
         trimmed.trim_end_matches('/')
     } else {
         trimmed
-    };
-    stripped.to_ascii_lowercase()
+    }
+}
+
+#[inline]
+fn normalized_url_eq(a: &str, b: &str) -> bool {
+    strip_normalized_url(a).eq_ignore_ascii_case(strip_normalized_url(b))
 }
 
 fn clean_title_or_host(title: &str, url: &str) -> String {
@@ -1317,14 +1373,14 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
+fn atomic_write_json_compact<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(value)
+    let bytes = serde_json::to_vec(value)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json)?;
+    fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)?;
     Ok(())
 }
@@ -1393,6 +1449,8 @@ mod tests {
         assert!(store.record_visit_at("https://github.com/rust-lang/rust", "github.com/rust-lang/rust", t0));
         // Rapid duplicate within 2s (e.g. PageLoad::Finished after Navigation) does not double count
         assert!(store.record_visit_at("https://github.com/rust-lang/rust", "GitHub - rust-lang/rust", t0 + 2_000));
+        // Exact same rapid event again with unchanged title/url is a no-op (avoids redundant disk save)
+        assert!(!store.record_visit_at("https://github.com/rust-lang/rust", "GitHub - rust-lang/rust", t0 + 2_500));
         assert_eq!(store.history.len(), 1);
         assert_eq!(store.history[0].visit_count, 1);
         assert_eq!(store.history[0].title, "GitHub - rust-lang/rust");

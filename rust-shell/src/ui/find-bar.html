@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rechercher dans la page — Chromanion</title>
+<style>
+  :root {
+    --bg-elevated: #ffffff;
+    --bg-subtle: #f1f3f6;
+    --bg-hover: rgba(20, 22, 26, 0.06);
+    --bg-active: rgba(20, 22, 26, 0.11);
+    --border: rgba(20, 22, 26, 0.09);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #6b7080;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --accent-border: rgba(37, 99, 235, 0.34);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, 0.10);
+    --radius-xs: 5px;
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-elevated: #1e2026;
+    --bg-subtle: #17191e;
+    --bg-hover: rgba(244, 245, 248, 0.075);
+    --bg-active: rgba(244, 245, 248, 0.13);
+    --border: rgba(244, 245, 248, 0.09);
+    --border-strong: rgba(244, 245, 248, 0.18);
+    --text: #ededf0;
+    --text-muted: #9da1ae;
+    --text-faint: #818694;
+    --accent: #60a5fa;
+    --accent-soft: rgba(96, 165, 250, 0.15);
+    --accent-border: rgba(96, 165, 250, 0.38);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+  }
+
+  html[data-private="true"] {
+    --bg-elevated: #1f1c2b;
+    --bg-subtle: #181522;
+    --bg-hover: rgba(214, 206, 250, 0.08);
+    --bg-active: rgba(214, 206, 250, 0.14);
+    --border: rgba(214, 206, 250, 0.11);
+    --border-strong: rgba(214, 206, 250, 0.22);
+    --text: #efedf7;
+    --text-muted: #a8a0c4;
+    --text-faint: #8c83ab;
+    --accent: #9d86f5;
+    --accent-soft: rgba(157, 134, 245, 0.18);
+    --accent-border: rgba(157, 134, 245, 0.42);
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    line-height: 1.2;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #find-surface {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 7px 0 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    transition: border-color 120ms var(--ease-out);
+  }
+
+  #find-surface:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  }
+
+  #find-surface.no-match {
+    border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong));
+  }
+
+  .find-lead-icon {
+    color: var(--text-faint);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-right: 2px;
+  }
+
+  #find-input {
+    flex: 1;
+    min-width: 80px;
+    height: 28px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    padding: 0 4px;
+    caret-color: var(--accent);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  #find-input::placeholder {
+    color: var(--text-faint);
+  }
+
+  #find-input::selection {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  #find-count {
+    flex-shrink: 0;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
+    min-width: 0;
+    white-space: nowrap;
+    transition: color 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+
+  #find-count:empty {
+    display: none;
+  }
+
+  #find-count.no-match {
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
+
+  .find-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    flex-shrink: 0;
+    margin: 0 2px;
+  }
+
+  .find-btn {
+    width: 26px;
+    height: 26px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    transition: background 100ms var(--ease-out), color 100ms var(--ease-out), border-color 100ms var(--ease-out);
+  }
+
+  .find-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .find-btn:active:not(:disabled) {
+    background: var(--bg-active);
+  }
+
+  .find-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: -1px;
+  }
+
+  .find-btn:disabled {
+    opacity: 0.34;
+    cursor: default;
+  }
+
+  .find-btn[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .find-btn[aria-pressed="true"]:hover {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+
+  .find-btn-close:hover {
+    color: var(--text);
+  }
+
+  svg.icon {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  svg.icon-word {
+    width: 15px;
+    height: 15px;
+  }
+
+  @keyframes find-nudge {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-2px); }
+    75% { transform: translateX(2px); }
+  }
+
+  #find-count.shake {
+    animation: find-nudge 180ms var(--ease-out);
+  }
+</style>
+</head>
+<body>
+<div id="find-surface" role="search" aria-label="Rechercher dans la page">
+  <span class="find-lead-icon" aria-hidden="true">
+    <svg class="icon" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="7"/>
+      <path d="m20 20-3.5-3.5"/>
+    </svg>
+  </span>
+  <input
+    id="find-input"
+    type="text"
+    autocomplete="off"
+    autocorrect="off"
+    spellcheck="false"
+    placeholder="Rechercher dans la page…"
+    aria-label="Terme à rechercher dans la page"
+  />
+  <span id="find-count" aria-live="polite" aria-atomic="true"></span>
+  <span class="find-divider" aria-hidden="true"></span>
+  <button
+    type="button"
+    id="btn-case"
+    class="find-btn"
+    aria-pressed="false"
+    title="Respecter la casse (Alt+C)"
+    aria-label="Respecter la casse"
+  >Aa</button>
+  <button
+    type="button"
+    id="btn-word"
+    class="find-btn"
+    aria-pressed="false"
+    title="Mot entier uniquement (Alt+W)"
+    aria-label="Mot entier uniquement"
+  >
+    <svg class="icon icon-word" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 17v2h16v-2"/>
+      <path d="M7 14 10.5 6h1L15 14"/>
+      <path d="M8.4 11.2h5.2"/>
+    </svg>
+  </button>
+  <span class="find-divider" aria-hidden="true"></span>
+  <button
+    type="button"
+    id="btn-prev"
+    class="find-btn"
+    disabled
+    title="Occurrence précédente (Maj+Entrée ou Maj+F3)"
+    aria-label="Occurrence précédente"
+  >
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <polyline points="18 15 12 9 6 15"/>
+    </svg>
+  </button>
+  <button
+    type="button"
+    id="btn-next"
+    class="find-btn"
+    disabled
+    title="Occurrence suivante (Entrée ou F3)"
+    aria-label="Occurrence suivante"
+  >
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <polyline points="6 9 12 15 18 9"/>
+    </svg>
+  </button>
+  <button
+    type="button"
+    id="btn-close"
+    class="find-btn find-btn-close"
+    title="Fermer la recherche (Échap)"
+    aria-label="Fermer la recherche"
+  >
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </svg>
+  </button>
+</div>
+<script>
+(() => {
+  const surface = document.getElementById("find-surface");
+  const input = document.getElementById("find-input");
+  const countEl = document.getElementById("find-count");
+  const btnCase = document.getElementById("btn-case");
+  const btnWord = document.getElementById("btn-word");
+  const btnPrev = document.getElementById("btn-prev");
+  const btnNext = document.getElementById("btn-next");
+  const btnClose = document.getElementById("btn-close");
+
+  let caseSensitive = false;
+  let wholeWord = false;
+  let lastQuery = "";
+  let matchCount = 0;
+  let isComposing = false;
+  let debounceTimer = null;
+
+  function send(payload) {
+    try {
+      window.ipc.postMessage(JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function dispatchQuery(immediate) {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    const q = input.value;
+    lastQuery = q;
+    const fire = () => {
+      send({
+        cmd: "find_in_page_query",
+        query: q,
+        case_sensitive: caseSensitive,
+        whole_word: wholeWord,
+      });
+    };
+    if (immediate || q.length === 0) {
+      fire();
+    } else {
+      debounceTimer = setTimeout(fire, 35);
+    }
+  }
+
+  function triggerNoMatchNudge() {
+    if (!input.value) return;
+    countEl.classList.remove("shake");
+    void countEl.offsetWidth;
+    countEl.classList.add("shake");
+  }
+
+  input.addEventListener("compositionstart", () => {
+    isComposing = true;
+  });
+
+  input.addEventListener("compositionend", () => {
+    isComposing = false;
+    dispatchQuery(true);
+  });
+
+  input.addEventListener("input", () => {
+    if (isComposing) return;
+    dispatchQuery(false);
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!input.value) return;
+      if (matchCount === 0) {
+        triggerNoMatchNudge();
+        return;
+      }
+      send({ cmd: e.shiftKey ? "find_in_page_prev" : "find_in_page_next" });
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_find_bar" });
+      return;
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.altKey) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_find_bar" });
+      return;
+    }
+    if (e.key === "F3" && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (input.value && matchCount > 0) {
+        send({ cmd: e.shiftKey ? "find_in_page_prev" : "find_in_page_next" });
+      } else if (input.value) {
+        triggerNoMatchNudge();
+      }
+      return;
+    }
+    if (e.ctrlKey && !e.altKey) {
+      const k = (e.key || "").toLowerCase();
+      if (k === "f" && !e.shiftKey) {
+        e.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      if (k === "g") {
+        e.preventDefault();
+        if (input.value && matchCount > 0) {
+          send({ cmd: e.shiftKey ? "find_in_page_prev" : "find_in_page_next" });
+        } else if (input.value) {
+          triggerNoMatchNudge();
+        }
+        return;
+      }
+    }
+    if (e.altKey && !e.ctrlKey && !e.shiftKey) {
+      const k = (e.key || "").toLowerCase();
+      if (k === "c") {
+        e.preventDefault();
+        toggleCase();
+        return;
+      }
+      if (k === "w") {
+        e.preventDefault();
+        toggleWord();
+        return;
+      }
+    }
+  });
+
+  function toggleCase() {
+    caseSensitive = !caseSensitive;
+    btnCase.setAttribute("aria-pressed", caseSensitive ? "true" : "false");
+    dispatchQuery(true);
+    input.focus();
+  }
+
+  function toggleWord() {
+    wholeWord = !wholeWord;
+    btnWord.setAttribute("aria-pressed", wholeWord ? "true" : "false");
+    dispatchQuery(true);
+    input.focus();
+  }
+
+  btnCase.addEventListener("click", toggleCase);
+  btnWord.addEventListener("click", toggleWord);
+
+  btnPrev.addEventListener("click", () => {
+    if (matchCount > 0) send({ cmd: "find_in_page_prev" });
+    input.focus();
+  });
+
+  btnNext.addEventListener("click", () => {
+    if (matchCount > 0) send({ cmd: "find_in_page_next" });
+    input.focus();
+  });
+
+  btnClose.addEventListener("click", () => {
+    send({ cmd: "close_find_bar" });
+  });
+
+  window.__chromanionFindRender = (st) => {
+    if (!st) return;
+    const html = document.documentElement;
+    html.dataset.theme = st.effective_theme || "dark";
+    html.dataset.private = st.is_private ? "true" : "false";
+    if (st.accent) {
+      html.style.setProperty("--accent", st.accent);
+      html.style.setProperty("--accent-soft", `color-mix(in srgb, ${st.accent} 16%, transparent)`);
+      html.style.setProperty("--accent-border", `color-mix(in srgb, ${st.accent} 42%, transparent)`);
+    }
+
+    if (typeof st.case_sensitive === "boolean") {
+      caseSensitive = st.case_sensitive;
+      btnCase.setAttribute("aria-pressed", caseSensitive ? "true" : "false");
+    }
+    if (typeof st.whole_word === "boolean") {
+      wholeWord = st.whole_word;
+      btnWord.setAttribute("aria-pressed", wholeWord ? "true" : "false");
+    }
+    if (typeof st.query === "string" && (st.sync_input || document.activeElement !== input)) {
+      if (input.value !== st.query) {
+        input.value = st.query;
+      }
+      lastQuery = st.query;
+    }
+
+    const q = input.value || (typeof st.query === "string" ? st.query : "");
+    matchCount = Number(st.match_count || 0);
+    const activeMatch = Number(st.active_match || 0);
+    const hasQuery = q.length > 0;
+    const isNoMatch = hasQuery && matchCount === 0 && !st.pending;
+
+    if (!hasQuery) {
+      countEl.textContent = "";
+      countEl.classList.remove("no-match");
+      surface.classList.remove("no-match");
+    } else if (st.pending) {
+      countEl.textContent = "…";
+      countEl.classList.remove("no-match");
+      surface.classList.remove("no-match");
+    } else {
+      countEl.textContent = `${activeMatch} / ${matchCount}`;
+      countEl.classList.toggle("no-match", isNoMatch);
+      surface.classList.toggle("no-match", isNoMatch);
+    }
+
+    const canStep = hasQuery && matchCount > 0;
+    btnPrev.disabled = !canStep;
+    btnNext.disabled = !canStep;
+
+    if (st.focus_input) {
+      requestAnimationFrame(() => {
+        input.focus();
+        if (st.select_all) {
+          input.select();
+        }
+      });
+    }
+  };
+
+  send({ cmd: "find_bar_ready" });
+})();
+</script>
+</body>
+</html>

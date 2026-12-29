@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use ureq::ResponseExt;
@@ -174,6 +174,11 @@ struct FaviconIndexFile {
     origins: HashMap<String, String>,
 }
 
+#[derive(Serialize)]
+struct FaviconIndexFileRef<'a> {
+    origins: &'a HashMap<String, String>,
+}
+
 /// Local PNG favicon cache backed by `<data_dir>/favicons/`.
 ///
 /// - Normal windows persist icons to disk so deferred tabs, bookmarks, history, and
@@ -184,6 +189,7 @@ pub struct FaviconStore {
     dir: PathBuf,
     index_path: PathBuf,
     origin_to_key: HashMap<String, String>,
+    known_disk_keys: HashSet<String>,
     cache: HashMap<String, Vec<u8>>,
     private_origin_to_key: HashMap<String, String>,
     private_cache: HashMap<String, Vec<u8>>,
@@ -193,21 +199,33 @@ impl FaviconStore {
     pub fn load(data_dir: &Path) -> Self {
         let dir = data_dir.join("favicons");
         let index_path = dir.join("index.json");
+        let mut known_disk_keys = HashSet::new();
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if let Some(stem) = name.strip_suffix(".png") {
+                        if is_valid_favicon_key(stem) {
+                            known_disk_keys.insert(stem.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
         let mut origin_to_key = fs::read_to_string(&index_path)
             .ok()
             .and_then(|raw| serde_json::from_str::<FaviconIndexFile>(&raw).ok())
             .map(|f| f.origins)
             .unwrap_or_default();
 
-        // Keep only valid keys whose PNG file still exists on disk.
-        origin_to_key.retain(|_, key| {
-            is_valid_favicon_key(key) && dir.join(format!("{key}.png")).is_file()
-        });
+        // Keep only valid keys whose PNG file still exists on disk (O(1) lookup via known_disk_keys).
+        origin_to_key.retain(|_, key| is_valid_favicon_key(key) && known_disk_keys.contains(key));
 
         Self {
             dir,
             index_path,
             origin_to_key,
+            known_disk_keys,
             cache: HashMap::new(),
             private_origin_to_key: HashMap::new(),
             private_cache: HashMap::new(),
@@ -253,17 +271,21 @@ impl FaviconStore {
             eprintln!("[chromanion] failed to create favicons dir: {err}");
         } else {
             let file_path = self.dir.join(format!("{key}.png"));
+            let exists_on_disk = self.known_disk_keys.contains(&key);
             let need_write = match self.cache.get(&key) {
-                Some(prev) => prev.as_slice() != bytes.as_slice() || !file_path.exists(),
-                None => fs::read(&file_path)
-                    .map(|existing| existing != bytes)
-                    .unwrap_or(true),
+                Some(prev) => prev.as_slice() != bytes.as_slice() || !exists_on_disk,
+                None => !exists_on_disk
+                    || fs::read(&file_path)
+                        .map(|existing| existing != bytes)
+                        .unwrap_or(true),
             };
             if need_write {
                 let tmp = self.dir.join(format!("{key}.png.tmp"));
-                if fs::write(&tmp, &bytes).is_ok() {
-                    let _ = fs::rename(&tmp, &file_path);
+                if fs::write(&tmp, &bytes).is_ok() && fs::rename(&tmp, &file_path).is_ok() {
+                    self.known_disk_keys.insert(key.clone());
                 }
+            } else {
+                self.known_disk_keys.insert(key.clone());
             }
         }
 
@@ -312,7 +334,7 @@ impl FaviconStore {
         if include_private && self.private_cache.contains_key(key) {
             return true;
         }
-        self.cache.contains_key(key) || self.dir.join(format!("{key}.png")).is_file()
+        self.cache.contains_key(key) || self.known_disk_keys.contains(key)
     }
 
     pub fn read_favicon(&self, key: &str, include_private: bool) -> Option<(&'static str, Vec<u8>)> {
@@ -332,6 +354,9 @@ impl FaviconStore {
         }
         if let Some(bytes) = self.cache.get(key) {
             return Some(bytes.clone());
+        }
+        if !self.known_disk_keys.contains(key) {
+            return None;
         }
         let path = self.dir.join(format!("{key}.png"));
         let bytes = fs::read(path).ok()?;
@@ -393,6 +418,7 @@ impl FaviconStore {
     pub fn clear_all(&mut self) -> usize {
         let count = self.origin_to_key.len().max(self.cache.len());
         self.origin_to_key.clear();
+        self.known_disk_keys.clear();
         self.cache.clear();
         self.private_origin_to_key.clear();
         self.private_cache.clear();
@@ -404,10 +430,10 @@ impl FaviconStore {
 
     fn save_index(&self) {
         let _ = fs::create_dir_all(&self.dir);
-        let payload = FaviconIndexFile {
-            origins: self.origin_to_key.clone(),
+        let payload = FaviconIndexFileRef {
+            origins: &self.origin_to_key,
         };
-        if let Ok(json) = serde_json::to_string_pretty(&payload) {
+        if let Ok(json) = serde_json::to_vec(&payload) {
             let tmp = self.index_path.with_extension("json.tmp");
             if fs::write(&tmp, json).is_ok() {
                 let _ = fs::rename(&tmp, &self.index_path);
@@ -875,14 +901,20 @@ mod tests {
         }
 
         // Reload from disk: normal icon persists, private icon never touched disk
-        let reloaded = FaviconStore::load(&tmp);
+        let mut reloaded = FaviconStore::load(&tmp);
         let key = reloaded
             .lookup_key_for_url("https://example.com/any", false)
             .expect("persisted origin key");
+        assert!(reloaded.has_key(&key, false));
         assert_eq!(reloaded.read_png(&key, false).as_deref(), Some(png.as_slice()));
         assert!(reloaded
             .lookup_key_for_url("https://secret.example/x", true)
             .is_none());
+
+        // Clearing removes in-memory known_disk_keys as well
+        reloaded.clear_all();
+        assert!(!reloaded.has_key(&key, false));
+        assert!(reloaded.read_png(&key, false).is_none());
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -1,0 +1,250 @@
+<!-- TOP-EDGE RESIZE STRIP (hidden when maximized so y=0 hits controls directly) -->
+<div id="win-resize-top" aria-hidden="true">
+  <div class="win-resize-nw" data-resize="nw"></div>
+  <div class="win-resize-n" data-resize="n"></div>
+  <div class="win-resize-ne" data-resize="ne"></div>
+</div>
+<div id="shell">
+  <!-- WORKSPACE ICON RAIL (Opera GX style, when workspace_display === "sidebar") -->
+  <nav id="ws-rail" aria-label="Barre latérale des espaces">
+    <button id="ws-rail-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
+    <div class="ws-rail-brand-divider" aria-hidden="true"></div>
+    <div id="ws-rail-list" class="ws-rail-list">
+      <div id="ws-rail-indicator" class="ws-rail-indicator" aria-hidden="true"></div>
+    </div>
+    <div class="ws-rail-divider"></div>
+    <button id="ws-rail-add-btn" class="ws-rail-action" title="Nouvel espace" aria-label="Nouvel espace">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <div class="ws-rail-spacer"></div>
+    <button id="ws-rail-manage-btn" class="ws-rail-action" title="Gérer les espaces" aria-label="Gérer les espaces">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+    </button>
+    <button id="ws-rail-mode-btn" class="ws-rail-action" title="Revenir au sélecteur compact d'espaces" aria-label="Revenir au sélecteur compact d'espaces">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+  </nav>
+
+  <!-- TOP STRIP (Top Layout only — integrated window titlebar & tabs) -->
+  <div id="topstrip" data-drag-region="true">
+    <button id="top-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
+    <button id="top-ws-btn" class="top-ws-btn" title="Espaces">
+      <span class="ws-dot" id="top-ws-dot"></span>
+      <span class="ws-icon" id="top-ws-icon">🌐</span>
+      <span class="ws-name" id="top-ws-name">Espace principal</span>
+      <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div id="top-ws-drop-bar" class="top-ws-drop-bar"></div>
+    <div id="top-tabs-track" class="top-tabs-track" data-drag-region="true">
+      <div id="top-tabs-scroll" class="top-tabs-scroll" role="tablist">
+        <div id="top-tab-indicator" class="sliding-top-indicator" aria-hidden="true"></div>
+      </div>
+      <button id="top-new-tab-btn" class="icon-btn top-new-tab-btn" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <div id="top-drag-spacer" class="top-drag-spacer" data-drag-region="true"></div>
+    </div>
+    <div id="top-win-controls" class="win-controls" aria-label="Contrôles de fenêtre">
+      <button type="button" class="win-btn win-min" data-win-action="minimize" title="Réduire" aria-label="Réduire">
+        <svg viewBox="0 0 10 10"><path d="M1 5h8" shape-rendering="crispEdges"/></svg>
+      </button>
+      <button type="button" class="win-btn win-max" data-win-action="maximize" title="Agrandir" aria-label="Agrandir">
+        <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="0.6"/></svg>
+      </button>
+      <button type="button" class="win-btn win-close" data-win-action="close" title="Fermer" aria-label="Fermer">
+        <svg viewBox="0 0 10 10"><path d="M1.5 1.5 8.5 8.5M8.5 1.5l-7 7"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- SIDEBAR (Left / Right Layouts) -->
+  <aside id="sidebar" aria-label="Espaces et onglets">
+    <div class="sidebar-top" data-drag-region="true">
+      <button id="sb-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+        <img src="/logo.png" alt="Chromanion" />
+      </button>
+      <button id="sidebar-ws-btn" class="ws-selector" title="Changer d'espace" aria-expanded="false">
+        <span class="ws-dot" id="sb-ws-dot"></span>
+        <span class="ws-icon" id="sb-ws-icon">🌐</span>
+        <span class="ws-name" id="sb-ws-name">Espace principal</span>
+        <span class="ws-count" id="sb-ws-count">1</span>
+        <svg class="icon icon-xs ws-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button id="sidebar-ws-heading" class="sidebar-ws-heading" title="Personnaliser l'espace actif">
+        <span class="ws-dot" id="sb-ws-heading-dot"></span>
+        <span class="ws-name" id="sb-ws-heading-name">Espace principal</span>
+        <span class="ws-count" id="sb-ws-heading-count">1</span>
+      </button>
+      <button id="collapse-btn" class="icon-btn" title="Replier / déplier la barre (Ctrl+B)" aria-label="Replier la barre latérale">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+    </div>
+
+    <div id="ws-inline-wrap" class="ws-inline-wrap">
+      <div id="ws-inline-panel" class="ws-inline-panel"></div>
+    </div>
+    <div id="sidebar-ws-drop-bar" class="ws-drop-bar"></div>
+    <div id="sidebar-pinned" class="pinned-grid" aria-label="Onglets épinglés"></div>
+    <div id="sidebar-tabs" class="tabs-list" role="tablist">
+      <div id="sidebar-tab-indicator" class="sliding-rail-indicator" aria-hidden="true"></div>
+    </div>
+
+    <button id="sidebar-new-tab-btn" class="new-tab-btn" title="Nouvel onglet (Ctrl+T)">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Nouvel onglet</span>
+      <span class="nt-kbd-hint">Ctrl+T</span>
+    </button>
+
+    <div class="sidebar-footer">
+      <div class="ram-row">
+        <button id="sidebar-ram-btn" class="ram-pill" title="Ressources et économiseur de mémoire">
+          <span class="ram-pill-dot"></span>
+          <span class="ram-pill-text" id="sidebar-ram-text">0 actif · 0 en veille</span>
+        </button>
+        <button id="sidebar-sleep-btn" class="ram-sleep-btn" title="Mettre en veille les onglets inactifs" aria-label="Mettre en veille les onglets inactifs">
+          <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-dock">
+        <button id="sb-btn-palette" class="dock-btn" title="Palette de commandes (Ctrl+K)" aria-label="Palette de commandes">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button id="sb-btn-bookmarks" class="dock-btn" title="Favoris (Ctrl+Shift+O)" aria-label="Favoris">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </button>
+        <button id="sb-btn-history" class="dock-btn" title="Historique (Ctrl+H)" aria-label="Historique">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+        </button>
+        <button id="sb-btn-downloads" class="dock-btn" title="Téléchargements (Ctrl+J)" aria-label="Téléchargements">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span id="sb-dl-badge" class="dl-badge"></span>
+        </button>
+        <button id="sb-btn-passwords" class="dock-btn" title="Mots de passe &amp; Saisie auto" aria-label="Mots de passe">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+        </button>
+        <button id="sb-btn-extensions" class="dock-btn" title="Extensions" aria-label="Extensions">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+        </button>
+        <button id="sb-btn-settings" class="dock-btn" title="Paramètres" aria-label="Paramètres">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ULTRA-CLEAN TOOLBAR (acts as integrated titlebar in Left / Right layouts) -->
+  <header id="toolbar" data-drag-region="true">
+    <button id="tb-brand-btn" class="brand-menu-btn" title="Menu Chromanion — Paramètres, disposition, fenêtres" aria-label="Menu Chromanion" aria-haspopup="menu" aria-expanded="false">
+      <img src="/logo.png" alt="Chromanion" />
+    </button>
+    <div class="nav-group">
+      <button id="btn-back" class="icon-btn" title="Précédent (Alt+←)" aria-label="Précédent">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <button id="btn-forward" class="icon-btn" title="Suivant (Alt+→)" aria-label="Suivant">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <button id="btn-reload" class="icon-btn" title="Actualiser (Ctrl+R)" aria-label="Actualiser">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <button id="btn-home" class="icon-btn" title="Page d'accueil (Alt+Origine)" aria-label="Accueil">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      </button>
+    </div>
+
+    <div class="omnibox-wrap" data-drag-region="true">
+      <form id="omnibox-form" class="omnibox-form">
+        <button id="btn-site-info" type="button" class="omnibox-site-btn" title="Informations sur le site, certificat HTTPS, cookies et permissions" aria-label="Informations sur le site">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <div id="omnibox-keyword-chip" class="omnibox-kw-chip" hidden>
+          <span id="omnibox-keyword-chip-tag" class="omnibox-kw-chip-tag"></span>
+          <span id="omnibox-keyword-chip-name" class="omnibox-kw-chip-name"></span>
+          <button id="omnibox-keyword-chip-clear" type="button" class="omnibox-kw-chip-x" title="Quitter la recherche sur ce site (Retour arrière)" aria-label="Quitter la recherche sur ce site">×</button>
+        </div>
+        <input id="omnibox-input" class="omnibox-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Rechercher ou saisir une adresse…" aria-label="Barre d'adresse" />
+        <button id="btn-popup-blocked" type="button" class="omnibox-pill-btn warn" title="Pop-up bloqué — cliquer pour l'ouvrir dans un onglet">
+          Pop-up bloqué
+        </button>
+        <button id="btn-password-save-pill" type="button" class="omnibox-pill-btn accent" title="Enregistrer ou mettre à jour cet identifiant dans Chromanion">
+          Enregistrer le mot de passe
+        </button>
+        <button id="btn-omnibox-passwords" type="button" class="omnibox-key-btn" title="Identifiants et saisie automatique pour ce site" aria-label="Mots de passe pour ce site">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          <span id="omnibox-key-badge" class="omnibox-key-badge" hidden></span>
+        </button>
+        <button id="btn-zoom-pill" type="button" class="omnibox-pill-btn" title="Zoom de l'onglet — cliquer pour réinitialiser (Ctrl+0)">
+          100 %
+        </button>
+        <button id="btn-adblock-shield" type="button" class="omnibox-shield-btn" title="Bloqueur de pubs & trackers natif" aria-label="Bloqueur de pubs et trackers">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>
+          <span id="omnibox-shield-badge" class="omnibox-shield-badge" hidden></span>
+        </button>
+        <button id="btn-bookmark-star" type="button" class="omnibox-star-btn" title="Ajouter aux favoris (Ctrl+D)" aria-label="Favori">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </button>
+        <button id="btn-store-install" type="button" class="store-install-btn" title="Installer cette extension dans Chromanion">
+          Ajouter à Chromanion
+        </button>
+      </form>
+    </div>
+
+    <div class="toolbar-right">
+      <span id="private-pill" class="private-pill" title="Fenêtre de navigation privée isolée (InPrivate)">
+        <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>
+        <span id="private-pill-label">Privé</span>
+      </span>
+      <button id="btn-split-view" class="icon-btn" title="Vue scindée & gabarits (Ctrl+Shift+S)" aria-label="Vue scindée et gabarits">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+        <span id="split-btn-badge" class="split-btn-badge">2</span>
+      </button>
+      <button id="btn-windows" class="win-chip" title="Fenêtres ouvertes" aria-label="Fenêtres ouvertes">
+        <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="12" rx="2"/><path d="M7 9h14v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9Z"/></svg>
+        <span id="win-count-label">1</span>
+      </button>
+      <div id="ext-strip" class="ext-strip"></div>
+      <button id="btn-ext-puzzle" class="icon-btn ext-puzzle-btn" title="Extensions (épingler / ouvrir)" aria-label="Extensions">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+      </button>
+      <button id="btn-downloads-toolbar" class="icon-btn" title="Téléchargements (Ctrl+J)" aria-label="Téléchargements">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+        <span id="tb-dl-badge" class="dl-badge"></span>
+      </button>
+      <button id="btn-pip-toolbar" class="icon-btn" title="Picture-in-Picture (Alt+P)" aria-label="Picture-in-Picture">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1.2" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button id="btn-media-hub" class="icon-btn" title="Médias en cours (Alt+Shift+M)" aria-label="Contrôleur média global" aria-haspopup="dialog" aria-expanded="false">
+        <svg class="icon icon-sm media-icon-static" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span class="media-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span id="media-btn-badge" class="media-btn-badge"></span>
+      </button>
+      <div id="screenshot-toast-pill" class="screenshot-toast-pill" role="status" aria-live="polite"></div>
+      <button id="btn-screenshot-toolbar" class="icon-btn" title="Capture d'écran — zone, fenêtre visible, page complète (Ctrl+Shift+X)" aria-label="Capture d'écran">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      </button>
+    </div>
+
+    <div id="tb-win-controls" class="win-controls" aria-label="Contrôles de fenêtre">
+      <button type="button" class="win-btn win-min" data-win-action="minimize" title="Réduire" aria-label="Réduire">
+        <svg viewBox="0 0 10 10"><path d="M1 5h8" shape-rendering="crispEdges"/></svg>
+      </button>
+      <button type="button" class="win-btn win-max" data-win-action="maximize" title="Agrandir" aria-label="Agrandir">
+        <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="0.6"/></svg>
+      </button>
+      <button type="button" class="win-btn win-close" data-win-action="close" title="Fermer" aria-label="Fermer">
+        <svg viewBox="0 0 10 10"><path d="M1.5 1.5 8.5 8.5M8.5 1.5l-7 7"/></svg>
+      </button>
+    </div>
+    <div id="toolbar-progress" class="toolbar-progress" aria-hidden="true">
+      <div id="toolbar-progress-bar" class="toolbar-progress-bar"></div>
+    </div>
+  </header>
+
+  <!-- OPTIONAL BOOKMARKS BAR (Ctrl+Shift+B) -->
+  <nav id="bookmarks-bar" aria-label="Barre de favoris"></nav>
+

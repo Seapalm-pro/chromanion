@@ -1,0 +1,348 @@
+  :root {
+    /* Exact geometry synced with rust-shell/src/main.rs */
+    --sidebar-w: 256px;
+    --sidebar-collapsed-w: 56px;
+    --ws-rail-w: 48px;
+    --toolbar-h: 42px;
+    --top-strip-h: 40px;
+    --top-bar-h: 40px;
+    --bm-bar-h: 30px;
+
+    /* Palette — Light (Alabaster & Graphite Ink) */
+    --bg: #f4f4f6;
+    --bg-surface: #f7f8fa;
+    --bg-elevated: #ffffff;
+    --card-bg: #ffffff;
+    --card-inset: #f2f3f6;
+    --bg-subtle: #ebedf0;
+    --bg-hover: rgba(20, 22, 26, 0.05);
+    --bg-active: rgba(20, 22, 26, 0.09);
+    --border: rgba(20, 22, 26, 0.085);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #666b78;
+    --input-bg: #ebedf0;
+    --input-bg-focus: #ffffff;
+    --primary-bg: #181a1f;
+    --primary-text: #ffffff;
+    --shadow-sm: 0 1px 2px rgba(15, 17, 21, 0.06), 0 0 0 1px rgba(15, 17, 21, 0.06);
+    --shadow: 0 18px 40px -10px rgba(15, 17, 21, 0.16), 0 4px 12px -2px rgba(15, 17, 21, 0.06), 0 0 0 1px rgba(15, 17, 21, 0.08);
+    --overlay-bg: rgba(15, 17, 21, 0.30);
+
+    /* Refined workspace accents (light — distinct perceptual steps) */
+    --ws-blue: #2563eb;
+    --ws-indigo: #4f46e5;
+    --ws-purple: #7c3aed;
+    --ws-fuchsia: #c026d3;
+    --ws-pink: #db2777;
+    --ws-rose: #e11d48;
+    --ws-red: #dc2626;
+    --ws-orange: #ea580c;
+    --ws-amber: #d97706;
+    --ws-yellow: #eab308;
+    --ws-lime: #65a30d;
+    --ws-green: #16a34a;
+    --ws-emerald: #059669;
+    --ws-teal: #0d9488;
+    --ws-cyan: #0284c7;
+    --ws-slate: #64748b;
+
+    --accent: var(--ws-blue);
+
+    /* Radii & Typography */
+    --radius-xs: 5px;
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-fast: 110ms;
+    --dur-mid: 190ms;
+    --dur-slow: 250ms;
+  }
+
+  html[data-theme="dark"] {
+    --bg: #111215;
+    --bg-surface: #141519;
+    --bg-elevated: #1e2026;
+    --card-bg: #1a1c21;
+    --card-inset: #15171c;
+    --bg-subtle: #191b20;
+    --bg-hover: rgba(244, 245, 248, 0.055);
+    --bg-active: rgba(244, 245, 248, 0.095);
+    --border: rgba(244, 245, 248, 0.075);
+    --border-strong: rgba(244, 245, 248, 0.15);
+    --text: #ededf0;
+    --text-muted: #989ca8;
+    --text-faint: #818694;
+    --input-bg: #191b20;
+    --input-bg-focus: #21242b;
+    --primary-bg: #ededf0;
+    --primary-text: #111215;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.065);
+    --shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --overlay-bg: rgba(5, 6, 8, 0.56);
+
+    --ws-blue: #60a5fa;
+    --ws-indigo: #818cf8;
+    --ws-purple: #a78bfa;
+    --ws-fuchsia: #e879f9;
+    --ws-pink: #f472b6;
+    --ws-rose: #fb7185;
+    --ws-red: #f87171;
+    --ws-orange: #fb923c;
+    --ws-amber: #f59e0b;
+    --ws-yellow: #fde047;
+    --ws-lime: #a3e635;
+    --ws-green: #4ade80;
+    --ws-emerald: #10b981;
+    --ws-teal: #14b8a6;
+    --ws-cyan: #38bdf8;
+    --ws-slate: #94a3b8;
+  }
+
+  html[data-private="true"] {
+    --bg: #111017;
+    --bg-surface: #14121d;
+    --bg-elevated: #1f1c2b;
+    --card-bg: #1b1826;
+    --card-inset: #161320;
+    --bg-subtle: #1a1724;
+    --bg-hover: rgba(214, 206, 250, 0.065);
+    --bg-active: rgba(214, 206, 250, 0.115);
+    --border: rgba(214, 206, 250, 0.085);
+    --border-strong: rgba(214, 206, 250, 0.17);
+    --text: #efedf7;
+    --text-muted: #a49cc0;
+    --text-faint: #8980a8;
+    --input-bg: #1a1726;
+    --input-bg-focus: #231f31;
+    --primary-bg: #efedf7;
+    --primary-text: #111017;
+    --accent: #9d86f5;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--text);
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button, input, select {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  input, textarea {
+    caret-color: var(--accent);
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-subtle);
+    color: var(--text);
+  }
+
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-strong);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  button {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow 140ms var(--ease-out);
+  }
+
+  button:hover:where(:not(:disabled)) {
+    background: var(--bg-hover);
+  }
+
+  button:active:where(:not(:disabled)) {
+    background: var(--bg-active);
+    transform: scale(0.975);
+  }
+
+  .icon-btn:active:not(:disabled),
+  .dock-btn:active:not(:disabled),
+  .tab-mini-btn:active:not(:disabled),
+  .ext-action-btn:active:not(:disabled),
+  .ws-rail-action:active:not(:disabled),
+  .omnibox-star-btn:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  #btn-back svg,
+  #btn-forward svg {
+    transition: transform 130ms var(--ease-out);
+  }
+  #btn-back:active:not(:disabled) svg {
+    transform: translateX(-2px);
+  }
+  #btn-forward:active:not(:disabled) svg {
+    transform: translateX(2px);
+  }
+  #btn-reload svg {
+    transition: transform 320ms var(--ease-out);
+  }
+  #btn-reload.spinning svg {
+    animation: reloadSpin 420ms var(--ease-out);
+  }
+  #btn-reload.loading-spin svg {
+    animation: reloadLoop 1.05s linear infinite;
+  }
+
+  @keyframes reloadSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes reloadLoop {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes starPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+  @keyframes tabEnter {
+    from { opacity: 0; transform: translateY(-5px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes topTabEnter {
+    from { opacity: 0; transform: translateX(-6px) scale(0.97); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  @keyframes viewEnter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes sectionEnter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes dropBarIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes badgePop {
+    0% { transform: scale(0.7); opacity: 0.4; }
+    65% { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* Smooth theme / workspace accent cross-fade when toggled interactively */
+  html.theme-transitioning,
+  html.theme-transitioning #sidebar,
+  html.theme-transitioning #toolbar,
+  html.theme-transitioning #topstrip,
+  html.theme-transitioning #ws-rail,
+  html.theme-transitioning #bookmarks-bar,
+  html.theme-transitioning #content-slot,
+  html.theme-transitioning .internal-page,
+  html.theme-transitioning .page-nav,
+  html.theme-transitioning .pref-group,
+  html.theme-transitioning .omnibox-form,
+  html.theme-transitioning .ws-dot,
+  html.theme-transitioning .nt-ws-dot {
+    transition: background-color 220ms var(--ease-out), color 200ms var(--ease-out), border-color 220ms var(--ease-out);
+  }
+
+  button:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+
+  button:focus-visible, input:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  svg.icon {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  svg.icon-sm {
+    width: 13px;
+    height: 13px;
+  }
+
+  svg.icon-xs {
+    width: 11px;
+    height: 11px;
+  }
+
+  /* Unified subtle scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 99px;
+  }
+  *:hover::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+

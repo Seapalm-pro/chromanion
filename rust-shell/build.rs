@@ -1,12 +1,141 @@
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const APP_ICON_ID: u16 = 1;
 
+const SHELL_UI_ROOT: &str = "src/ui/shell";
+
 fn main() {
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
+
+    assemble_shell_ui(&out_dir);
+    embed_windows_app_icon(&out_dir);
+}
+
+/// Assemble the modular UI files under `src/ui/shell/` into `$OUT_DIR/shell.html`.
+///
+/// Supported include directives inside `src/ui/shell/index.html` (one per line):
+/// - `/* @include styles/<file>.css */`
+/// - `<!-- @include markup/<file>.html -->`
+/// - `// @include scripts/<file>.js`
+fn assemble_shell_ui(out_dir: &Path) {
+    let root = Path::new(SHELL_UI_ROOT);
+    let template_path = root.join("index.html");
+
+    println!("cargo:rerun-if-changed={}", template_path.display());
+    for sub in ["styles", "markup", "scripts"] {
+        println!("cargo:rerun-if-changed={}", root.join(sub).display());
+    }
+
+    let template = fs::read_to_string(&template_path)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", template_path.display()));
+
+    let mut assembled = String::with_capacity(1_200_000);
+    let mut included = BTreeSet::new();
+
+    for (line_no, raw_line) in template.lines().enumerate() {
+        if let Some(rel) = parse_include_directive(raw_line) {
+            validate_relative_include(rel, line_no + 1);
+            let normalized = rel.replace('\\', "/");
+            if !included.insert(normalized.clone()) {
+                panic!(
+                    "duplicate @include '{}' in {}:{}",
+                    normalized,
+                    template_path.display(),
+                    line_no + 1
+                );
+            }
+            let part_path = root.join(&normalized);
+            println!("cargo:rerun-if-changed={}", part_path.display());
+            let content = fs::read_to_string(&part_path).unwrap_or_else(|err| {
+                panic!(
+                    "failed to read included UI file '{}' ({}:{}): {err}",
+                    part_path.display(),
+                    template_path.display(),
+                    line_no + 1
+                )
+            });
+            assembled.push_str(&content);
+            if !content.ends_with('\n') {
+                assembled.push('\n');
+            }
+        } else {
+            assembled.push_str(raw_line);
+            assembled.push('\n');
+        }
+    }
+
+    verify_no_orphan_ui_files(root, &included);
+
+    let out_path = out_dir.join("shell.html");
+    fs::write(&out_path, assembled)
+        .unwrap_or_else(|err| panic!("failed to write {}: {err}", out_path.display()));
+}
+
+fn parse_include_directive(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed
+        .strip_prefix("/* @include ")
+        .and_then(|s| s.strip_suffix(" */"))
+    {
+        return Some(rest.trim());
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("<!-- @include ")
+        .and_then(|s| s.strip_suffix(" -->"))
+    {
+        return Some(rest.trim());
+    }
+    if let Some(rest) = trimmed.strip_prefix("// @include ") {
+        return Some(rest.trim());
+    }
+    None
+}
+
+fn validate_relative_include(rel: &str, line_no: usize) {
+    assert!(
+        !rel.is_empty(),
+        "empty @include directive at {SHELL_UI_ROOT}/index.html:{line_no}"
+    );
+    let path = Path::new(rel);
+    for comp in path.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => panic!(
+                "invalid @include path '{rel}' at {SHELL_UI_ROOT}/index.html:{line_no} (must be a clean relative path)"
+            ),
+        }
+    }
+}
+
+fn verify_no_orphan_ui_files(root: &Path, included: &BTreeSet<String>) {
+    for sub in ["styles", "markup", "scripts"] {
+        let dir = root.join(sub);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let rel = format!("{sub}/{name}");
+            assert!(
+                included.contains(&rel),
+                "unreferenced UI module '{SHELL_UI_ROOT}/{rel}': add an @include in {SHELL_UI_ROOT}/index.html or remove the unused file"
+            );
+        }
+    }
+}
+
+fn embed_windows_app_icon(out_dir: &Path) {
     println!("cargo:rerun-if-changed=assets/chromanion.ico");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -20,7 +149,6 @@ fn main() {
     let ico = fs::read("assets/chromanion.ico").expect("failed to read assets/chromanion.ico");
     let res = build_icon_res(&ico);
 
-    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let res_path = out_dir.join("chromanion-icon.res");
     fs::write(&res_path, res).expect("failed to write chromanion-icon.res");
 

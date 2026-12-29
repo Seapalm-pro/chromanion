@@ -382,6 +382,9 @@ pub enum ContextMenuAction {
         url: String,
         background: bool,
     },
+    OpenLinkInSplitView {
+        url: String,
+    },
     OpenLinkInWorkspace {
         url: String,
         workspace_id: u64,
@@ -404,6 +407,7 @@ pub enum ContextMenuAction {
     OpenMediaInNewTab {
         url: String,
     },
+    ToggleVideoPip,
     ToggleBookmarkPage {
         url: String,
     },
@@ -411,6 +415,11 @@ pub enum ContextMenuAction {
         url: String,
         title: String,
     },
+    InspectElement {
+        x: i32,
+        y: i32,
+    },
+    OpenScreenshotTool,
     ExtensionItemClicked {
         ext_key: String,
         menu_item_id: String,
@@ -865,6 +874,16 @@ pub fn build_custom_menu_plan(
                 },
             },
         });
+        plan.top_items.push(PlannedMenuItem {
+            label: "Ouvrir le lien dans la vue scindée".to_string(),
+            enabled: true,
+            icon_png: None,
+            kind: PlannedItemKind::Command {
+                action: ContextMenuAction::OpenLinkInSplitView {
+                    url: link_url.to_string(),
+                },
+            },
+        });
 
         // "Ouvrir le lien dans un espace" (normal windows only)
         if !is_private {
@@ -1002,6 +1021,16 @@ pub fn build_custom_menu_plan(
             });
         }
     }
+    if target.kind == ContextTargetKind::Video {
+        plan.top_items.push(PlannedMenuItem {
+            label: "Image dans l’image (Picture-in-Picture)".to_string(),
+            enabled: true,
+            icon_png: None,
+            kind: PlannedItemKind::Command {
+                action: ContextMenuAction::ToggleVideoPip,
+            },
+        });
+    }
 
     // 3. Text selection actions ("Rechercher « … » avec [Moteur]" + optional "Accéder à « … »")
     if let Some(sel) = target.selection_text.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -1078,6 +1107,14 @@ pub fn build_custom_menu_plan(
                 },
             });
         }
+        plan.bottom_items.push(PlannedMenuItem {
+            label: "Capture d’écran…".to_string(),
+            enabled: true,
+            icon_png: None,
+            kind: PlannedItemKind::Command {
+                action: ContextMenuAction::OpenScreenshotTool,
+            },
+        });
     }
 
     // 5. Chrome Extensions (`chrome.contextMenus`) — in InPrivate windows, only extensions
@@ -1467,6 +1504,47 @@ mod native {
         }
     }
 
+    /// Replaces WebView2's built-in `"inspectElement"` menu item (which would open a detached
+    /// standalone OS window) with Chromanion's own `"Inspecter"` item wired to our docked DevTools
+    /// panel at the exact right-clicked `(x, y)` coordinates.
+    fn replace_builtin_inspect_item(
+        env9: &ICoreWebView2Environment9,
+        items: &ICoreWebView2ContextMenuItemCollection,
+        click_x: i32,
+        click_y: i32,
+        on_action: &Arc<dyn Fn(ContextMenuAction) + Send + Sync>,
+    ) {
+        unsafe {
+            let mut count = 0u32;
+            if items.Count(&mut count).is_err() {
+                return;
+            }
+            for i in (0..count).rev() {
+                let Ok(it) = items.GetValueAtIndex(i) else {
+                    continue;
+                };
+                if !item_name(&it).eq_ignore_ascii_case("inspectElement") {
+                    continue;
+                }
+                let planned = PlannedMenuItem {
+                    label: "Inspecter".to_string(),
+                    enabled: true,
+                    icon_png: None,
+                    kind: PlannedItemKind::Command {
+                        action: ContextMenuAction::InspectElement {
+                            x: click_x,
+                            y: click_y,
+                        },
+                    },
+                };
+                if let Some(replacement) = create_native_item(env9, &planned, on_action) {
+                    let _ = items.RemoveValueAtIndex(i);
+                    let _ = items.InsertValueAtIndex(i, &replacement);
+                }
+            }
+        }
+    }
+
     pub fn attach_context_menu_com(
         webview: &WebView,
         tab_id: u64,
@@ -1494,6 +1572,8 @@ mod native {
                     return Ok(());
                 };
                 let target = read_target_info(&target_com);
+                let mut click_loc = windows::Win32::Foundation::POINT::default();
+                let _ = args.Location(&mut click_loc);
                 let plan = {
                     let Ok(guard) = shared.read() else {
                         return Ok(());
@@ -1502,6 +1582,7 @@ mod native {
                 };
 
                 strip_builtin_clutter(&items);
+                replace_builtin_inspect_item(&env9, &items, click_loc.x, click_loc.y, &on_action);
 
                 // Insert top items at index 0
                 if !plan.top_items.is_empty() {

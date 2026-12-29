@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Médias en cours — Chromanion</title>
+<style>
+  :root {
+    --bg-elevated: #ffffff;
+    --bg-subtle: #f1f3f6;
+    --bg-card: #f7f8fa;
+    --bg-hover: rgba(20, 22, 26, 0.06);
+    --bg-active: rgba(20, 22, 26, 0.10);
+    --border: rgba(20, 22, 26, 0.09);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #6b7080;
+    --accent: #2563eb;
+    --danger: #dc2626;
+    --danger-bg: rgba(220, 38, 38, 0.10);
+    --danger-border: rgba(220, 38, 38, 0.28);
+    --live: #ef4444;
+    --radius-xs: 5px;
+    --radius-sm: 8px;
+    --radius-md: 10px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-elevated: #1e2026;
+    --bg-subtle: #17191e;
+    --bg-card: #242730;
+    --bg-hover: rgba(244, 245, 248, 0.07);
+    --bg-active: rgba(244, 245, 248, 0.12);
+    --border: rgba(244, 245, 248, 0.085);
+    --border-strong: rgba(244, 245, 248, 0.16);
+    --text: #ededf0;
+    --text-muted: #9da1ae;
+    --text-faint: #818694;
+    --accent: #60a5fa;
+    --danger: #f87171;
+    --danger-bg: rgba(248, 113, 113, 0.12);
+    --danger-border: rgba(248, 113, 113, 0.30);
+    --live: #f87171;
+  }
+
+  html[data-private="true"] {
+    --bg-elevated: #1f1c2b;
+    --bg-subtle: #181522;
+    --bg-card: #272336;
+    --bg-hover: rgba(214, 206, 250, 0.08);
+    --bg-active: rgba(214, 206, 250, 0.14);
+    --border: rgba(214, 206, 250, 0.10);
+    --border-strong: rgba(214, 206, 250, 0.20);
+    --text: #efedf7;
+    --text-muted: #a8a0c4;
+    --text-faint: #8c83ab;
+    --accent: #9d86f5;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #surface {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    overflow: hidden;
+  }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 110ms var(--ease-out), color 110ms var(--ease-out), border-color 110ms var(--ease-out), transform 90ms var(--ease-out);
+  }
+  button:hover:not(:disabled) { background: var(--bg-hover); }
+  button:active:not(:disabled) { background: var(--bg-active); transform: scale(0.96); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+    outline-offset: -1px;
+  }
+
+  svg.icon {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.icon-sm { width: 13.5px; height: 13.5px; }
+  svg.icon-xs { width: 12px; height: 12px; }
+
+  .mh-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 11px 9px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .mh-head-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .mh-head-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .mh-count {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 0 6px;
+    height: 17px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .mh-pause-all {
+    height: 24px;
+    padding: 0 8px;
+    gap: 4px;
+    border-radius: var(--radius-xs);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+  }
+  .mh-pause-all:hover { color: var(--text); border-color: var(--border-strong); }
+
+  .mh-icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .mh-icon-btn:hover { color: var(--text); }
+
+  .mh-status {
+    margin: 8px 10px 0;
+    padding: 6px 9px;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--text);
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  .mh-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mh-card {
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
+  }
+  .mh-card.is-playing {
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  }
+  .mh-card.is-pip {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+
+  .mh-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .mh-thumb-btn {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    border-radius: 7px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    padding: 0;
+  }
+  .mh-thumb-btn:hover {
+    border-color: var(--accent);
+    background: var(--bg-subtle);
+  }
+  .mh-thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .mh-thumb-fav {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    object-fit: contain;
+    display: block;
+  }
+  .mh-thumb-fallback {
+    color: var(--accent);
+    opacity: 0.85;
+  }
+  .mh-eq-badge {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    height: 14px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(15, 17, 22, 0.78);
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 1.5px;
+    padding-bottom: 3px;
+  }
+  .mh-eq-bar {
+    width: 2px;
+    height: 4px;
+    border-radius: 1px;
+    background: var(--accent);
+    animation: mhEq 900ms ease-in-out infinite;
+  }
+  .mh-eq-bar:nth-child(2) { animation-delay: 180ms; height: 7px; }
+  .mh-eq-bar:nth-child(3) { animation-delay: 360ms; height: 5px; }
+  @keyframes mhEq {
+    0%, 100% { transform: scaleY(0.45); }
+    50% { transform: scaleY(1.2); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mh-eq-bar { animation: none; }
+  }
+
+  .mh-info-btn {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    text-align: left;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: var(--radius-xs);
+  }
+  .mh-title {
+    width: 100%;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mh-sub {
+    width: 100%;
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mh-tags {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 1px;
+  }
+  .mh-ws-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--text-faint);
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mh-ws-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .mh-pill {
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 99px;
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+  }
+  .mh-pill.pip {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  }
+  .mh-pill.live {
+    background: color-mix(in srgb, var(--live) 14%, transparent);
+    color: var(--live);
+    border: 1px solid color-mix(in srgb, var(--live) 34%, transparent);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .mh-live-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--live);
+  }
+  .mh-pill.win {
+    background: var(--bg-subtle);
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+  }
+
+  .mh-jump-btn {
+    height: 26px;
+    padding: 0 7px;
+    gap: 4px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    border: 1px solid transparent;
+    flex-shrink: 0;
+  }
+  .mh-jump-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .mh-active-badge {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-faint);
+    padding: 2px 6px;
+    border-radius: 99px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  /* Progress / seek bar */
+  .mh-progress-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mh-time {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+    min-width: 32px;
+  }
+  .mh-time.end { text-align: right; }
+  .mh-seek {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--border-strong);
+    outline: none;
+    cursor: pointer;
+    margin: 0;
+  }
+  .mh-seek::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 1.5px solid var(--bg-elevated);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    transition: transform 100ms ease;
+  }
+  .mh-seek:hover::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+
+  /* Controls row */
+  .mh-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .mh-ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .mh-ctrl-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--text-muted);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .mh-ctrl-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .mh-ctrl-btn.play-btn {
+    width: 34px;
+    height: 28px;
+    background: var(--accent);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  html[data-theme="dark"] .mh-ctrl-btn.play-btn {
+    color: #0c1222;
+  }
+  .mh-ctrl-btn.play-btn:hover:not(:disabled) {
+    background: var(--accent);
+    filter: brightness(1.08);
+  }
+  .mh-ctrl-btn.muted {
+    color: var(--danger);
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
+  .mh-pip-btn {
+    height: 28px;
+    padding: 0 9px;
+    gap: 5px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+  }
+  .mh-pip-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .mh-pip-btn.active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+    font-weight: 600;
+  }
+
+  .mh-empty {
+    padding: 18px 14px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+  }
+  .mh-empty-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-faint);
+    margin-bottom: 2px;
+  }
+  .mh-empty-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .mh-empty-sub {
+    font-size: 11px;
+    color: var(--text-faint);
+    max-width: 270px;
+  }
+
+  .mh-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-subtle);
+    font-size: 10.5px;
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+  .mh-foot-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .mh-foot kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    margin-right: 3px;
+  }
+</style>
+</head>
+<body>
+<div id="surface" role="dialog" aria-label="Contrôleur média global"></div>
+<script>
+(() => {
+  const ICONS = {
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',
+    prev: '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
+    next: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+    rewind10: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    fwd10: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    volumeX: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
+    pip: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1.2" fill="currentColor" stroke="none"/>',
+    arrowUpRight: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  };
+
+  function icon(name, cls = "icon-sm") {
+    return `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`;
+  }
+
+  function send(payload) {
+    try {
+      window.ipc.postMessage(JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  let draggingSeekTabId = null;
+  let lastReportedHeight = 0;
+
+  function reportHeight() {
+    requestAnimationFrame(() => {
+      const surface = document.getElementById("surface");
+      if (!surface) return;
+      const head = surface.querySelector(".mh-head");
+      const status = surface.querySelector(".mh-status");
+      const body = surface.querySelector(".mh-body");
+      const foot = surface.querySelector(".mh-foot");
+      const total =
+        (head ? head.offsetHeight : 0) +
+        (status ? status.offsetHeight + 8 : 0) +
+        (body ? body.scrollHeight : 0) +
+        (foot ? foot.offsetHeight : 0) +
+        4;
+      const clamped = Math.max(152, Math.min(520, Math.ceil(total)));
+      if (Math.abs(clamped - lastReportedHeight) > 1) {
+        lastReportedHeight = clamped;
+        send({ cmd: "resize_media_hub", height: clamped });
+      }
+    });
+  }
+
+  function render(snap) {
+    if (!snap) return;
+    if (draggingSeekTabId !== null) return;
+
+    const html = document.documentElement;
+    html.dataset.theme = snap.effective_theme || "dark";
+    html.dataset.private = snap.is_private ? "true" : "false";
+    if (snap.accent_color) {
+      html.style.setProperty("--accent", snap.accent_color);
+    }
+
+    const items = Array.isArray(snap.items) ? snap.items : [];
+    const playingCount = items.filter((i) => i.is_playing || i.is_audible).length;
+
+    const surface = document.getElementById("surface");
+    surface.innerHTML = "";
+
+    // Header
+    const head = document.createElement("div");
+    head.className = "mh-head";
+    head.innerHTML = `
+      <span class="mh-head-icon">${icon("music", "icon-sm")}</span>
+      <div class="mh-head-title">
+        <span>Médias en cours</span>
+        ${items.length > 0 ? `<span class="mh-count">${items.length}</span>` : ""}
+      </div>
+    `;
+
+    if (playingCount >= 2) {
+      const pauseAll = document.createElement("button");
+      pauseAll.type = "button";
+      pauseAll.className = "mh-pause-all";
+      pauseAll.title = "Mettre en pause tous les onglets en lecture";
+      pauseAll.innerHTML = `${icon("pause", "icon-xs")}<span>Tout pauser</span>`;
+      pauseAll.addEventListener("click", () => send({ cmd: "pause_all_media" }));
+      head.appendChild(pauseAll);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "mh-icon-btn";
+    closeBtn.title = "Fermer (Échap)";
+    closeBtn.setAttribute("aria-label", "Fermer");
+    closeBtn.innerHTML = icon("x", "icon-sm");
+    closeBtn.addEventListener("click", () => send({ cmd: "close_media_hub", from_blur: false }));
+    head.appendChild(closeBtn);
+    surface.appendChild(head);
+
+    if (snap.status_message) {
+      const st = document.createElement("div");
+      st.className = "mh-status";
+      st.textContent = snap.status_message;
+      surface.appendChild(st);
+    }
+
+    const body = document.createElement("div");
+    body.className = "mh-body";
+
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "mh-empty";
+      empty.innerHTML = `
+        <div class="mh-empty-ico">${icon("music", "icon")}</div>
+        <div class="mh-empty-title">Aucun média actif</div>
+        <div class="mh-empty-sub">Lancez une vidéo ou une piste audio dans un onglet pour la contrôler ici ou l'ouvrir en Picture-in-Picture.</div>
+      `;
+      body.appendChild(empty);
+    } else {
+      items.forEach((item) => {
+        const card = document.createElement("div");
+        card.className =
+          "mh-card" +
+          (item.is_playing || item.is_audible ? " is-playing" : "") +
+          (item.in_pip ? " is-pip" : "");
+
+        const top = document.createElement("div");
+        top.className = "mh-top";
+
+        // Thumbnail button -> Return to tab
+        const thumbBtn = document.createElement("button");
+        thumbBtn.type = "button";
+        thumbBtn.className = "mh-thumb-btn";
+        thumbBtn.title = "Revenir à cet onglet";
+        if (item.artwork_url) {
+          const img = document.createElement("img");
+          img.className = "mh-thumb-img";
+          img.src = item.artwork_url;
+          img.alt = "";
+          img.onerror = () => {
+            img.remove();
+            if (item.favicon_key) {
+              const fav = document.createElement("img");
+              fav.className = "mh-thumb-fav";
+              fav.src = `/favicon/${encodeURIComponent(item.favicon_key)}`;
+              fav.alt = "";
+              thumbBtn.prepend(fav);
+            } else {
+              thumbBtn.insertAdjacentHTML("afterbegin", `<span class="mh-thumb-fallback">${icon("music", "icon")}</span>`);
+            }
+          };
+          thumbBtn.appendChild(img);
+        } else if (item.favicon_key) {
+          const fav = document.createElement("img");
+          fav.className = "mh-thumb-fav";
+          fav.src = `/favicon/${encodeURIComponent(item.favicon_key)}`;
+          fav.alt = "";
+          thumbBtn.appendChild(fav);
+        } else {
+          thumbBtn.innerHTML = `<span class="mh-thumb-fallback">${icon("music", "icon")}</span>`;
+        }
+        if ((item.is_playing || item.is_audible) && !item.is_muted) {
+          thumbBtn.insertAdjacentHTML(
+            "beforeend",
+            '<span class="mh-eq-badge" aria-hidden="true"><span class="mh-eq-bar"></span><span class="mh-eq-bar"></span><span class="mh-eq-bar"></span></span>'
+          );
+        }
+        thumbBtn.addEventListener("click", () => send({ cmd: "focus_media_tab", tab_id: item.tab_id }));
+
+        // Info button -> Return to tab
+        const infoBtn = document.createElement("button");
+        infoBtn.type = "button";
+        infoBtn.className = "mh-info-btn";
+        infoBtn.title = `${item.media_title || item.tab_title}\n${item.url}\nCliquer pour revenir à l'onglet`;
+        const subText = item.media_artist && item.media_artist !== item.domain
+          ? `${item.media_artist} · ${item.domain}`
+          : item.domain;
+        const pipPill = item.in_pip ? '<span class="mh-pill pip">PiP</span>' : "";
+        const livePill = item.is_live ? '<span class="mh-pill live"><span class="mh-live-dot"></span>EN DIRECT</span>' : "";
+        const winPill = !item.is_current_window ? '<span class="mh-pill win">Autre fenêtre</span>' : "";
+        infoBtn.innerHTML = `
+          <div class="mh-title">${escapeHtml(item.media_title || item.tab_title)}</div>
+          <div class="mh-sub">${escapeHtml(subText)}</div>
+          <div class="mh-tags">
+            <span class="mh-ws-tag"><span class="mh-ws-dot" style="background:${escapeHtml(item.workspace_color || "var(--accent)")}"></span>${escapeHtml(item.workspace_name)}</span>
+            ${pipPill}${livePill}${winPill}
+          </div>
+        `;
+        infoBtn.addEventListener("click", () => send({ cmd: "focus_media_tab", tab_id: item.tab_id }));
+
+        top.append(thumbBtn, infoBtn);
+
+        if (item.is_active_tab) {
+          const activeTag = document.createElement("span");
+          activeTag.className = "mh-active-badge";
+          activeTag.textContent = "Actif";
+          top.appendChild(activeTag);
+        } else {
+          const jumpBtn = document.createElement("button");
+          jumpBtn.type = "button";
+          jumpBtn.className = "mh-jump-btn";
+          jumpBtn.title = "Revenir à cet onglet";
+          jumpBtn.innerHTML = `${icon("arrowUpRight", "icon-xs")}<span>Onglet</span>`;
+          jumpBtn.addEventListener("click", () => send({ cmd: "focus_media_tab", tab_id: item.tab_id }));
+          top.appendChild(jumpBtn);
+        }
+
+        card.appendChild(top);
+
+        // Progress / seek bar
+        if (item.can_seek && item.duration > 0 && !item.is_live) {
+          const pRow = document.createElement("div");
+          pRow.className = "mh-progress-row";
+
+          const tCur = document.createElement("span");
+          tCur.className = "mh-time";
+          tCur.textContent = fmtTime(item.current_time);
+
+          const slider = document.createElement("input");
+          slider.type = "range";
+          slider.className = "mh-seek";
+          slider.min = "0";
+          slider.max = String(Math.max(1, Math.floor(item.duration)));
+          slider.step = "1";
+          const curVal = Math.min(item.duration, Math.max(0, item.current_time || 0));
+          slider.value = String(Math.floor(curVal));
+          const pct = Math.max(0, Math.min(100, (curVal / item.duration) * 100));
+          slider.style.background = `linear-gradient(to right, var(--accent) ${pct.toFixed(1)}%, var(--border-strong) ${pct.toFixed(1)}%)`;
+          slider.setAttribute("aria-label", "Position de lecture");
+
+          slider.addEventListener("pointerdown", () => {
+            draggingSeekTabId = item.tab_id;
+          });
+          slider.addEventListener("input", () => {
+            const v = Number(slider.value) || 0;
+            tCur.textContent = fmtTime(v);
+            const p = Math.max(0, Math.min(100, (v / Math.max(1, item.duration)) * 100));
+            slider.style.background = `linear-gradient(to right, var(--accent) ${p.toFixed(1)}%, var(--border-strong) ${p.toFixed(1)}%)`;
+          });
+          slider.addEventListener("change", () => {
+            const v = Number(slider.value) || 0;
+            draggingSeekTabId = null;
+            send({ cmd: "media_control", tab_id: item.tab_id, action: "seek_to", value: v });
+          });
+
+          const tEnd = document.createElement("span");
+          tEnd.className = "mh-time end";
+          tEnd.textContent = fmtTime(item.duration);
+
+          pRow.append(tCur, slider, tEnd);
+          card.appendChild(pRow);
+        }
+
+        // Control row
+        const ctrls = document.createElement("div");
+        ctrls.className = "mh-controls";
+
+        const leftGroup = document.createElement("div");
+        leftGroup.className = "mh-ctrl-group";
+
+        const prevBtn = document.createElement("button");
+        prevBtn.type = "button";
+        prevBtn.className = "mh-ctrl-btn";
+        prevBtn.disabled = !item.can_prev && !item.can_seek;
+        prevBtn.title = item.can_prev ? "Piste précédente" : "Reculer de 10 s";
+        prevBtn.setAttribute("aria-label", prevBtn.title);
+        prevBtn.innerHTML = icon(item.can_prev ? "prev" : "rewind10", "icon-xs");
+        prevBtn.addEventListener("click", () => {
+          send({
+            cmd: "media_control",
+            tab_id: item.tab_id,
+            action: item.can_prev ? "prev" : "seek_back",
+          });
+        });
+
+        const playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "mh-ctrl-btn play-btn";
+        const isPlaying = !!(item.is_playing || item.is_audible);
+        playBtn.title = isPlaying ? "Mettre en pause" : "Lire";
+        playBtn.setAttribute("aria-label", playBtn.title);
+        playBtn.innerHTML = icon(isPlaying ? "pause" : "play", "icon-xs");
+        playBtn.addEventListener("click", () => {
+          send({
+            cmd: "media_control",
+            tab_id: item.tab_id,
+            action: isPlaying ? "pause" : "play",
+          });
+        });
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "mh-ctrl-btn";
+        nextBtn.disabled = !item.can_next && !item.can_seek;
+        nextBtn.title = item.can_next ? "Piste suivante" : "Avancer de 10 s";
+        nextBtn.setAttribute("aria-label", nextBtn.title);
+        nextBtn.innerHTML = icon(item.can_next ? "next" : "fwd10", "icon-xs");
+        nextBtn.addEventListener("click", () => {
+          send({
+            cmd: "media_control",
+            tab_id: item.tab_id,
+            action: item.can_next ? "next" : "seek_forward",
+          });
+        });
+
+        leftGroup.append(prevBtn, playBtn, nextBtn);
+
+        const rightGroup = document.createElement("div");
+        rightGroup.className = "mh-ctrl-group";
+
+        const muteBtn = document.createElement("button");
+        muteBtn.type = "button";
+        muteBtn.className = "mh-ctrl-btn" + (item.is_muted ? " muted" : "");
+        muteBtn.title = item.is_muted ? "Rétablir le son de l'onglet" : "Couper le son de l'onglet";
+        muteBtn.setAttribute("aria-label", muteBtn.title);
+        muteBtn.innerHTML = icon(item.is_muted ? "volumeX" : "volume", "icon-xs");
+        muteBtn.addEventListener("click", () => {
+          send({ cmd: "toggle_mute_tab", tab_id: item.tab_id });
+        });
+        rightGroup.appendChild(muteBtn);
+
+        if (item.can_pip || item.has_video || item.in_pip) {
+          const pipBtn = document.createElement("button");
+          pipBtn.type = "button";
+          pipBtn.className = "mh-pip-btn" + (item.in_pip ? " active" : "");
+          pipBtn.title = item.in_pip
+            ? "Quitter le mode Picture-in-Picture (Alt+P)"
+            : "Ouvrir la vidéo en Picture-in-Picture (Alt+P)";
+          pipBtn.innerHTML = `${icon("pip", "icon-xs")}<span>${item.in_pip ? "Quitter PiP" : "PiP"}</span>`;
+          pipBtn.addEventListener("click", () => {
+            send({
+              cmd: "media_control",
+              tab_id: item.tab_id,
+              action: item.in_pip ? "exit_pip" : "enter_pip",
+            });
+          });
+          rightGroup.appendChild(pipBtn);
+        }
+
+        ctrls.append(leftGroup, rightGroup);
+        card.appendChild(ctrls);
+        body.appendChild(card);
+      });
+    }
+
+    surface.appendChild(body);
+
+    const foot = document.createElement("div");
+    foot.className = "mh-foot";
+    foot.innerHTML = `
+      <div class="mh-foot-keys">
+        <span><kbd>Alt+P</kbd>Picture-in-Picture</span>
+        <span><kbd>Ctrl+M</kbd>Muet</span>
+      </div>
+      <span><kbd>Échap</kbd></span>
+    `;
+    surface.appendChild(foot);
+
+    reportHeight();
+  }
+
+  window.__chromanionMediaHubRender = render;
+
+  window.addEventListener("pointerup", () => {
+    draggingSeekTabId = null;
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_media_hub", from_blur: false });
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key || "").toLowerCase() === "p") {
+      e.preventDefault();
+      send({ cmd: "toggle_pip" });
+      return;
+    }
+    if (e.altKey && e.shiftKey && !e.ctrlKey && (e.key || "").toLowerCase() === "m") {
+      e.preventDefault();
+      send({ cmd: "close_media_hub", from_blur: false });
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    draggingSeekTabId = null;
+    send({ cmd: "close_media_hub", from_blur: true });
+  });
+
+  send({ cmd: "media_hub_ready" });
+})();
+</script>
+</body>
+</html>
