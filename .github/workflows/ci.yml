@@ -25,10 +25,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Cargo test, Release build & Installer check
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
+    runs-on: sp-ci
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,11 +53,29 @@ jobs:
           $iscc = @(
             (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
           ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
           if (-not $iscc) {
-            choco install innosetup -y --no-progress
+            if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install innosetup -y --no-progress
+              if ($LASTEXITCODE -ne 0) {
+                throw "choco install innosetup a échoué (code $LASTEXITCODE)"
+              }
+            } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
+              winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
+              if ($LASTEXITCODE -ne 0) {
+                throw "winget install JRSoftware.InnoSetup a échoué (code $LASTEXITCODE)"
+              }
+            } else {
+              $innoSetupExe = Join-Path $env:RUNNER_TEMP "innosetup-6.exe"
+              Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $innoSetupExe
+              $proc = Start-Process -FilePath $innoSetupExe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait -PassThru
+              if ($proc.ExitCode -ne 0) {
+                throw "Installation Inno Setup 6 échouée (code $($proc.ExitCode))"
+              }
+            }
           }
 
           & rust-shell/installer/build-installer.ps1 -SkipCargoBuild -GenerateWinget
