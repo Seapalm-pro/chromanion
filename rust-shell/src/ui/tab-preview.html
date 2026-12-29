@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aperçu d'onglet — Chromanion</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-media: #eef0f4;
+    --bg-pill: rgba(20, 22, 26, 0.06);
+    --border: rgba(20, 22, 26, 0.11);
+    --border-strong: rgba(20, 22, 26, 0.16);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #6c717f;
+    --accent: #2563eb;
+    --ok: #15803d;
+    --ok-bg: rgba(22, 163, 74, 0.12);
+    --sleep: #6d28d9;
+    --sleep-bg: rgba(109, 40, 217, 0.11);
+    --warn: #b45309;
+    --warn-bg: rgba(217, 119, 6, 0.12);
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  }
+
+  html[data-theme="dark"] {
+    --bg: #1c1e24;
+    --bg-media: #14161b;
+    --bg-pill: rgba(244, 245, 248, 0.07);
+    --border: rgba(244, 245, 248, 0.09);
+    --border-strong: rgba(244, 245, 248, 0.16);
+    --text: #ededf0;
+    --text-muted: #a1a6b4;
+    --text-faint: #7d8392;
+    --accent: #60a5fa;
+    --ok: #4ade80;
+    --ok-bg: rgba(74, 222, 128, 0.13);
+    --sleep: #c4b5fd;
+    --sleep-bg: rgba(167, 139, 250, 0.14);
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.13);
+  }
+
+  html[data-private="true"] {
+    --bg: #1f1c2b;
+    --bg-media: #161320;
+    --bg-pill: rgba(214, 206, 250, 0.09);
+    --border: rgba(214, 206, 250, 0.12);
+    --border-strong: rgba(214, 206, 250, 0.22);
+    --text: #efedf7;
+    --text-muted: #aba3c6;
+    --text-faint: #887fa8;
+    --accent: #9d86f5;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12px;
+    line-height: 1.38;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #card {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .media {
+    position: relative;
+    width: 100%;
+    height: 142px;
+    background: var(--bg-media);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .media img.shot {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: none;
+  }
+
+  .media.has-shot img.shot {
+    display: block;
+  }
+
+  .media.deferred.has-shot img.shot {
+    filter: saturate(0.55) brightness(0.84);
+  }
+
+  .media-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%);
+  }
+
+  .media.has-shot .media-placeholder {
+    display: none;
+  }
+
+  .ph-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+    overflow: hidden;
+  }
+
+  .ph-badge img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+
+  .ph-host {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    max-width: 228px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ph-note {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .media-overlay-pills {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    backdrop-filter: blur(8px);
+  }
+
+  .pill-group {
+    background: rgba(16, 18, 24, 0.72);
+    color: #f4f5f8;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .pill-group-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .pill-sleep {
+    background: rgba(20, 18, 32, 0.78);
+    color: #ddd6fe;
+    border: 1px solid rgba(196, 181, 253, 0.30);
+    margin-left: auto;
+  }
+
+  .pill-live {
+    background: rgba(14, 24, 18, 0.75);
+    color: #86efac;
+    border: 1px solid rgba(74, 222, 128, 0.28);
+    margin-left: auto;
+  }
+
+  .body {
+    padding: 10px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .fav {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--bg-pill);
+    border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--accent);
+    overflow: hidden;
+  }
+
+  .fav img {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+  }
+
+  .titles {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .url {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .ram-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--bg-pill);
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .ram-chip.is-sleep {
+    background: var(--sleep-bg);
+    color: var(--sleep);
+  }
+
+  .ram-chip.is-loaded {
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+
+  .ram-chip.is-heavy {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+
+  .state-note {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .svg-ico {
+    width: 12px;
+    height: 12px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div class="media" id="media">
+      <img class="shot" id="shot" alt="" />
+      <div class="media-placeholder" id="placeholder">
+        <div class="ph-badge" id="ph-badge">C</div>
+        <div class="ph-host" id="ph-host"></div>
+        <div class="ph-note" id="ph-note"></div>
+      </div>
+      <div class="media-overlay-pills">
+        <span class="pill pill-group" id="pill-group" style="display:none;">
+          <span class="pill-group-dot" id="pill-group-dot"></span>
+          <span id="pill-group-name"></span>
+        </span>
+        <span class="pill" id="pill-badge" style="display:none;"></span>
+      </div>
+    </div>
+    <div class="body">
+      <div class="head">
+        <div class="fav" id="fav">C</div>
+        <div class="titles">
+          <div class="title" id="title"></div>
+          <div class="url" id="url"></div>
+        </div>
+      </div>
+      <div class="meta">
+        <span class="ram-chip" id="ram-chip"></span>
+        <span class="state-note" id="state-note"></span>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const mediaEl = document.getElementById("media");
+  const shotEl = document.getElementById("shot");
+  const phBadge = document.getElementById("ph-badge");
+  const phHost = document.getElementById("ph-host");
+  const phNote = document.getElementById("ph-note");
+  const pillGroup = document.getElementById("pill-group");
+  const pillGroupDot = document.getElementById("pill-group-dot");
+  const pillGroupName = document.getElementById("pill-group-name");
+  const pillBadge = document.getElementById("pill-badge");
+  const favEl = document.getElementById("fav");
+  const titleEl = document.getElementById("title");
+  const urlEl = document.getElementById("url");
+  const ramChip = document.getElementById("ram-chip");
+  const stateNote = document.getElementById("state-note");
+
+  let lastShotSrc = "";
+
+  shotEl.addEventListener("load", () => {
+    mediaEl.classList.add("has-shot");
+  });
+  shotEl.addEventListener("error", () => {
+    mediaEl.classList.remove("has-shot");
+  });
+
+  function hostFromUrl(raw) {
+    try {
+      const u = new URL(raw);
+      return u.hostname.replace(/^www\./i, "") || raw;
+    } catch (_) {
+      return String(raw || "").replace(/^https?:\/\//i, "").split("/")[0] || "Chromanion";
+    }
+  }
+
+  function cleanUrl(raw) {
+    const s = String(raw || "");
+    if (s.startsWith("chromanion://")) return s;
+    return s.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  }
+
+  function formatSleep(secs) {
+    if (secs == null) return "";
+    if (secs < 60) return `Veille dans ${secs} s`;
+    return `Veille dans ${Math.ceil(secs / 60)} min`;
+  }
+
+  function renderFav(el, favKey, fallbackChar, isInternal) {
+    el.innerHTML = "";
+    if (favKey) {
+      const img = document.createElement("img");
+      img.src = `/favicon/${encodeURIComponent(favKey)}`;
+      img.alt = "";
+      img.onerror = () => { el.textContent = fallbackChar; };
+      el.appendChild(img);
+    } else if (isInternal) {
+      const img = document.createElement("img");
+      img.src = "/logo.png";
+      img.alt = "";
+      el.appendChild(img);
+    } else {
+      el.textContent = fallbackChar;
+    }
+  }
+
+  window.__chromanionRenderTabPreview = (d) => {
+    if (!d) return;
+    document.documentElement.dataset.theme = d.theme || "dark";
+    document.documentElement.dataset.private = d.is_private ? "true" : "false";
+    if (d.accent) document.documentElement.style.setProperty("--accent", d.accent);
+
+    const isDeferred = d.load_state === "deferred";
+    const isInternal = d.load_state === "internal";
+    const isLoading = d.load_state === "loading";
+    const host = hostFromUrl(d.url);
+    const letter = (host[0] || d.title?.[0] || "C").toUpperCase();
+
+    mediaEl.classList.toggle("deferred", isDeferred);
+
+    renderFav(favEl, d.favicon_key, letter, isInternal);
+    renderFav(phBadge, d.favicon_key, letter, isInternal);
+
+    titleEl.textContent = d.title || host;
+    urlEl.textContent = cleanUrl(d.url);
+    phHost.textContent = isInternal ? (d.title || "Chromanion") : host;
+
+    if (d.has_preview && d.preview_url) {
+      if (lastShotSrc !== d.preview_url) {
+        lastShotSrc = d.preview_url;
+        mediaEl.classList.remove("has-shot");
+        shotEl.src = d.preview_url;
+      }
+    } else {
+      lastShotSrc = "";
+      mediaEl.classList.remove("has-shot");
+      shotEl.removeAttribute("src");
+    }
+
+    if (isDeferred) {
+      phNote.textContent = d.auto_unloaded
+        ? "Mis en veille automatiquement · 0 Mo"
+        : d.awaiting_focus
+          ? "En attente du focus · 0 Mo"
+          : "En veille · aucune ressource utilisée";
+    } else if (isInternal) {
+      phNote.textContent = "Page interne Chromanion";
+    } else if (isLoading) {
+      phNote.textContent = "Chargement de l'aperçu…";
+    } else {
+      phNote.textContent = "Onglet chargé en mémoire";
+    }
+
+    if (d.group_title) {
+      pillGroup.style.display = "";
+      pillGroupName.textContent = d.group_title;
+      pillGroupDot.style.background = d.group_color || "var(--accent)";
+    } else {
+      pillGroup.style.display = "none";
+    }
+
+    if (isDeferred) {
+      pillBadge.style.display = "";
+      pillBadge.className = "pill pill-sleep";
+      pillBadge.textContent = "En veille · 0 Mo";
+    } else if (d.is_audible && !d.is_muted) {
+      pillBadge.style.display = "";
+      pillBadge.className = "pill pill-live";
+      pillBadge.textContent = "Audio actif";
+    } else if (d.is_muted) {
+      pillBadge.style.display = "";
+      pillBadge.className = "pill pill-sleep";
+      pillBadge.textContent = "Son coupé";
+    } else if (d.is_active) {
+      pillBadge.style.display = "";
+      pillBadge.className = "pill pill-live";
+      pillBadge.textContent = "Onglet actif";
+    } else {
+      pillBadge.style.display = "none";
+    }
+
+    ramChip.className = "ram-chip";
+    if (isDeferred) {
+      ramChip.classList.add("is-sleep");
+      ramChip.textContent = "0 Mo · En veille";
+    } else if (isInternal) {
+      ramChip.textContent = "Mémoire partagée";
+    } else if (typeof d.ram_mb === "number") {
+      ramChip.classList.add(d.ram_mb >= 250 ? "is-heavy" : "is-loaded");
+      ramChip.textContent = d.ram_shared
+        ? `${d.ram_mb} Mo (processus partagé)`
+        : `${d.ram_mb} Mo RAM`;
+    } else if (isLoading) {
+      ramChip.classList.add("is-loaded");
+      ramChip.textContent = "Chargement…";
+    } else {
+      ramChip.classList.add("is-loaded");
+      ramChip.textContent = "Actif en mémoire";
+    }
+
+    const notes = [];
+    if (d.pinned) notes.push("Épinglé");
+    if (d.is_active) notes.push("Affiché");
+    else if (!isDeferred && !isInternal) {
+      if (d.is_audible) notes.push("Protégé (audio)");
+      else if (d.pinned && d.protect_pinned) notes.push("Protégé");
+      else if (d.sleep_in_secs != null) notes.push(formatSleep(d.sleep_in_secs));
+    } else if (isDeferred && d.auto_unloaded) {
+      notes.push("Veille auto");
+    }
+    stateNote.textContent = notes.join(" · ");
+  };
+})();
+</script>
+</body>
+</html>

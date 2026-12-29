@@ -1,0 +1,1979 @@
+diff --git a/chrome/browser/ui/bookmarks/bookmark_context_menu_controller.cc b/chrome/browser/ui/bookmarks/bookmark_context_menu_controller.cc
+index 3e27ef143ff2574822425a81fe1b9eb9c196bfaa..a1275518b1284cd986f0c15dd8d61b567354ffe9 100644
+--- a/chrome/browser/ui/bookmarks/bookmark_context_menu_controller.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_context_menu_controller.cc
+@@ -344,7 +344,7 @@ void BookmarkContextMenuController::BuildMenu() {
+       AddCheckboxItem(IDC_BOOKMARK_BAR_SHOW_APPS_SHORTCUT,
+                       IDS_BOOKMARK_BAR_SHOW_APPS_SHORTCUT);
+     }
+-    if (tab_groups::SavedTabGroupUtils::IsEnabledForProfile(profile_)) {
++    if (/*DISABLES CODE*/ (false)) {
+       AddCheckboxItem(IDC_BOOKMARK_BAR_TOGGLE_SHOW_TAB_GROUPS,
+                       IDS_BOOKMARK_BAR_SHOW_TAB_GROUPS);
+     }
+@@ -873,7 +873,7 @@ void BookmarkContextMenuController::AddSubmenuItems() {
+         IDC_BOOKMARK_BAR_SHOW_APPS_SHORTCUT,
+         IDS_BOOKMARK_BAR_SHOW_APPS_SHORTCUT);
+   }
+-  if (tab_groups::SavedTabGroupUtils::IsEnabledForProfile(profile_)) {
++  if (/*DISABLES CODE*/ (false)) {
+     submenu_model_->AddCheckItemWithStringId(
+         IDC_BOOKMARK_BAR_TOGGLE_SHOW_TAB_GROUPS,
+         IDS_BOOKMARK_BAR_SHOW_TAB_GROUPS);
+diff --git a/chrome/browser/ui/bookmarks/bookmark_utils.cc b/chrome/browser/ui/bookmarks/bookmark_utils.cc
+index 3e7c4f60802da108e976923c07cd715fe354ae10..80feb309862cb0ee5eb6a30367cdbd6177d28170 100644
+--- a/chrome/browser/ui/bookmarks/bookmark_utils.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_utils.cc
+@@ -290,8 +290,9 @@ bool ShouldShowAppsShortcutInBookmarkBar(Profile* profile) {
+ }
+ 
+ bool ShouldShowTabGroupsInBookmarkBar(Profile* profile) {
+-  return profile->GetPrefs()->GetBoolean(
+-      bookmarks::prefs::kShowTabGroupsInBookmarkBar);
++  // Chromanion workspaces are saved tab groups. They are reached from the
++  // workspace selector, never from the bookmarks bar.
++  return false;
+ }
+ 
+ int GetBookmarkDragOperation(content::BrowserContext* browser_context,
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.cc b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+index f02b1bb66a41b135dac869aa4c60f88cfd960f1e..741c7ad57513364611c4781ac5afd983fe5b963e 100644
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+@@ -421,6 +422,11 @@ void BrowserTabStripModelDelegate::OnRemovingAllTabsFromGroups(
+           std::move(callback)));
+ }
+ 
++bool BrowserTabStripModelDelegate::ShouldKeepEmptiedGroup(
++    const tab_groups::TabGroupId& group) {
++  return !browser_->capabilities()->IsAttemptingToCloseBrowser();
++}
++
+ void BrowserTabStripModelDelegate::CloseTab(
+     const tabs::TabInterface* tab_interface,
+     CloseTabSource source,
+@@ -489,6 +495,10 @@ void BrowserTabStripModelDelegate::CloseTab(
+     }
+   }
+ 
++  // A workspace stays open with a new tab when its last tab closes.
++  model->KeepFocusedWorkspaceOpen(
++      {const_cast<tabs::TabInterface*>(tab_interface)});
++
+   // Check to make sure the tab is not the last in its group.
+   std::vector<tab_groups::TabGroupId> groups_to_delete =
+       model->GetGroupsDestroyedFromRemovingIndices({tab_index});
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.h b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+index 832846506c0fc6781a8d7c1422c87bb221ce1969..7e0d9caf60fd33beaa1b5f205c03fdc06decbc33 100644
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.h
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+@@ -88,6 +88,7 @@ class BrowserTabStripModelDelegate : public TabStripModelDelegate {
+   void OnGroupsDestruction(const std::vector<tab_groups::TabGroupId>& group_ids,
+                            base::OnceCallback<void()> close_callback,
+                            bool delete_groups) override;
++  bool ShouldKeepEmptiedGroup(const tab_groups::TabGroupId& group) override;
+   void OnRemovingAllTabsFromGroups(
+       const std::vector<tab_groups::TabGroupId>& group_ids,
+       base::OnceCallback<void()> callback) override;
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+index e17bc9363a09dddc1fde2d6f59ee4efdcd01fad7..cddc96090d74b69811adddcba8d875cbcefe6357 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -1343,9 +1343,30 @@ void TabStripModel::CloseWebContents(content::WebContents* contents,
+ 
+   CHECK(contents);
+   CHECK_NE(GetIndexOfWebContents(contents), kNoTab);
++  KeepFocusedWorkspaceOpen({GetTabForWebContents(contents)});
+   CloseTabs({contents}, close_types);
+ }
+ 
++void TabStripModel::KeepFocusedWorkspaceOpen(
++    const std::vector<tabs::TabInterface*>& closing) {
++  const auto focused = GetFocusedGroup();
++  if (!focused || closing_all_ || !group_model_ ||
++      !group_model_->ContainsTabGroup(*focused)) {
++    return;
++  }
++  TabGroup* group = group_model_->GetTabGroup(*focused);
++  // Closing or deleting the workspace itself marks the group as closing.
++  if (group->IsGroupClosing() || !delegate_->ShouldKeepEmptiedGroup(*focused)) {
++    return;
++  }
++  if (!std::ranges::contains(GetGroupsDestroyedFromRemovingTabs(closing),
++                             *focused)) {
++    return;
++  }
++  delegate_->AddTabAt(GURL(), group->ListTabs().end(), /*foreground=*/true,
++                      *focused);
++}
++
+ void TabStripModel::CloseWebContentsAt(int index, uint32_t close_types) {
+   CHECK(ContainsIndex(index));
+   CloseWebContents(GetWebContentsAt(index), close_types);
+@@ -3552,6 +3573,7 @@ void TabStripModel::ExecuteCloseTabsCommand(
+       tabs_to_close.push_back(t);
+     }
+   }
++  KeepFocusedWorkspaceOpen(tabs_to_close);
+   std::vector<tab_groups::TabGroupId> groups_to_delete =
+       GetGroupsDestroyedFromRemovingTabs(tabs_to_close);
+ 
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.h b/chrome/browser/ui/tabs/tab_strip_model.h
+index 8fae54e33d042ecbb911853188737dd02494f540..d2b50d7da6d11dce344c745047ea31e1a1ca18f7 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.h
++++ b/chrome/browser/ui/tabs/tab_strip_model.h
+@@ -808,6 +808,11 @@ class TabStripModel {
+   std::vector<tab_groups::TabGroupId> GetGroupsDestroyedFromRemovingTabs(
+       const std::vector<tabs::TabInterface*>& tabs_to_remove) const;
+ 
++  // If closing `closing` would empty the focused workspace, adds a new tab to
++  // it first so the workspace survives. Must run before a close starts.
++  void KeepFocusedWorkspaceOpen(
++      const std::vector<tabs::TabInterface*>& closing);
++
+   // This should be called after GetGroupsDestroyedFromRemovingIndices(). Marks
+   // all groups in `group_ids` as closing. This is useful in the event you need
+   // to know if a group is currently closing or not such as when a grouped tab
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.cc b/chrome/browser/ui/tabs/tab_strip_model_delegate.cc
+index a701ffcfdab1ee9406607a7c458238200dee8d48..2f11367aefa8bc4ca67081340f8ebb634ff5bdb7 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.cc
+@@ -14,3 +14,8 @@ TabStripModelDelegate::NewStripContents::NewStripContents(NewStripContents&&) =
+ 
+ void TabStripModelDelegate::GlicUnpinTabsFromAllConversations(
+     base::span<const tabs::TabHandle> tab_handles) {}
++
++bool TabStripModelDelegate::ShouldKeepEmptiedGroup(
++    const tab_groups::TabGroupId& group) {
++  return false;
++}
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.h b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+index a79a1d351138f4063f7c6eb9375e89df5a3ee78c..ba4d240d0f141008caada9c8f1f83cbbcf6331d1 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model_delegate.h
++++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+@@ -227,6 +227,11 @@ class TabStripModelDelegate {
+       base::OnceCallback<void()> close_callback,
+       bool delete_groups) = 0;
+ 
++  // Whether closing the last tab of the focused workspace `group` should keep
++  // the workspace with a new tab, rather than delete it. False while the
++  // window closes.
++  virtual bool ShouldKeepEmptiedGroup(const tab_groups::TabGroupId& group);
++
+   virtual void OnRemovingAllTabsFromGroups(
+       const std::vector<tab_groups::TabGroupId>& group_ids,
+       base::OnceCallback<void()> callback) = 0;
+diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+index 693c10b18c01d34ab73a9bbc0ae071622aa87382..9215d14f373c261665a152e9d749b131d04f9c76 100644
+--- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
++++ b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+@@ -25,8 +25,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kOrganizerPanelPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kEverythingMenuPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kTabScrollButtonsPinnedToTabstrip, true);
+-  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, false);
++  // Chromanion opens with the tabs in a side bar on the left.
++  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, true);
+   registry->RegisterBooleanPref(tabs::kVerticalTabsOnRightPref, false);
++  registry->RegisterDictionaryPref(tabs::kWorkspaceImagesPref);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsExpandOnHoverEnabled, true);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsEnabledFirstTime, false);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsCollapsedState, false);
+diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.h b/chrome/browser/ui/tabs/tab_strip_prefs.h
+index 3c6b6a0c485c92bfd2ac63e63affc705fadf6e9c..192a0210ffa192f12b4cd19c9e2a1670da08b161 100644
+--- a/chrome/browser/ui/tabs/tab_strip_prefs.h
++++ b/chrome/browser/ui/tabs/tab_strip_prefs.h
+@@ -16,6 +16,9 @@ namespace tabs {
+ 
+ inline constexpr char kVerticalTabsOnRightPref[] = "vertical_tabs.on_right";
+ 
++// Pictures imported as workspace icons, as base64 PNG keyed by their id.
++inline constexpr char kWorkspaceImagesPref[] = "chromanion.workspace_images";
++
+ enum class TabSearchPosition {
+   kLeadingHorizontalTabstrip,
+   kVerticalTabstrip,
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+index 4eb92203f69338bab1a918655d530660cc3117f3..8e6a579ff7a35c1bb432e567936e30900d4096ee 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+@@ -172,6 +172,13 @@ void VerticalTabStripStateControllerImpl::SetVerticalTabsEnabled(bool enabled) {
+     MaybeShowDelayedToast(enabled);
+     return;
+   }
++  // Chromanion starts in the side bar. Choosing the current mode again must
++  // not rebuild a tab strip that is not shown.
++  if (enable_state_lock_count_ == 0 && enabled == is_vertical_tabs_enabled_ &&
++      pref_service_->GetBoolean(prefs::kVerticalTabsEnabled) == enabled) {
++    pref_service_->SetBoolean(prefs::kVerticalTabsEnabled, enabled);
++    return;
++  }
+   NotifyModeWillChange();
+   pref_service_->SetBoolean(prefs::kVerticalTabsEnabled, enabled);
+ }
+@@ -272,6 +279,10 @@ void VerticalTabStripStateControllerImpl::OnModeChanged() {
+     }
+     return;
+   }
++  // Writing the default value explicitly does not change the layout.
++  if (new_enabled == is_vertical_tabs_enabled_) {
++    return;
++  }
+ 
+   is_vertical_tabs_enabled_ = new_enabled;
+ 
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_unittest.cc b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_unittest.cc
+index 0839afa1ba4f9be74bac2f87f0aab069b8da5d1a..c9e23649f815a713aa6069b7e99282930582eba8 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_unittest.cc
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_unittest.cc
+@@ -50,6 +50,8 @@ class VerticalTabStripStateControllerTest : public testing::Test {
+   void SetUp() override {
+     testing::Test::SetUp();
+     tabs::RegisterProfilePrefs(pref_service_.registry());
++    // Chromanion defaults to the side bar; these tests start from the top bar.
++    pref_service_.SetBoolean(prefs::kVerticalTabsEnabled, false);
+     SessionID test_session_id = SessionID::FromSerializedValue(kSessionIDValue);
+ 
+     EXPECT_CALL(mock_browser_window_interface_, GetUnownedUserDataHost)
+@@ -88,6 +90,13 @@ class VerticalTabStripStateControllerTest : public testing::Test {
+   MockBrowserWindowInterface mock_browser_window_interface_;
+ };
+ 
++TEST_F(VerticalTabStripStateControllerTest, ChromanionDefaultsToSideBar) {
++  sync_preferences::TestingPrefServiceSyncable prefs;
++  tabs::RegisterProfilePrefs(prefs.registry());
++  EXPECT_TRUE(prefs.GetBoolean(prefs::kVerticalTabsEnabled));
++  EXPECT_FALSE(prefs.GetBoolean(tabs::kVerticalTabsOnRightPref));
++}
++
+ TEST_F(VerticalTabStripStateControllerTest, Initial) {
+   EXPECT_FALSE(controller()->ShouldDisplayVerticalTabs());
+   EXPECT_FALSE(controller()->IsCollapsed());
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
+index 93e3fc92f1e90a2f9a799b4ae3d768b15022e824..b113544bb5f2c4a96b2ef4c7eab72bd37c7d2f48 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
+@@ -12,6 +12,16 @@
+ #include "base/threading/thread_restrictions.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h"
++#include "ui/views/controls/menu/menu_controller.h"
++#include "ui/views/controls/menu/menu_item_view.h"
++#include "ui/views/controls/menu/submenu_view.h"
++#include "ui/events/base_event_utils.h"
++#include "ui/views/test/button_test_api.h"
++#include "base/files/scoped_temp_dir.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/shell_dialogs/selected_file_info.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_editor_view.h"
+ #include "ui/views/controls/textfield/textfield.h"
+ #include "ui/views/interaction/element_tracker_views.h"
+ #include "ui/gfx/image/image.h"
+@@ -283,6 +293,45 @@ IN_PROC_BROWSER_TEST_F(ChromanionWorkspaceFeatureOffTest, HidesWorkspaceSelector
+   }
+ }
+ 
++IN_PROC_BROWSER_TEST_F(VerticalTabStripRegionViewTest, EmptyWorkspaceKeepsANewTab) {
++  auto* model = browser()->GetTabStripModel();
++  chrome::AddTabAt(browser(), GURL("about:blank"), -1, true);
++  const auto work = model->AddToNewGroup({1});
++  model->EnterFocusMode(work);
++  model->ActivateTabAt(1);
++  // Closing the only tab of the focused workspace keeps it with a new tab.
++  chrome::CloseTab(browser());
++  ASSERT_TRUE(model->group_model()->ContainsTabGroup(work));
++  EXPECT_EQ(work, model->GetFocusedGroup());
++  ASSERT_EQ(1, model->group_model()->GetTabGroup(work)->tab_count());
++  EXPECT_EQ(work, model->GetActiveTab()->GetGroup());
++  // Closing the whole group still deletes it.
++  model->CloseAllTabsInGroup(work);
++  EXPECT_FALSE(model->group_model()->ContainsTabGroup(work));
++}
++
++IN_PROC_BROWSER_TEST_F(VerticalTabStripRegionViewTest, WorkspaceIconLivesInTitle) {
++  EXPECT_EQ(u"🏠", WorkspaceIcon(u"🏠 Maison"));
++  EXPECT_EQ(u"✈️", WorkspaceIcon(u"✈️ Voyages"));
++  EXPECT_TRUE(WorkspaceIcon(u"Maison").empty());
++  EXPECT_TRUE(WorkspaceIcon(u"1 Projet").empty());
++  EXPECT_TRUE(WorkspaceIcon(u"Notes de cours").empty());
++  EXPECT_EQ(u"📚 Maison",
++            WorkspaceTitleWithIcon(u"🏠 Maison", u"📚"));
++  EXPECT_EQ(u"Maison", WorkspaceTitleWithIcon(u"🏠 Maison", u""));
++  EXPECT_EQ(u"🏠 Notes de cours",
++            WorkspaceTitleWithIcon(u"Notes de cours", u"🏠"));
++
++  // The session stores the icon with the group title.
++  auto* model = browser()->GetTabStripModel();
++  const auto group = model->AddToNewGroup({0});
++  auto visual = *model->group_model()->GetTabGroup(group)->visual_data();
++  visual.SetTitle(WorkspaceTitleWithIcon(u"Recherche", u"🧪"));
++  model->ChangeTabGroupVisuals(group, visual, true);
++  EXPECT_EQ(u"🧪",
++            WorkspaceIcon(model->group_model()->GetTabGroup(group)->visual_data()->title()));
++}
++
+ class ChromanionVisualTest : public VerticalTabStripRegionViewTest {
+  protected:
+   ui::MockOsSettingsProvider system_settings_;
+@@ -345,6 +394,148 @@ IN_PROC_BROWSER_TEST_F(ChromanionVisualTest, SystemThemeAndTabPosition) {
+   }
+ }
+ 
++IN_PROC_BROWSER_TEST_F(ChromanionVisualTest, WorkspaceSelectorIcons) {
++  const auto output = base::Environment::Create()->GetVar("CHROMANION_QA_IMAGE_DIR");
++  if (!output) GTEST_SKIP() << "Set CHROMANION_QA_IMAGE_DIR to capture the native window.";
++  const auto path = base::FilePath::FromUTF8Unsafe(*output);
++  auto save = [&](views::Widget* widget, const std::string& name) {
++    widget->GetRootView()->SchedulePaint();
++    widget->GetCompositor()->ScheduleFullRedraw();
++    ui::DrawWaiterForTest::WaitForCompositingEnded(widget->GetCompositor());
++    base::test::TestFuture<gfx::Image> image;
++    ui::GrabWindowSnapshotAura(widget->GetNativeView(), gfx::Rect(widget->GetWindowBoundsInScreen().size()), image.GetCallback());
++    auto bytes = image.Take().As1xPNGBytes();
++    ASSERT_TRUE(bytes && bytes->size());
++    base::ScopedAllowBlockingForTesting allow_test_output;
++    ASSERT_TRUE(base::CreateDirectory(path));
++    ASSERT_TRUE(base::WriteFile(path.AppendASCII(name), base::span(*bytes)));
++  };
++  auto* view = BrowserView::GetBrowserViewForBrowser(browser());
++  view->GetWidget()->SetBounds(gfx::Rect(80, 80, 1100, 720));
++  auto* model = browser()->GetTabStripModel();
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("about:blank")));
++  chrome::AddTabAt(browser(), GURL("about:blank"), -1, true);
++  chrome::AddTabAt(browser(), GURL("about:blank"), -1, true);
++  auto name = [&](const tab_groups::TabGroupId& group, std::u16string title) {
++    auto visual = *model->group_model()->GetTabGroup(group)->visual_data();
++    visual.SetTitle(std::move(title));
++    model->ChangeTabGroupVisuals(group, std::move(visual));
++  };
++  const auto work = model->AddToNewGroup({0, 1});
++  name(work, WorkspaceTitleWithIcon(u"Travail", u"\U0001F3E0"));
++  name(model->AddToNewGroup({2}), u"Lecture");
++  model->EnterFocusMode(work);
++  model->ActivateTabAt(0);
++  state_controller()->SetVerticalTabsEnabled(false);
++  RunScheduledLayouts();
++  save(view->GetWidget(), "espaces-haut.png");
++
++  WorkspaceButton* button = nullptr;
++  for (auto* control : views::ElementTrackerViews::GetInstance()->GetAllMatchingViews(
++           kTabStripComboButtonElementId, views::ElementTrackerViews::GetContextForView(view))) {
++    for (views::View* child : control->children()) {
++      if (auto* match = views::AsViewClass<WorkspaceButton>(child); match && match->IsDrawn()) {
++        button = match;
++      }
++    }
++  }
++  ASSERT_TRUE(button);
++  EXPECT_EQ(u"Travail", button->GetText());
++  // Hovering keeps the name readable: the highlight is painted beneath it.
++  button->SetState(views::Button::STATE_HOVERED);
++  save(view->GetWidget(), "espaces-survol.png");
++  button->SetState(views::Button::STATE_NORMAL);
++  views::test::ButtonTestApi(button).NotifyClick(ui::MouseEvent(
++      ui::EventType::kMousePressed, gfx::Point(), gfx::Point(), ui::EventTimeForNow(),
++      ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON));
++  views::MenuItemView* root = nullptr;
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    auto* controller = views::MenuController::GetActiveInstance();
++    root = controller && controller->GetSelectedMenuItem()
++               ? controller->GetSelectedMenuItem()->GetRootMenuItem() : nullptr;
++    return root && root->GetSubmenu() && root->GetSubmenu()->IsShowing();
++  }));
++  const auto items = root->GetSubmenu()->GetMenuItems();
++  ASSERT_GE(items.size(), 3u);
++  // Workspaces come first and the visible one is checked.
++  EXPECT_EQ(u"Travail", items[0]->title());
++  EXPECT_TRUE(items[0]->GetDelegate()->IsItemChecked(items[0]->GetCommand()));
++  EXPECT_EQ(u"Lecture", items[1]->title());
++  save(root->GetSubmenu()->GetWidget(), "espaces-menu.png");
++  views::MenuController::GetActiveInstance()->Cancel(views::MenuController::ExitType::kAll);
++
++  // The editor applies a pictogram and a color at once.
++  button->ShowEditor(work);
++  auto* editor_widget = button->editor_widget();
++  auto* editor = views::AsViewClass<WorkspaceEditorView>(
++      editor_widget->widget_delegate()->AsDialogDelegate()->GetContentsView());
++  ASSERT_TRUE(editor);
++  ASSERT_TRUE(base::test::RunUntil([&] { return editor_widget->IsVisible(); }));
++  EXPECT_EQ(u"Travail", editor->name_field_for_testing()->GetText());
++  for (auto& [tile, icon] : editor->icon_buttons_for_testing()) {
++    if (icon == u"\uE821") {
++      views::test::ButtonTestApi(tile).NotifyClick(ui::MouseEvent(
++          ui::EventType::kMousePressed, gfx::Point(), gfx::Point(), ui::EventTimeForNow(),
++          ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON));
++    }
++  }
++  for (auto& [tile, color] : editor->color_buttons_for_testing()) {
++    if (color == tab_groups::TabGroupColorId::kPurple) {
++      views::test::ButtonTestApi(tile).NotifyClick(ui::MouseEvent(
++          ui::EventType::kMousePressed, gfx::Point(), gfx::Point(), ui::EventTimeForNow(),
++          ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON));
++    }
++  }
++  const auto* visual = model->group_model()->GetTabGroup(work)->visual_data();
++  EXPECT_EQ(u"\uE821 Travail", visual->title());
++  EXPECT_EQ(tab_groups::TabGroupColorId::kPurple, visual->color());
++  save(editor_widget, "espaces-editeur.png");
++
++  // Importing a picture keeps it in the profile and rebuilds the icon grid.
++  base::ScopedTempDir pictures;
++  {
++    base::ScopedAllowBlockingForTesting allow_test_files;
++    ASSERT_TRUE(pictures.CreateUniqueTempDir());
++    SkBitmap picture;
++    picture.allocN32Pixels(40, 20);
++    picture.eraseColor(SK_ColorRED);
++    const auto png = gfx::PNGCodec::EncodeBGRASkBitmap(picture, false);
++    ASSERT_TRUE(png);
++    ASSERT_TRUE(base::WriteFile(pictures.GetPath().AppendASCII("icon.png"), *png));
++  }
++  static_cast<ui::SelectFileDialog::Listener*>(editor)->FileSelected(
++      ui::SelectedFileInfo(pictures.GetPath().AppendASCII("icon.png")), 0);
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    return IsWorkspaceImage(WorkspaceIcon(
++        model->group_model()->GetTabGroup(work)->visual_data()->title()));
++  }));
++  EXPECT_EQ(u"Travail", WorkspaceName(model->group_model()->GetTabGroup(work)->visual_data()->title()));
++  EXPECT_TRUE(IsWorkspaceImage(editor->icon_buttons_for_testing()[1].second));
++  {
++    base::ScopedAllowBlockingForTesting allow_test_files;
++    ASSERT_TRUE(pictures.Delete());
++  }
++  // Any emoji typed in the last field becomes the icon.
++  editor->other_emoji_field_for_testing()->SetText(u"");
++  editor->other_emoji_field_for_testing()->InsertOrReplaceText(u"\U0001F9ED");
++  EXPECT_EQ(u"\U0001F9ED", WorkspaceIcon(model->group_model()->GetTabGroup(work)->visual_data()->title()));
++  editor_widget->CloseNow();
++  ASSERT_TRUE(base::test::RunUntil([&] { return !button->editor_widget(); }));
++
++  // The side panel lists every tab without group headers.
++  state_controller()->SetVerticalTabsEnabled(true);
++  model->ExitFocusMode();
++  RunScheduledLayouts();
++  save(view->GetWidget(), "espaces-panneau-tous.png");
++  model->EnterFocusMode(work);
++  RunScheduledLayouts();
++  save(view->GetWidget(), "espaces-panneau.png");
++  state_controller()->RequestCollapse(true);
++  ASSERT_TRUE(base::test::RunUntil([&] { return state_controller()->IsCollapsed(); }));
++  RunScheduledLayouts();
++  save(view->GetWidget(), "espaces-replie.png");
++}
++
+ IN_PROC_BROWSER_TEST_F(VerticalTabStripRegionViewTest,
+                        PositionChangesKeepPageAndInput) {
+   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("about:blank")));
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view.cc b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+index 11f087abd2ef7920c07e1feb55c2d4dc3df90bff..b11c54948f57fccf23c2c27dbc9027032b891826 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -4,7 +4,9 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
+ 
++#include "base/feature_list.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
++#include "chrome/browser/ui/ui_features.h"
+ #include "ui/views/interaction/element_tracker_views.h"
+ 
+ #include "chrome/browser/ui/browser_commands.h"
+@@ -605,6 +607,11 @@ bool TabGroupView::IsGroupFocused() const {
+          GetTabGroup().id();
+ }
+ 
++bool TabGroupView::IsWorkspace() const {
++  return !is_ephemeral_ &&
++         base::FeatureList::IsEnabled(features::kTabGroupsFocusing);
++}
++
+ bool TabGroupView::IsUnfocusButtonFocused() const {
+   return unfocus_header_ && unfocus_header_->HasFocus();
+ }
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view.h b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+index 9385dc464a7af42d8080061b6b178303d1e3d3b7..df376488d35825e23ea57cde0a7b5b3d99440649 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -83,6 +83,8 @@ class TabGroupView : public TabCollectionZOrderManager,
+   void ShiftGroupDown() override;
+   bool IsGroupFocused() const override;
+   bool WorkspaceOwnsHeader() const { return IsGroupFocused() && !is_ephemeral_; }
++  // True when this group is a workspace, shown in the side panel as tabs only.
++  bool IsWorkspace() const;
+   bool IsUnfocusButtonFocused() const override;
+   bool CanShowEditorBubbleButton() const override;
+   HorizontalTabClosingHelper* GetTabClosingHelper() const override;
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+index 6c57d0e0d4c011b0ead9bcab1ef206274d5e6a2a..39a3e64e30e8ae3844d11be7e058f30e0b0dd455 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -55,7 +55,8 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+         GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding));
+   }
+ 
+-  if (TabGroupView().WorkspaceOwnsHeader()) {
++  const bool workspace = TabGroupView().IsWorkspace();
++  if (workspace) {
+     layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(), false, gfx::Rect());
+     layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(), false, gfx::Rect());
+     height = kTabVerticalPadding;
+@@ -129,7 +130,7 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+         tabs::VerticalTabStripCollapseState::kExpanded) {
+       child_x =
+           GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
+-    } else if (!is_focused) {
++    } else if (!is_focused && !workspace) {
+       child_x = TabGroupView::kTabLeadingPadding;
+     }
+     bounds.set_x(child_x);
+@@ -148,16 +149,17 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+   if (!children.empty()) {
+     group_line_bounds.set_height(height - group_line_bounds.y());
+   }
+-  const bool show_group_line =
++  const bool show_group_line = !workspace &&
+       !TabGroupView().IsGroupFocused() && !TabGroupView().is_collapsed();
+   if (TabGroupView().group_line_) {
+     layouts.child_layouts.emplace_back(TabGroupView().group_line_.get(),
+                                        show_group_line, group_line_bounds);
+   }
+ 
+-  // Add extra padding below the group if not collapsed.
++  // Add extra padding below the group if not collapsed. Workspace tabs follow
++  // each other like ungrouped tabs.
+   const bool is_group_collapsed = TabGroupView().IsCollapsed();
+-  if (!is_group_collapsed) {
++  if (!is_group_collapsed && !workspace) {
+     height += kTabVerticalPadding;
+   }
+ 
+diff --git a/chrome/browser/ui/views/tabs/shared/BUILD.gn b/chrome/browser/ui/views/tabs/shared/BUILD.gn
+index 8bb48efde42d7858d9cd1b9478980f9126ccb24b..c2a29a9cc3742c129f86f108318bca72c53d1f39 100644
+--- a/chrome/browser/ui/views/tabs/shared/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/shared/BUILD.gn
+@@ -33,6 +33,10 @@ source_set("impl") {
+     "tab_strip_combo_button.cc",
+     "workspace_button.cc",
+     "workspace_button.h",
++    "workspace_editor_view.cc",
++    "workspace_editor_view.h",
++    "workspace_icon.cc",
++    "workspace_icon.h",
+     "tab_strip_flat_edge_button.cc",
+   ]
+ 
+@@ -66,6 +70,14 @@ source_set("impl") {
+     "//chrome/browser/ui/views/toolbar",
+     "//components/prefs",
+     "//components/tabs:public",
++    "//chrome/browser/ui/select_file_policy",
++    "//chrome/browser/tab_group_sync:factories",
++    "//components/saved_tab_groups/public",
++    "//chrome/browser/profiles:profile",
++    "//skia",
++    "//third_party/icu",
++    "//ui/gfx/codec",
++    "//ui/shell_dialogs",
+     "//ui/actions",
+     "//ui/base",
+     "//ui/base/interaction",
+diff --git a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
+index fd60186b10aaeb2a163feb1fbcf5377b40cb89ff..6756da8d34c8330642149adb9e7081a992475622 100644
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
+@@ -75,12 +75,17 @@ TabStripComboButton::TabStripComboButton(BrowserWindowInterface* browser,
+ 
+   if (base::FeatureList::IsEnabled(features::kTabGroupsFocusing) &&
+       browser_->GetTabStripModel() && browser_->GetTabStripModel()->group_model()) {
+-    workspace_button_ = AddChildView(std::make_unique<WorkspaceButton>(browser_));
++    // In the side panel the selector takes the width left by the buttons.
++    workspace_button_ = AddChildView(std::make_unique<WorkspaceButton>(
++        browser_, context_ == Context::kVerticalTabStrip));
++    static_cast<views::BoxLayout*>(GetLayoutManager())
++        ->SetFlexForView(workspace_button_, 1);
+   }
+ 
+   std::unique_ptr<TabStripFlatEdgeButton> start_button;
+   if (context_ == Context::kVerticalTabStrip) {
+-    if (tab_groups::SavedTabGroupUtils::IsEnabledForProfile(
++    if (!workspace_button_ &&
++        tab_groups::SavedTabGroupUtils::IsEnabledForProfile(
+             browser_->GetProfile()) &&
+         !organizer_panel::IsOrganizerPanelFeatureEnabled()) {
+       start_button = CreateFlatEdgeButtonFor(kActionTabGroupsMenu,
+diff --git a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
+index e920f1f979e77761c8ce4cc752d73c0c7bf67360..7f84529d7bfe2cb533e06d96e4ad349b8da83963 100644
+--- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
++++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h
+@@ -65,6 +65,7 @@ class TabStripComboButton : public views::View,
+ 
+   TabStripFlatEdgeButton* start_button() { return start_button_; }
+   TabStripFlatEdgeButton* end_button() { return end_button_; }
++  WorkspaceButton* workspace_button() { return workspace_button_; }
+ 
+   // views::ContextMenuController:
+   void ShowContextMenuForViewImpl(
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+index ddb3b2dec1a62eac10a6e7b77fafe92926d54b05..b8ed1bbc4bf56a19be6d83b3448b4efe71b4d1a0 100644
+--- a/chrome/browser/ui/views/tabs/shared/workspace_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+@@ -5,36 +5,85 @@
+ #include "chrome/browser/ui/views/tabs/shared/workspace_button.h"
+ 
+ #include "base/functional/bind.h"
++#include "cc/paint/paint_flags.h"
++#include "base/task/single_thread_task_runner.h"
++#include "base/strings/string_number_conversions.h"
++#include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
++#include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "components/saved_tab_groups/public/tab_group_sync_service.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_editor_view.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "components/tabs/public/tab_group.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/menu_source_utils.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/paint_vector_icon.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/ink_drop.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ 
+ namespace {
+-enum WorkspaceCommand { kShowAll = 1, kCreate, kRename, kFirstGroup };
+-}
+ 
+-WorkspaceButton::WorkspaceButton(BrowserWindowInterface* browser)
++enum WorkspaceCommand {
++  kShowAll = 1,
++  kCreate,
++  kCustomize,
++  kDelete,
++  kFirstGroup = 1000,
++};
++
++constexpr int kIconSize = 18;
++constexpr int kChevronSize = 16;
++constexpr int kPadding = 8;
++constexpr int kRadius = 8;
++
++}  // namespace
++
++WorkspaceButton::WorkspaceButton(BrowserWindowInterface* browser,
++                                 bool fill_width)
+     : MenuButton(base::BindRepeating(&WorkspaceButton::ShowMenu,
+                                      base::Unretained(this))),
+       browser_(browser),
+-      tabs_(browser->GetTabStripModel()) {
++      tabs_(browser->GetTabStripModel()),
++      fill_width_(fill_width) {
+   // The tab strip paints these controls on a transparent layer.
+   label()->SetSubpixelRenderingEnabled(false);
+   SetFocusBehavior(FocusBehavior::ALWAYS);
+-  SetMaxSize(gfx::Size(160, 0));
++  SetImageLabelSpacing(kPadding);
++  // OnPaintBackground() draws the pill and its hover state beneath the label;
++  // an ink drop layer would cover the text.
++  views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::OFF);
++  views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(), kRadius);
++  SetEnabledTextColors(kColorTabSearchButtonCRForegroundFrameActive);
++  // As tall as the neighboring buttons, also when only the icon is shown.
++  SetMinSize(gfx::Size(
++      0, GetLayoutConstant(
++             LayoutConstant::kVerticalTabStripTopContainerButtonSize)));
++  if (!fill_width_) {
++    SetMaxSize(gfx::Size(200, 0));
++  }
+   tabs_->AddObserver(this);
+   UpdateLabel();
+ }
+ 
+ WorkspaceButton::~WorkspaceButton() {
++  editor_widget_.reset();
++  editor_delegate_.reset();
+   if (tabs_) {
+     tabs_->RemoveObserver(this);
+   }
+@@ -42,10 +91,17 @@ WorkspaceButton::~WorkspaceButton() {
+ 
+ std::u16string WorkspaceButton::GroupTitle(
+     const tab_groups::TabGroupId& id) const {
+-  const auto& name =
+-      tabs_->group_model()->GetTabGroup(id)->visual_data()->title();
++  const auto name = WorkspaceName(
++      tabs_->group_model()->GetTabGroup(id)->visual_data()->title());
+   return name.empty() ? l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE)
+-                      : name;
++                      : std::u16string(name);
++}
++
++ui::ImageModel WorkspaceButton::GroupImage(const tab_groups::TabGroupId& id,
++                                           int size) const {
++  const auto* visual = tabs_->group_model()->GetTabGroup(id)->visual_data();
++  return WorkspaceIconImage(browser_->GetProfile()->GetPrefs(),
++                            visual->title(), visual->color(), size);
+ }
+ 
+ void WorkspaceButton::SetCompact(bool compact) {
+@@ -60,12 +116,67 @@ void WorkspaceButton::UpdateLabel() {
+     return;
+   }
+   const auto group = tabs_->GetFocusedGroup();
+-  const auto name = group && tabs_->group_model()->ContainsTabGroup(*group)
++  const bool in_workspace =
++      group && tabs_->group_model()->ContainsTabGroup(*group);
++  const auto name = in_workspace
+                         ? GroupTitle(*group)
+                         : l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACES);
+-  SetText(compact_ ? u"▾" : name + u" ▾");
+-  SetTooltipText(name);
++  // The icon identifies the workspace even when the strip is collapsed to
++  // its icon column.
++  SetImageModel(STATE_NORMAL,
++                in_workspace
++                    ? GroupImage(*group, kIconSize)
++                    : ui::ImageModel::FromVectorIcon(
++                          kSavedTabGroupBarEverythingOldIcon,
++                          kColorTabSearchButtonCRForegroundFrameActive,
++                          kIconSize));
++  SetText(compact_ ? std::u16string() : name);
++  SetHorizontalAlignment(compact_ ? gfx::ALIGN_CENTER : gfx::ALIGN_LEFT);
++  // Leave room on the trailing side for the chevron.
++  SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(
++      0, kPadding, 0,
++      compact_ ? kPadding : kPadding + kChevronSize + kPadding / 2)));
++  SetTooltipText(l10n_util::GetStringUTF16(IDS_CHROMANION_SWITCH_WORKSPACE));
+   GetViewAccessibility().SetName(name);
++  GetViewAccessibility().SetDescription(
++      l10n_util::GetStringUTF16(IDS_CHROMANION_SWITCH_WORKSPACE));
++}
++
++void WorkspaceButton::PaintButtonContents(gfx::Canvas* canvas) {
++  MenuButton::PaintButtonContents(canvas);
++  if (compact_ || !GetColorProvider()) {
++    return;
++  }
++  // The chevron tells that the selector opens a list.
++  canvas->DrawImageInt(
++      gfx::CreateVectorIcon(kKeyboardArrowDownIcon, kChevronSize,
++                            GetColorProvider()->GetColor(
++                                kColorTabSearchButtonCRForegroundFrameActive)),
++      width() - kPadding - kChevronSize, (height() - kChevronSize) / 2);
++}
++
++void WorkspaceButton::OnPaintBackground(gfx::Canvas* canvas) {
++  const auto* colors = GetColorProvider();
++  if (!colors) {
++    return;
++  }
++  const gfx::RectF bounds(GetLocalBounds());
++  cc::PaintFlags flags;
++  flags.setAntiAlias(true);
++  flags.setColor(colors->GetColor(kColorNewTabButtonCRBackgroundFrameActive));
++  canvas->DrawRoundRect(bounds, kRadius, flags);
++  // The same overlays as the neighboring buttons, under the label.
++  if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
++    flags.setColor(colors->GetColor(GetState() == STATE_PRESSED
++                                        ? kColorTabStripControlButtonInkDropRipple
++                                        : kColorTabStripControlButtonInkDrop));
++    canvas->DrawRoundRect(bounds, kRadius, flags);
++  }
++}
++
++void WorkspaceButton::StateChanged(ButtonState old_state) {
++  MenuButton::StateChanged(old_state);
++  SchedulePaint();
+ }
+ 
+ void WorkspaceButton::ShowMenu(const ui::Event& event) {
+@@ -74,23 +185,49 @@ void WorkspaceButton::ShowMenu(const ui::Event& event) {
+   }
+   runner_.reset();
+   menu_ = std::make_unique<ui::SimpleMenuModel>(this);
+-  menu_->AddItemWithStringId(kShowAll, IDS_CHROMANION_ALL_TABS);
+   menu_groups_ = tabs_->group_model()->ListTabGroups();
++  // Workspaces come first: switching is the most frequent action.
+   for (size_t i = 0; i < menu_groups_.size(); ++i) {
+-    menu_->AddItem(kFirstGroup + i, GroupTitle(menu_groups_[i]));
++    const auto& id = menu_groups_[i];
++    menu_->AddCheckItem(kFirstGroup + i, GroupTitle(id));
++    const size_t index = menu_->GetItemCount() - 1;
++    menu_->SetIcon(index, GroupImage(id, kIconSize));
++    menu_->SetMinorText(index, base::NumberToString16(
++                                   tabs_->group_model()->GetTabGroup(id)
++                                       ->tab_count()));
++  }
++  if (!menu_groups_.empty()) {
++    menu_->AddSeparator(ui::NORMAL_SEPARATOR);
+   }
++  menu_->AddCheckItemWithStringId(kShowAll, IDS_CHROMANION_ALL_TABS);
++  menu_->SetMinorText(menu_->GetItemCount() - 1,
++                      base::NumberToString16(tabs_->count()));
+   menu_->AddSeparator(ui::NORMAL_SEPARATOR);
+   menu_->AddItemWithStringId(kCreate, IDS_CHROMANION_NEW_WORKSPACE);
+   if (tabs_->GetFocusedGroup()) {
+-    menu_->AddItemWithStringId(kRename, IDS_CHROMANION_RENAME_WORKSPACE);
++    menu_->AddItemWithStringId(kCustomize, IDS_CHROMANION_CUSTOMIZE_WORKSPACE);
++    menu_->AddItemWithStringId(kDelete, IDS_CHROMANION_DELETE_WORKSPACE);
+   }
+   runner_ = std::make_unique<views::MenuRunner>(menu_.get(),
+-                                                views::MenuRunner::COMBOBOX);
++                                                views::MenuRunner::NO_FLAGS);
+   runner_->RunMenuAt(
+       GetWidget(), button_controller(), GetAnchorBoundsInScreen(),
+       views::MenuAnchorPosition::kTopLeft, ui::GetMenuSourceTypeForEvent(event));
+ }
+ 
++bool WorkspaceButton::IsCommandIdChecked(int command_id) const {
++  if (!tabs_ || !tabs_->group_model()) {
++    return false;
++  }
++  const auto focused = tabs_->GetFocusedGroup();
++  if (command_id == kShowAll) {
++    return !focused;
++  }
++  const size_t i = command_id - kFirstGroup;
++  return command_id >= kFirstGroup && i < menu_groups_.size() &&
++         focused == menu_groups_[i];
++}
++
+ void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
+   if (!tabs_ || !tabs_->group_model()) {
+     return;
+@@ -99,30 +236,28 @@ void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
+     tabs_->ExitFocusMode();
+     return;
+   }
+-  if (command_id == kRename) {
++  if (command_id == kDelete) {
++    // An empty workspace is kept on purpose, so deleting is explicit. The
++    // saved group helper asks for confirmation, then closes its tabs.
+     if (auto group = tabs_->GetFocusedGroup()) {
+-      tabs_->OpenTabGroupEditor(*group);
++      auto* sync = tab_groups::TabGroupSyncServiceFactory::GetForProfile(
++          browser_->GetProfile());
++      if (const auto saved = sync ? sync->GetGroup(*group) : std::nullopt) {
++        tab_groups::SavedTabGroupUtils::DeleteSavedGroup(browser_,
++                                                         saved->saved_guid());
++      } else {
++        tabs_->CloseAllTabsInGroup(*group);
++      }
+     }
+     return;
+   }
+-  if (command_id == kCreate) {
+-    // Materialize the original ungrouped session before opening another space.
+-    // Pinned tabs keep the browser's native pinned state.
+-    if (tabs_->group_model()->ListTabGroups().empty()) {
+-      std::vector<int> original_tabs;
+-      for (int i = 0; i < tabs_->count(); ++i) {
+-        if (!tabs_->IsTabPinned(i)) {
+-          original_tabs.push_back(i);
+-        }
+-      }
+-      if (!original_tabs.empty()) {
+-        const auto first = tabs_->AddToNewGroup(original_tabs);
+-        auto* group = tabs_->group_model()->GetTabGroup(first);
+-        auto data = *group->visual_data();
+-        data.SetTitle(l10n_util::GetStringUTF16(IDS_CHROMANION_MAIN_WORKSPACE));
+-        group->SetVisualData(std::move(data));
+-      }
++  if (command_id == kCustomize) {
++    if (auto group = tabs_->GetFocusedGroup()) {
++      ShowEditor(*group);
+     }
++    return;
++  }
++  if (command_id == kCreate) {
+     auto* contents = chrome::AddAndReturnTabAt(browser_, GURL(), -1, true);
+     const int index = contents ? tabs_->GetIndexOfWebContents(contents) : -1;
+     if (index < 0) {
+@@ -134,16 +269,41 @@ void WorkspaceButton::ExecuteCommand(int command_id, int event_flags) {
+     visual.SetTitle(l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE));
+     data->SetVisualData(std::move(visual));
+     tabs_->EnterFocusMode(group);
+-    tabs_->OpenTabGroupEditor(group);
++    ShowEditor(group);
+     return;
+   }
+   const size_t i = command_id - kFirstGroup;
+-  if (i < menu_groups_.size() &&
++  if (command_id >= kFirstGroup && i < menu_groups_.size() &&
+       tabs_->group_model()->ContainsTabGroup(menu_groups_[i])) {
+     tabs_->EnterFocusMode(menu_groups_[i]);
+   }
+ }
+ 
++void WorkspaceButton::ShowEditor(const tab_groups::TabGroupId& group) {
++  {
++    // Close an editor already open before replacing its delegate.
++    auto widget = std::move(editor_widget_);
++    auto delegate = std::move(editor_delegate_);
++    widget.reset();
++  }
++  editor_delegate_ = WorkspaceEditorView::CreateDelegate(this, browser_, group);
++  editor_widget_ = views::BubbleDialogDelegate::CreateBubble(
++      editor_delegate_.get(), base::BindOnce(&WorkspaceButton::OnEditorClosed,
++                                             weak_factory_.GetWeakPtr()));
++  editor_widget_->Show();
++}
++
++void WorkspaceButton::OnEditorClosed(views::Widget::ClosedReason reason) {
++  // The widget is still unwinding its close: delete it, then its delegate.
++  auto task_runner = base::SingleThreadTaskRunner::GetCurrentDefault();
++  if (editor_widget_) {
++    task_runner->DeleteSoon(FROM_HERE, std::move(editor_widget_));
++  }
++  if (editor_delegate_) {
++    task_runner->DeleteSoon(FROM_HERE, std::move(editor_delegate_));
++  }
++}
++
+ void WorkspaceButton::OnTabGroupChanged(const TabGroupChange& change) {
+   UpdateLabel();
+ }
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.h b/chrome/browser/ui/views/tabs/shared/workspace_button.h
+index 89033dc5f3cd7d5c2278c3b669a8fcc59c6f69de..12e9355f4afa53b1c17beb98a52ad02ac3d49a03 100644
+--- a/chrome/browser/ui/views/tabs/shared/workspace_button.h
++++ b/chrome/browser/ui/views/tabs/shared/workspace_button.h
+@@ -7,46 +7,71 @@
+ 
+ #include <memory>
+ #include <optional>
++#include <string>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_icon.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/menus/simple_menu_model.h"
+ #include "ui/views/controls/button/menu_button.h"
++#include "ui/views/widget/widget.h"
+ 
+ class BrowserWindowInterface;
+ namespace views {
++class BubbleDialogDelegate;
+ class MenuRunner;
+ }
+ 
++// Shows the current workspace and opens the menu that switches, creates and
++// customizes workspaces. It looks like a drop-down list: a filled pill with
++// the workspace icon, its name and a chevron.
+ class WorkspaceButton final : public views::MenuButton,
+                               public ui::SimpleMenuModel::Delegate,
+                               public TabStripModelObserver {
+   METADATA_HEADER(WorkspaceButton, views::MenuButton)
+ 
+  public:
+-  explicit WorkspaceButton(BrowserWindowInterface* browser);
++  // `fill_width` lets the side panel stretch the selector across its width.
++  WorkspaceButton(BrowserWindowInterface* browser, bool fill_width);
+   ~WorkspaceButton() override;
+   void SetCompact(bool compact);
++  // Opens the editor of `group`, replacing an editor already open.
++  void ShowEditor(const tab_groups::TabGroupId& group);
++  views::Widget* editor_widget() { return editor_widget_.get(); }
+ 
+  private:
++  // views::MenuButton:
++  void PaintButtonContents(gfx::Canvas* canvas) override;
++  void OnPaintBackground(gfx::Canvas* canvas) override;
++  void StateChanged(ButtonState old_state) override;
++
+   void ShowMenu(const ui::Event& event);
+   void UpdateLabel();
+   std::u16string GroupTitle(const tab_groups::TabGroupId& id) const;
++  ui::ImageModel GroupImage(const tab_groups::TabGroupId& id, int size) const;
++  bool IsCommandIdChecked(int command_id) const override;
+   void ExecuteCommand(int command_id, int event_flags) override;
+   void OnTabGroupChanged(const TabGroupChange& change) override;
+   void OnTabGroupFocusChanged(
+       std::optional<tab_groups::TabGroupId> new_group,
+       std::optional<tab_groups::TabGroupId> old_group) override;
+   void OnTabStripModelDestroyed(TabStripModel* model) override;
++  void OnEditorClosed(views::Widget::ClosedReason reason);
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   raw_ptr<TabStripModel> tabs_;
++  const bool fill_width_;
+   bool compact_ = false;
+   std::vector<tab_groups::TabGroupId> menu_groups_;
+   std::unique_ptr<ui::SimpleMenuModel> menu_;
+   std::unique_ptr<views::MenuRunner> runner_;
++  // The delegate outlives the editor widget, which is declared after it.
++  std::unique_ptr<views::BubbleDialogDelegate> editor_delegate_;
++  std::unique_ptr<views::Widget> editor_widget_;
++  base::WeakPtrFactory<WorkspaceButton> weak_factory_{this};
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_BUTTON_H_
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_editor_view.cc b/chrome/browser/ui/views/tabs/shared/workspace_editor_view.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbb63508be940588de4e28f8b17448d2cf5fada6
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_editor_view.cc
+@@ -0,0 +1,383 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/shared/workspace_editor_view.h"
++
++#include <memory>
++#include <utility>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/task/thread_pool.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_icon.h"
++#include "chrome/grit/branded_strings.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/shell_dialogs/selected_file_info.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/ink_drop.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/controls/button/image_button.h"
++#include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/highlight_path_generator.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/layout/layout_provider.h"
++#include "ui/views/widget/widget.h"
++
++namespace {
++
++constexpr int kColumns = 8;
++constexpr int kTileSize = 34;
++constexpr int kTileIconSize = 22;
++constexpr int kTileRadius = 8;
++constexpr int kSelectionThickness = 2;
++constexpr int kGridGap = 4;
++// Large pictures are reduced to a small square, so a few megabytes suffice.
++constexpr size_t kMaxImageBytes = 8 * 1024 * 1024;
++
++views::Label* AddSectionLabel(views::View* parent, int message_id) {
++  auto* label = parent->AddChildView(std::make_unique<views::Label>(
++      l10n_util::GetStringUTF16(message_id), views::style::CONTEXT_LABEL,
++      views::style::STYLE_SECONDARY));
++  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++  return label;
++}
++
++std::unique_ptr<views::ImageButton> MakeTile(
++    views::Button::PressedCallback callback,
++    int size) {
++  auto tile = std::make_unique<views::ImageButton>(std::move(callback));
++  tile->SetPreferredSize(gfx::Size(size, size));
++  tile->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
++  tile->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
++  views::InstallRoundRectHighlightPathGenerator(tile.get(), gfx::Insets(),
++                                                kTileRadius);
++  views::InkDrop::Get(tile.get())
++      ->SetMode(views::InkDropHost::InkDropMode::ON);
++  tile->SetHasInkDropActionOnClick(true);
++  return tile;
++}
++
++void SetSelected(views::Button* tile, bool selected) {
++  // The ring keeps the selection visible in high contrast; the fill makes it
++  // easy to spot among many icons.
++  tile->SetBorder(selected ? views::CreateRoundedRectBorder(
++                                 kSelectionThickness, kTileRadius,
++                                 ui::kColorSysPrimary)
++                           : views::CreateEmptyBorder(kSelectionThickness));
++  tile->SetBackground(selected ? views::CreateRoundedRectBackground(
++                                     ui::kColorSysTonalContainer, kTileRadius)
++                               : nullptr);
++  tile->GetViewAccessibility().SetIsSelected(selected);
++}
++
++std::optional<std::string> ReadImage(const base::FilePath& path) {
++  std::string bytes;
++  if (!base::ReadFileToStringWithMaxSize(path, &bytes, kMaxImageBytes)) {
++    return std::nullopt;
++  }
++  return bytes;
++}
++
++}  // namespace
++
++// static
++std::unique_ptr<views::BubbleDialogDelegate>
++WorkspaceEditorView::CreateDelegate(views::View* anchor,
++                                    BrowserWindowInterface* browser,
++                                    const tab_groups::TabGroupId& group) {
++  auto delegate = std::make_unique<views::BubbleDialogDelegate>(
++      anchor, views::BubbleBorder::TOP_LEFT);
++  delegate->SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
++  delegate->SetShowCloseButton(true);
++  delegate->SetTitle(IDS_CHROMANION_WORKSPACE_EDITOR_TITLE);
++  auto* editor = delegate->SetContentsView(
++      std::make_unique<WorkspaceEditorView>(browser, group));
++  delegate->SetInitiallyFocusedView(editor->name_);
++  return delegate;
++}
++
++WorkspaceEditorView::WorkspaceEditorView(BrowserWindowInterface* browser,
++                                         const tab_groups::TabGroupId& group)
++    : browser_(browser),
++      tabs_(browser->GetTabStripModel()),
++      prefs_(browser->GetProfile()->GetPrefs()),
++      group_(group) {
++  const auto* layout = views::LayoutProvider::Get();
++  const int spacing =
++      layout->GetDistanceMetric(views::DISTANCE_RELATED_CONTROL_VERTICAL);
++  SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical, gfx::Insets(), spacing));
++
++  AddSectionLabel(this, IDS_CHROMANION_WORKSPACE_NAME);
++  name_ = AddChildView(std::make_unique<views::Textfield>());
++  name_->SetText(std::u16string(WorkspaceName(Title())));
++  name_->SetPlaceholderText(
++      l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE));
++  name_->GetViewAccessibility().SetName(
++      l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACE_NAME));
++  name_->set_controller(this);
++
++  AddSectionLabel(this, IDS_CHROMANION_WORKSPACE_COLOR);
++  auto* colors = AddChildView(std::make_unique<views::View>());
++  colors->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), kGridGap));
++  for (const auto& [color, label] : tab_groups::GetTabGroupColorLabelMap()) {
++    auto tile = MakeTile(base::BindRepeating(&WorkspaceEditorView::SelectColor,
++                                             base::Unretained(this), color),
++                         kTileSize);
++    tile->SetImageModel(views::Button::STATE_NORMAL,
++                        WorkspaceColorImage(color, kTileIconSize + 4));
++    tile->SetTooltipText(label);
++    tile->GetViewAccessibility().SetName(label);
++    colors_.emplace_back(colors->AddChildView(std::move(tile)), color);
++  }
++
++  AddSectionLabel(this, IDS_CHROMANION_WORKSPACE_ICON);
++  auto* scroll = AddChildView(std::make_unique<views::ScrollView>());
++  scroll->SetHorizontalScrollBarMode(
++      views::ScrollView::ScrollBarMode::kDisabled);
++  // An overlay scroll bar keeps the grid on the dialog background.
++  scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
++      views::ScrollBar::Orientation::kVertical));
++  scroll->SetBackgroundColor(std::nullopt);
++  scroll->ClipHeightTo(0, 6 * (kTileSize + kGridGap));
++  icon_grid_ = scroll->SetContents(std::make_unique<views::View>());
++  icon_grid_->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical, gfx::Insets(), kGridGap));
++  BuildIcons();
++
++  // Any other emoji, typed or picked from the Windows emoji panel.
++  emoji_ = AddChildView(std::make_unique<views::Textfield>());
++  emoji_->SetPlaceholderText(
++      l10n_util::GetStringUTF16(IDS_CHROMANION_OTHER_EMOJI));
++  emoji_->GetViewAccessibility().SetName(
++      l10n_util::GetStringUTF16(IDS_CHROMANION_OTHER_EMOJI));
++  emoji_->set_controller(this);
++
++  auto* import = AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&WorkspaceEditorView::ImportImage,
++                          base::Unretained(this)),
++      l10n_util::GetStringUTF16(IDS_CHROMANION_IMPORT_ICON)));
++  import->SetStyle(ui::ButtonStyle::kTonal);
++
++  tabs_->AddObserver(this);
++}
++
++WorkspaceEditorView::~WorkspaceEditorView() {
++  if (file_dialog_) {
++    file_dialog_->ListenerDestroyed();
++  }
++  if (tabs_) {
++    tabs_->RemoveObserver(this);
++  }
++}
++
++std::u16string WorkspaceEditorView::Title() const {
++  if (!tabs_ || !tabs_->group_model() ||
++      !tabs_->group_model()->ContainsTabGroup(group_)) {
++    return std::u16string();
++  }
++  return tabs_->group_model()->GetTabGroup(group_)->visual_data()->title();
++}
++
++tab_groups::TabGroupColorId WorkspaceEditorView::CurrentColor() const {
++  if (!tabs_ || !tabs_->group_model() ||
++      !tabs_->group_model()->ContainsTabGroup(group_)) {
++    return tab_groups::TabGroupColorId::kGrey;
++  }
++  return tabs_->group_model()->GetTabGroup(group_)->visual_data()->color();
++}
++
++void WorkspaceEditorView::Apply(
++    std::optional<std::u16string> title,
++    std::optional<tab_groups::TabGroupColorId> color) {
++  if (!tabs_ || !tabs_->group_model() ||
++      !tabs_->group_model()->ContainsTabGroup(group_)) {
++    return;
++  }
++  const auto* visual = tabs_->group_model()->GetTabGroup(group_)->visual_data();
++  tabs_->ChangeTabGroupVisuals(
++      group_,
++      tab_groups::TabGroupVisualData(title.value_or(visual->title()),
++                                     color.value_or(visual->color()),
++                                     visual->is_collapsed()),
++      /*is_customized=*/true);
++  UpdateSelection();
++}
++
++void WorkspaceEditorView::ContentsChanged(views::Textfield* sender,
++                                          const std::u16string& new_contents) {
++  if (sender == emoji_) {
++    // Only a whole emoji becomes the icon; other text is left in the field.
++    std::u16string_view text = new_contents;
++    while (!text.empty() && text.front() == u' ') {
++      text.remove_prefix(1);
++    }
++    while (!text.empty() && text.back() == u' ') {
++      text.remove_suffix(1);
++    }
++    const std::u16string candidate = std::u16string(text) + u" ";
++    if (!text.empty() && WorkspaceIcon(candidate) == text &&
++        !IsWorkspaceImage(text)) {
++      SelectIcon(std::u16string(text));
++    }
++    return;
++  }
++  Apply(WorkspaceTitleWithIcon(new_contents, WorkspaceIcon(Title())),
++        std::nullopt);
++}
++
++void WorkspaceEditorView::SelectIcon(const std::u16string& icon) {
++  Apply(WorkspaceTitleWithIcon(Title(), icon), std::nullopt);
++}
++
++void WorkspaceEditorView::SelectColor(tab_groups::TabGroupColorId color) {
++  Apply(std::nullopt, color);
++}
++
++void WorkspaceEditorView::BuildIcons() {
++  // Forget the tiles before deleting them: they are referenced by raw_ptr.
++  icons_.clear();
++  icon_grid_->RemoveAllChildViews();
++  std::vector<std::u16string> choices = {std::u16string()};
++  // Keep the title alive: the icon is a view into it.
++  const std::u16string title = Title();
++  const auto current = WorkspaceIcon(title);
++  if (IsWorkspaceImage(current)) {
++    choices.emplace_back(current);
++  }
++  for (const char16_t glyph : WorkspaceGlyphs()) {
++    choices.emplace_back(1, glyph);
++  }
++  for (const auto emoji : WorkspaceEmoji()) {
++    choices.emplace_back(emoji);
++  }
++  views::View* row = nullptr;
++  int glyph_number = 0;
++  for (size_t i = 0; i < choices.size(); ++i) {
++    if (i % kColumns == 0) {
++      row = icon_grid_->AddChildView(std::make_unique<views::View>());
++      row->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
++          kGridGap));
++    }
++    const auto& icon = choices[i];
++    auto tile = MakeTile(base::BindRepeating(&WorkspaceEditorView::SelectIcon,
++                                             base::Unretained(this), icon),
++                         kTileSize);
++    std::u16string name;
++    if (icon.empty()) {
++      name = l10n_util::GetStringUTF16(IDS_CHROMANION_NO_ICON);
++    } else if (IsWorkspaceImage(icon)) {
++      name = l10n_util::GetStringUTF16(IDS_CHROMANION_IMPORTED_ICON);
++    } else if (icon.size() == 1 && icon[0] >= 0xE000 && icon[0] <= 0xF8FF) {
++      name = l10n_util::GetStringFUTF16(IDS_CHROMANION_ICON_NUMBER,
++                                        base::NumberToString16(++glyph_number));
++    } else {
++      // Screen readers announce the emoji itself.
++      name = icon;
++    }
++    tile->SetTooltipText(name);
++    tile->GetViewAccessibility().SetName(name);
++    icons_.emplace_back(row->AddChildView(std::move(tile)), icon);
++  }
++  UpdateSelection();
++}
++
++void WorkspaceEditorView::UpdateSelection() {
++  const std::u16string title = Title();
++  const auto current_icon = WorkspaceIcon(title);
++  const auto color = CurrentColor();
++  for (auto& [tile, icon] : icons_) {
++    // Each tile previews the icon in the current workspace color.
++    static_cast<views::ImageButton*>(tile.get())
++        ->SetImageModel(views::Button::STATE_NORMAL,
++                        WorkspaceIconImage(prefs_, icon + u" ", color,
++                                           kTileIconSize));
++    SetSelected(tile, icon == current_icon);
++  }
++  for (auto& [tile, tile_color] : colors_) {
++    SetSelected(tile, tile_color == color);
++  }
++}
++
++void WorkspaceEditorView::ImportImage() {
++  if (file_dialog_) {
++    return;
++  }
++  file_dialog_ = ui::SelectFileDialog::Create(
++      this, std::make_unique<ChromeSelectFilePolicy>(nullptr));
++  ui::SelectFileDialog::FileTypeInfo types;
++  types.extensions = {{FILE_PATH_LITERAL("png")}};
++  types.include_all_files = false;
++  // The file picker takes the focus; keep the editor open meanwhile.
++  if (auto* bubble = GetWidget()->widget_delegate()->AsBubbleDialogDelegate()) {
++    keep_open_ = bubble->PreventCloseOnDeactivate();
++  }
++  file_dialog_->SelectFile(
++      ui::SelectFileDialog::SELECT_OPEN_FILE,
++      l10n_util::GetStringUTF16(IDS_CHROMANION_IMPORT_ICON), base::FilePath(),
++      &types, 1, FILE_PATH_LITERAL("png"), GetWidget()->GetNativeWindow());
++}
++
++void WorkspaceEditorView::FileSelected(const ui::SelectedFileInfo& file,
++                                       int index) {
++  file_dialog_ = nullptr;
++  keep_open_.reset();
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(&ReadImage, file.path()),
++      base::BindOnce(&WorkspaceEditorView::OnImageRead,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void WorkspaceEditorView::FileSelectionCanceled() {
++  file_dialog_ = nullptr;
++  keep_open_.reset();
++}
++
++void WorkspaceEditorView::OnImageRead(std::optional<std::string> bytes) {
++  if (!bytes) {
++    return;
++  }
++  const SkBitmap picture = gfx::PNGCodec::Decode(base::as_byte_span(*bytes));
++  const std::u16string icon = StoreWorkspaceImage(prefs_, picture);
++  if (icon.empty()) {
++    return;
++  }
++  Apply(WorkspaceTitleWithIcon(Title(), icon), std::nullopt);
++  BuildIcons();
++}
++
++void WorkspaceEditorView::OnTabGroupChanged(const TabGroupChange& change) {
++  if (change.group == group_ && change.type == TabGroupChange::kClosed &&
++      GetWidget()) {
++    GetWidget()->Close();
++  }
++}
++
++void WorkspaceEditorView::OnTabStripModelDestroyed(TabStripModel* model) {
++  tabs_ = nullptr;
++}
++
++BEGIN_METADATA(WorkspaceEditorView)
++END_METADATA
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_editor_view.h b/chrome/browser/ui/views/tabs/shared/workspace_editor_view.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9d86b28fc299673feaf55339595976df2568af6
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_editor_view.h
+@@ -0,0 +1,108 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_EDITOR_VIEW_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_EDITOR_VIEW_H_
++
++#include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "components/tab_groups/tab_group_color.h"
++#include "components/tab_groups/tab_group_id.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/shell_dialogs/select_file_dialog.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/view.h"
++#include "ui/views/controls/textfield/textfield_controller.h"
++
++class BrowserWindowInterface;
++class PrefService;
++namespace views {
++class Button;
++class Textfield;
++class View;
++class Widget;
++}  // namespace views
++
++// Edits the name, color and icon of a workspace. Every choice applies at
++// once, like the tab group editor it replaces.
++class WorkspaceEditorView final : public views::View,
++                                  public views::TextfieldController,
++                                  public ui::SelectFileDialog::Listener,
++                                  public TabStripModelObserver {
++  METADATA_HEADER(WorkspaceEditorView, views::View)
++
++ public:
++  // The caller owns the delegate and must keep it until the bubble widget
++  // created from it is destroyed.
++  static std::unique_ptr<views::BubbleDialogDelegate> CreateDelegate(
++      views::View* anchor,
++      BrowserWindowInterface* browser,
++      const tab_groups::TabGroupId& group);
++
++  WorkspaceEditorView(BrowserWindowInterface* browser,
++                      const tab_groups::TabGroupId& group);
++  WorkspaceEditorView(const WorkspaceEditorView&) = delete;
++  WorkspaceEditorView& operator=(const WorkspaceEditorView&) = delete;
++  ~WorkspaceEditorView() override;
++
++  // Shown icons, for tests: an empty string stands for "no icon".
++  const std::vector<std::pair<raw_ptr<views::Button>, std::u16string>>&
++  icon_buttons_for_testing() const {
++    return icons_;
++  }
++  const std::vector<
++      std::pair<raw_ptr<views::Button>, tab_groups::TabGroupColorId>>&
++  color_buttons_for_testing() const {
++    return colors_;
++  }
++  views::Textfield* name_field_for_testing() const { return name_; }
++  views::Textfield* other_emoji_field_for_testing() const { return emoji_; }
++
++ private:
++  // views::TextfieldController:
++  void ContentsChanged(views::Textfield* sender,
++                       const std::u16string& new_contents) override;
++  // ui::SelectFileDialog::Listener:
++  void FileSelected(const ui::SelectedFileInfo& file, int index) override;
++  void FileSelectionCanceled() override;
++  // TabStripModelObserver:
++  void OnTabGroupChanged(const TabGroupChange& change) override;
++  void OnTabStripModelDestroyed(TabStripModel* model) override;
++
++  void Apply(std::optional<std::u16string> title,
++             std::optional<tab_groups::TabGroupColorId> color);
++  void SelectIcon(const std::u16string& icon);
++  void SelectColor(tab_groups::TabGroupColorId color);
++  void BuildIcons();
++  void UpdateSelection();
++  void ImportImage();
++  void OnImageRead(std::optional<std::string> bytes);
++  std::u16string Title() const;
++  tab_groups::TabGroupColorId CurrentColor() const;
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  raw_ptr<TabStripModel> tabs_;
++  const raw_ptr<PrefService> prefs_;
++  const tab_groups::TabGroupId group_;
++  raw_ptr<views::Textfield> name_ = nullptr;
++  raw_ptr<views::Textfield> emoji_ = nullptr;
++  raw_ptr<views::View> icon_grid_ = nullptr;
++  std::vector<std::pair<raw_ptr<views::Button>, tab_groups::TabGroupColorId>>
++      colors_;
++  std::vector<std::pair<raw_ptr<views::Button>, std::u16string>> icons_;
++  scoped_refptr<ui::SelectFileDialog> file_dialog_;
++  // Keeps the bubble open while the file picker has the focus.
++  std::unique_ptr<views::BubbleDialogDelegate::CloseOnDeactivatePin>
++      keep_open_;
++  base::WeakPtrFactory<WorkspaceEditorView> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_EDITOR_VIEW_H_
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_icon.cc b/chrome/browser/ui/views/tabs/shared/workspace_icon.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..01ae414619ee48f8d5da00683b0d95a5120ec28f
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_icon.cc
+@@ -0,0 +1,340 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/shared/workspace_icon.h"
++
++#include <algorithm>
++#include <array>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/base64.h"
++#include "base/containers/flat_map.h"
++#include "base/functional/bind.h"
++#include "base/hash/hash.h"
++#include "base/no_destructor.h"
++#include "base/strings/strcat.h"
++#include "base/strings/stringprintf.h"
++#include "base/strings/utf_string_conversions.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/tabs/tab_group_theme.h"
++#include "chrome/browser/ui/tabs/tab_strip_prefs.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "skia/ext/font_utils.h"
++#include "skia/ext/image_operations.h"
++#include "third_party/icu/source/common/unicode/uchar.h"
++#include "third_party/icu/source/common/unicode/utf16.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "third_party/skia/include/core/SkFont.h"
++#include "third_party/skia/include/core/SkFontMgr.h"
++#include "third_party/skia/include/core/SkFontStyle.h"
++#include "third_party/skia/include/core/SkTextBlob.h"
++#include "third_party/skia/include/core/SkTypeface.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/image/canvas_image_source.h"
++#include "ui/gfx/image/image.h"
++#include "ui/gfx/image/image_skia.h"
++#include "ui/gfx/image/image_skia_operations.h"
++
++namespace {
++
++constexpr char16_t kImageMarker[] = u"\U000F0000";
++constexpr size_t kImageIdLength = 8;
++constexpr int kStoredImageSize = 64;
++
++// Segoe Fluent Icons pictograms: places, work, contact, technology, money,
++// leisure, travel and well-being first, then more of the same families.
++constexpr auto kGlyphs = std::to_array<char16_t>({
++    0xE80F, 0xE821, 0xE7BE, 0xE8F1, 0xE8A5, 0xE8B7, 0xE70F, 0xEADF,
++    0xE715, 0xE787, 0xE8BD, 0xE717, 0xE716, 0xE77B, 0xE789, 0xE8EC,
++    0xE943, 0xEBE8, 0xE99A, 0xE713, 0xE90F, 0xE7F4, 0xE753, 0xE72E,
++    0xE719, 0xE7BF, 0xE8C7, 0xE825, 0xF133, 0xE9D5, 0xE81D, 0xEA80,
++    0xE7FC, 0xEC4F, 0xE8B2, 0xE714, 0xE722, 0xEB9F, 0xEA86, 0xE76E,
++    0xE709, 0xE804, 0xE806, 0xE7C0, 0xE774, 0xE826, 0xE7C1, 0xE718,
++    0xEB51, 0xE734, 0xE95E, 0xE805, 0xED56, 0xEC32, 0xE706, 0xE708,
++    0xE701, 0xE702, 0xE705, 0xE720, 0xE723, 0xE724, 0xE726, 0xE729,
++    0xE731, 0xE735, 0xE749, 0xE74E, 0xE767, 0xE775, 0xE776, 0xE780,
++    0xE7A1, 0xE7AA, 0xE7B7, 0xE7B8, 0xE7E7, 0xE7F7, 0xE7F9, 0xE803,
++    0xE81F, 0xE822, 0xE823, 0xE82F, 0xE838, 0xE839, 0xE8B8, 0xE8BA,
++    0xE8BE, 0xE8C6, 0xE8D6, 0xE8D7, 0xE8F2, 0xE909, 0xE928, 0xE93E,
++    0xE950, 0xE9F5, 0xE9F9, 0xEA18, 0xEA79, 0xEA89, 0xEA8A, 0xEA8B,
++    0xEA8F, 0xEA91, 0xEA99, 0xEABE, 0xEAFC, 0xEB05, 0xEB4B, 0xEB4C,
++    0xEB4D, 0xEB4E, 0xEB4F, 0xEB52, 0xEBDA, 0xEC05, 0xEC06, 0xEC07,
++    0xEC08, 0xEC09, 0xEC0A, 0xEC0B, 0xEC26, 0xEC34, 0xEC46, 0xEC7A,
++    0xECAF, 0xED53, 0xEE79, 0xEF3C, 0xF0B9, 0xF1AD, 0xF1DB, 0xF270,
++    0xF272, 0xF3BF, 0xF3C0, 0xF49A, 0xF4AA, 0xF8B0, 0xF8B2,
++});
++
++constexpr auto kEmoji = std::to_array<std::u16string_view>({
++    u"🏠", u"💼", u"📚", u"🎓", u"💻", u"📈", u"🧪", u"🛠️",
++    u"💬", u"📰", u"💰", u"🛒", u"🎮", u"🎵", u"🎬", u"📷",
++    u"🎨", u"🧩", u"✈️", u"🚗", u"🏖️", u"🌍", u"🌱", u"🐶",
++    u"🍳", u"🏃", u"🧘", u"❤️", u"⭐", u"🔥", u"🎉", u"💡",
++    u"📝", u"📅", u"📌", u"📎", u"🔒", u"🔑", u"🧠", u"🤖",
++    u"🚀", u"⚙️", u"🔧", u"🏗️", u"🧾", u"🏦", u"💳", u"📦",
++    u"🎁", u"🍕", u"☕", u"🍷", u"🍔", u"🥗", u"🏋️", u"⚽",
++    u"🏀", u"🎾", u"🚴", u"🏔️", u"🌊", u"🌞", u"🌙", u"☁️",
++    u"🌸", u"🌳", u"🐱", u"🦊", u"🐼", u"🦄", u"🎸", u"🎧",
++    u"📺", u"🎭", u"📖", u"✏️", u"🖥️", u"📱", u"🌐", u"🧳",
++    u"🏥", u"💊", u"👶", u"👪", u"🏫", u"⚖️", u"🗳️", u"🎯",
++    u"🏆", u"💎", u"🔬", u"🧬", u"🛰️", u"🧶", u"🪴", u"🎤",
++});
++
++UChar32 FirstCodePoint(std::u16string_view text) {
++  if (text.empty()) {
++    return 0;
++  }
++  UChar32 c = text[0];
++  if (U16_IS_LEAD(c) && text.size() > 1 && U16_IS_TRAIL(text[1])) {
++    c = U16_GET_SUPPLEMENTARY(text[0], text[1]);
++  }
++  return c;
++}
++
++bool IsGlyph(UChar32 c) {
++  return c >= 0xE000 && c <= 0xF8FF;
++}
++
++SkColor Color(const ui::ColorProvider* provider, ui::ColorId id) {
++  return provider ? provider->GetColor(id) : SK_ColorBLACK;
++}
++
++class DotSource : public gfx::CanvasImageSource {
++ public:
++  DotSource(int size, SkColor color)
++      : CanvasImageSource(gfx::Size(size, size)), color_(color) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color_);
++    const float center = size().width() / 2.f;
++    canvas->DrawCircle(gfx::PointF(center, center), center * 0.6f, flags);
++  }
++
++ private:
++  const SkColor color_;
++};
++
++// The pictogram font. Windows 10 ships the same glyphs as Segoe MDL2 Assets.
++sk_sp<SkTypeface> GlyphTypeface() {
++  static base::NoDestructor<sk_sp<SkTypeface>> typeface([] {
++    const sk_sp<SkFontMgr> fonts = skia::DefaultFontMgr();
++    for (const char* family : {"Segoe Fluent Icons", "Segoe MDL2 Assets"}) {
++      if (auto match = fonts->matchFamilyStyle(family, SkFontStyle())) {
++        return match;
++      }
++    }
++    return sk_sp<SkTypeface>();
++  }());
++  return *typeface;
++}
++
++class GlyphSource : public gfx::CanvasImageSource {
++ public:
++  GlyphSource(int size, char16_t glyph, SkColor color)
++      : CanvasImageSource(gfx::Size(size, size)),
++        glyph_(glyph),
++        color_(color) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    // The text stack does not pick a font for private use code points, so
++    // draw the glyph from the pictogram font directly, centered on its ink.
++    const float size = this->size().width();
++    const SkFont font(GlyphTypeface(), size * 0.85f);
++    const SkGlyphID id = font.unicharToGlyph(glyph_);
++    SkRect ink;
++    font.measureText(&id, sizeof(id), SkTextEncoding::kGlyphID, &ink);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(color_);
++    canvas->sk_canvas()->drawTextBlob(
++        SkTextBlob::MakeFromText(&id, sizeof(id), font,
++                                 SkTextEncoding::kGlyphID),
++        (size - ink.width()) / 2 - ink.left(),
++        (size - ink.height()) / 2 - ink.top(), flags);
++  }
++
++ private:
++  const char16_t glyph_;
++  const SkColor color_;
++};
++
++class TextSource : public gfx::CanvasImageSource {
++ public:
++  TextSource(int size, std::u16string text, SkColor color)
++      : CanvasImageSource(gfx::Size(size, size)),
++        text_(std::move(text)),
++        color_(color) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    const int size = this->size().width();
++    const gfx::FontList font({"Segoe UI Emoji"}, gfx::Font::NORMAL,
++                             size * 3 / 4, gfx::Font::Weight::NORMAL);
++    canvas->DrawStringRectWithFlags(
++        text_, font, color_, gfx::Rect(this->size()),
++        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_ELLIPSIS |
++            gfx::Canvas::NO_SUBPIXEL_RENDERING);
++  }
++
++ private:
++  const std::u16string text_;
++  const SkColor color_;
++};
++
++ui::ImageModel TextImage(std::u16string_view text,
++                         tab_groups::TabGroupColorId color,
++                         int size) {
++  return ui::ImageModel::FromImageGenerator(
++      base::BindRepeating(
++          [](const std::u16string& text, tab_groups::TabGroupColorId color,
++             int size, const ui::ColorProvider* provider) {
++            // Pictograms take the workspace color; emoji keep their own.
++            if (IsGlyph(FirstCodePoint(text)) && GlyphTypeface()) {
++              return gfx::CanvasImageSource::MakeImageSkia<GlyphSource>(
++                  size, text[0],
++                  Color(provider, GetTabGroupDialogColorId(color)));
++            }
++            if (IsGlyph(FirstCodePoint(text))) {
++              return gfx::CanvasImageSource::MakeImageSkia<DotSource>(
++                  size, Color(provider, GetTabGroupDialogColorId(color)));
++            }
++            return gfx::CanvasImageSource::MakeImageSkia<TextSource>(
++                size, text, Color(provider, ui::kColorMenuItemForeground));
++          },
++          std::u16string(text), color, size),
++      gfx::Size(size, size));
++}
++
++std::optional<gfx::ImageSkia> StoredImage(PrefService* prefs,
++                                          const std::string& id) {
++  static base::NoDestructor<base::flat_map<std::string, gfx::ImageSkia>>
++      decoded;
++  if (auto it = decoded->find(id); it != decoded->end()) {
++    return it->second;
++  }
++  const std::string* data =
++      prefs ? prefs->GetDict(tabs::kWorkspaceImagesPref).FindString(id)
++            : nullptr;
++  const auto bytes = data ? base::Base64Decode(*data) : std::nullopt;
++  if (!bytes) {
++    return std::nullopt;
++  }
++  const gfx::Image image = gfx::Image::CreateFrom1xPNGBytes(*bytes);
++  if (image.IsEmpty()) {
++    return std::nullopt;
++  }
++  return decoded->emplace(id, *image.ToImageSkia()).first->second;
++}
++
++}  // namespace
++
++std::u16string_view WorkspaceIcon(std::u16string_view title) {
++  const size_t space = title.find(u' ');
++  if (space == 0 || space == std::u16string_view::npos || space > 16) {
++    return {};
++  }
++  const auto icon = title.substr(0, space);
++  if (IsWorkspaceImage(icon)) {
++    return icon;
++  }
++  // Digits and letters also carry the Emoji property, but not these.
++  const UChar32 c = FirstCodePoint(title);
++  if (!IsGlyph(c) && !u_hasBinaryProperty(c, UCHAR_EXTENDED_PICTOGRAPHIC) &&
++      !u_hasBinaryProperty(c, UCHAR_REGIONAL_INDICATOR)) {
++    return {};
++  }
++  return icon;
++}
++
++std::u16string_view WorkspaceName(std::u16string_view title) {
++  const auto icon = WorkspaceIcon(title);
++  return icon.empty() ? title : title.substr(icon.size() + 1);
++}
++
++std::u16string WorkspaceTitleWithIcon(std::u16string_view title,
++                                      std::u16string_view icon) {
++  const auto name = WorkspaceName(title);
++  return icon.empty() ? std::u16string(name) : base::StrCat({icon, u" ", name});
++}
++
++bool IsWorkspaceImage(std::u16string_view icon) {
++  return icon.size() == 2 + kImageIdLength && icon.starts_with(kImageMarker);
++}
++
++ui::ImageModel WorkspaceColorImage(tab_groups::TabGroupColorId color,
++                                   int size) {
++  return ui::ImageModel::FromImageGenerator(
++      base::BindRepeating(
++          [](tab_groups::TabGroupColorId color, int size,
++             const ui::ColorProvider* provider) {
++            return gfx::CanvasImageSource::MakeImageSkia<DotSource>(
++                size, Color(provider, GetTabGroupDialogColorId(color)));
++          },
++          color, size),
++      gfx::Size(size, size));
++}
++
++ui::ImageModel WorkspaceIconImage(PrefService* prefs,
++                                  std::u16string_view title,
++                                  tab_groups::TabGroupColorId color,
++                                  int size) {
++  const auto icon = WorkspaceIcon(title);
++  if (icon.empty()) {
++    return WorkspaceColorImage(color, size);
++  }
++  if (IsWorkspaceImage(icon)) {
++    const auto image = StoredImage(prefs, base::UTF16ToASCII(icon.substr(2)));
++    return image ? ui::ImageModel::FromImageSkia(
++                       gfx::ImageSkiaOperations::CreateResizedImage(
++                           *image, skia::ImageOperations::RESIZE_BEST,
++                           gfx::Size(size, size)))
++                 : WorkspaceColorImage(color, size);
++  }
++  return TextImage(icon, color, size);
++}
++
++base::span<const char16_t> WorkspaceGlyphs() {
++  return kGlyphs;
++}
++
++base::span<const std::u16string_view> WorkspaceEmoji() {
++  return kEmoji;
++}
++
++std::u16string StoreWorkspaceImage(PrefService* prefs,
++                                   const SkBitmap& picture) {
++  if (!prefs || picture.drawsNothing()) {
++    return {};
++  }
++  // Fit the picture in a transparent square, keeping its proportions.
++  const int longest = std::max(picture.width(), picture.height());
++  const int width = std::max(1, picture.width() * kStoredImageSize / longest);
++  const int height =
++      std::max(1, picture.height() * kStoredImageSize / longest);
++  const SkBitmap resized = skia::ImageOperations::Resize(
++      picture, skia::ImageOperations::RESIZE_BEST, width, height);
++  gfx::Canvas canvas(gfx::Size(kStoredImageSize, kStoredImageSize), 1.0f,
++                     /*is_opaque=*/false);
++  canvas.DrawImageInt(gfx::ImageSkia::CreateFrom1xBitmap(resized),
++                      (kStoredImageSize - width) / 2,
++                      (kStoredImageSize - height) / 2);
++  const auto png = gfx::PNGCodec::EncodeBGRASkBitmap(
++      canvas.GetBitmap(), /*discard_transparency=*/false);
++  if (!png) {
++    return {};
++  }
++  const std::string id =
++      base::StringPrintf("%08x", base::PersistentHash(*png));
++  ScopedDictPrefUpdate(prefs, tabs::kWorkspaceImagesPref)
++      ->Set(id, base::Base64Encode(*png));
++  return base::StrCat({kImageMarker, base::ASCIIToUTF16(id)});
++}
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_icon.h b/chrome/browser/ui/views/tabs/shared/workspace_icon.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e778b0d3aa19e1a0c25eb789c187adfbd64a92d7
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/shared/workspace_icon.h
+@@ -0,0 +1,46 @@
++// Copyright 2026 The Chromanion Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_ICON_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_ICON_H_
++
++#include <string>
++#include <string_view>
++
++#include "base/containers/span.h"
++#include "components/tab_groups/tab_group_color.h"
++#include "ui/base/models/image_model.h"
++
++class PrefService;
++class SkBitmap;
++
++// A workspace icon sits at the start of its tab group title, followed by a
++// space, so the session restores it with the title. It is one of:
++// - an emoji, drawn in color;
++// - a Segoe Fluent Icons pictogram (a private use code point), drawn in the
++//   workspace color;
++// - U+F0000 followed by eight hex digits: a picture imported by the user and
++//   kept in the profile preferences.
++std::u16string_view WorkspaceIcon(std::u16string_view title);
++std::u16string_view WorkspaceName(std::u16string_view title);
++std::u16string WorkspaceTitleWithIcon(std::u16string_view title,
++                                      std::u16string_view icon);
++
++// The icon of `title`, or a dot of `color` when it has none.
++ui::ImageModel WorkspaceIconImage(PrefService* prefs,
++                                  std::u16string_view title,
++                                  tab_groups::TabGroupColorId color,
++                                  int size);
++ui::ImageModel WorkspaceColorImage(tab_groups::TabGroupColorId color,
++                                   int size);
++
++// The icons offered by the workspace editor.
++base::span<const char16_t> WorkspaceGlyphs();
++base::span<const std::u16string_view> WorkspaceEmoji();
++
++// Keeps `picture` in the profile and returns its icon, or an empty string.
++std::u16string StoreWorkspaceImage(PrefService* prefs, const SkBitmap& picture);
++bool IsWorkspaceImage(std::u16string_view icon);
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_SHARED_WORKSPACE_ICON_H_
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+index c34734562bc9b39fe6a8c90a9b99d42e63ae1ca7..84146897473a803220d3d6c5cf10e011f362ddd1 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/tabs/organizer/layout_constants.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h"
++#include "chrome/browser/ui/views/tabs/shared/workspace_button.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_flat_edge_button.h"
+ #include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control.h"
+@@ -260,6 +261,7 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+     }
+ 
+     int current_y = 0;
++    int leading_edge = left_alignment;
+     if (collapse_button_) {
+       const gfx::Size pref_size = collapse_button_->GetPreferredSize();
+       gfx::Rect bounds(left_alignment,
+@@ -267,6 +269,9 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+                        pref_size.width(), pref_size.height());
+       layout.child_layouts.emplace_back(collapse_button_.get(),
+                                         /*visible=*/true, bounds);
++      leading_edge = bounds.right() +
++                     GetLayoutConstant(
++                         LayoutConstant::kVerticalTabStripFlatEdgeButtonPadding);
+       current_y =
+           bounds.bottom() +
+           GetLayoutConstant(
+@@ -325,6 +330,13 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+                           ? current_y
+                           : std::max(0, y_baseline - pref_size.height() / 2),
+                       pref_size.width(), pref_size.height());
++        // The workspace selector stretches from the collapse button to the
++        // trailing edge, so it reads as the panel's main control.
++        if (combo_button_->workspace_button() && !wrap_during_animation &&
++            leading_edge < bounds.x()) {
++          bounds.set_width(bounds.right() - leading_edge);
++          bounds.set_x(leading_edge);
++        }
+       }
+       layout.child_layouts.emplace_back(combo_button_.get(), visible, bounds);
+     }

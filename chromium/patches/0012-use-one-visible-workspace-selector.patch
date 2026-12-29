@@ -1,0 +1,311 @@
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view.h b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+index a35969cde38e4ba6abc566fa88eb171d95364748..9385dc464a7af42d8080061b6b178303d1e3d3b7 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -82,6 +82,7 @@ class TabGroupView : public TabCollectionZOrderManager,
+   void ShiftGroupUp() override;
+   void ShiftGroupDown() override;
+   bool IsGroupFocused() const override;
++  bool WorkspaceOwnsHeader() const { return IsGroupFocused() && !is_ephemeral_; }
+   bool IsUnfocusButtonFocused() const override;
+   bool CanShowEditorBubbleButton() const override;
+   HorizontalTabClosingHelper* GetTabClosingHelper() const override;
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view.cc b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+index a94d733d8cb7c553c5e7760aedd80aaa1aaa5ad4..11f087abd2ef7920c07e1feb55c2d4dc3df90bff 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/tab_group_view.h"
+ 
++#include "chrome/browser/ui/browser_element_identifiers.h"
++#include "ui/views/interaction/element_tracker_views.h"
++
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -234,6 +237,11 @@ std::unique_ptr<views::Widget> TabGroupView::ShowGroupEditorBubble(
+           ? views::AsViewClass<views::View>(group_header_)
+           : views::AsViewClass<views::View>(
+                 group_header_->editor_bubble_button());
++  if (WorkspaceOwnsHeader()) {
++    auto* selector = views::ElementTrackerViews::GetInstance()->GetFirstMatchingView(
++        kTabStripComboButtonElementId, views::ElementTrackerViews::GetContextForView(this), true);
++    if (selector) anchor_view = selector;
++  }
+   return collection_node_->GetController()->ShowGroupEditorBubble(
+       GetTabGroupFromNode(collection_node_)->id(), anchor_view,
+       stop_context_menu_propagation);
+@@ -342,11 +350,12 @@ void TabGroupView::OnDataChanged() {
+       tab_group_data.visual_data.is_collapsed();
+   tab_group_visual_data_ = tab_group_data.visual_data;
+   if (unfocus_header_) {
+-    unfocus_header_->SetVisible(IsGroupFocused());
++    unfocus_header_->SetVisible(IsGroupFocused() && !WorkspaceOwnsHeader());
+     unfocus_header_->SetGroupColorData(tab_group_visual_data_.color(),
+                                        is_ephemeral_);
+   }
+   group_header_->OnDataChanged(tab_group_data);
++  group_header_->SetVisible(!WorkspaceOwnsHeader());
+ 
+   std::optional<base::AutoReset<bool>> allow_animation;
+   if (has_collapse_state_changed) {
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view_horizontal_layout.cc b/chrome/browser/ui/views/tabs/common/tab_group_view_horizontal_layout.cc
+index 7ba38a042b1844857b5b04e1d9935c6b34c1cae2..1f5f4659c150fd9f235a2d54ecadfb0f9525d003 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_horizontal_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_horizontal_layout.cc
+@@ -126,7 +126,10 @@ views::ProposedLayout TabGroupViewHorizontalLayout::CalculateProposedLayout(
+ 
+   // Place the group header.
+   int header_width = 0;
+-  if (TabGroupView().group_header_) {
++  if (TabGroupView().WorkspaceOwnsHeader()) {
++    layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(), false, gfx::Rect());
++    layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(), false, gfx::Rect());
++  } else if (TabGroupView().group_header_) {
+     const bool is_focused = TabGroupView().IsGroupFocused();
+     const int header_height = is_focused ? TabGroupStyle::GetFocusedChipHeight()
+                                          : TabGroupStyle::GetEmptyChipSize();
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+index e720d5df8109d6df205b4e87ab026c5772d826d5..6c57d0e0d4c011b0ead9bcab1ef206274d5e6a2a 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -55,41 +55,47 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+         GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding));
+   }
+ 
+-  if (TabGroupView().unfocus_header_) {
+-    if (TabGroupView().IsGroupFocused()) {
+-      gfx::Rect unfocus_bounds;
+-      unfocus_bounds.set_x(header_bounds.x());
+-      unfocus_bounds.set_y(height);
+-      unfocus_bounds.set_height(kGroupHeaderHeight);
+-      if (size_bounds.width().is_bounded()) {
+-        unfocus_bounds.set_width(size_bounds.width().value() -
+-                                 unfocus_bounds.x());
++  if (TabGroupView().WorkspaceOwnsHeader()) {
++    layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(), false, gfx::Rect());
++    layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(), false, gfx::Rect());
++    height = kTabVerticalPadding;
++  } else {
++    if (TabGroupView().unfocus_header_) {
++      if (TabGroupView().IsGroupFocused()) {
++        gfx::Rect unfocus_bounds;
++        unfocus_bounds.set_x(header_bounds.x());
++        unfocus_bounds.set_y(height);
++        unfocus_bounds.set_height(kGroupHeaderHeight);
++        if (size_bounds.width().is_bounded()) {
++          unfocus_bounds.set_width(size_bounds.width().value() -
++                                   unfocus_bounds.x());
++        }
++        layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(),
++                                           true, unfocus_bounds);
++        height += unfocus_bounds.height() + kFocusedHeadersGap;
++        width = std::max(width, unfocus_bounds.width());
++      } else {
++        layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(),
++                                           false, gfx::Rect());
+       }
+-      layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(),
+-                                         true, unfocus_bounds);
+-      height += unfocus_bounds.height() + kFocusedHeadersGap;
+-      width = std::max(width, unfocus_bounds.width());
+-    } else {
+-      layouts.child_layouts.emplace_back(TabGroupView().unfocus_header_.get(),
+-                                         false, gfx::Rect());
+     }
+-  }
+ 
+-  header_bounds.set_y(height);
+-  header_bounds.set_height(kGroupHeaderHeight);
+-  // If width is bounded, the group header should respect the width constraints
+-  // and take up the available width excluding trailing horizontal padding.
+-  if (size_bounds.width().is_bounded()) {
+-    header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
+-  }
++    header_bounds.set_y(height);
++    header_bounds.set_height(kGroupHeaderHeight);
++    // If width is bounded, the group header should respect the width constraints
++    // and take up the available width excluding trailing horizontal padding.
++    if (size_bounds.width().is_bounded()) {
++      header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
++    }
+ 
+-  layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(),
+-                                     TabGroupView().group_header_->GetVisible(),
+-                                     header_bounds);
++    layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(),
++                                       TabGroupView().group_header_->GetVisible(),
++                                       header_bounds);
+ 
+-  height +=
+-      header_bounds.height() + kGroupHeaderVerticalMargin + kTabVerticalPadding;
+-  width = std::max(width, header_bounds.width() + header_bounds.x());
++    height +=
++        header_bounds.height() + kGroupHeaderVerticalMargin + kTabVerticalPadding;
++    width = std::max(width, header_bounds.width() + header_bounds.x());
++  }
+ 
+   // If the tab strip is not collapsed then the group line is below and left
+   // aligned with the header.
+diff --git a/chrome/browser/ui/views/tabs/shared/workspace_button.cc b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+index 1b5edd09b64ee3b0b6ef336a9ca654927925aa96..ddb3b2dec1a62eac10a6e7b77fafe92926d54b05 100644
+--- a/chrome/browser/ui/views/tabs/shared/workspace_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/workspace_button.cc
+@@ -28,6 +28,7 @@ WorkspaceButton::WorkspaceButton(BrowserWindowInterface* browser)
+       tabs_(browser->GetTabStripModel()) {
+   // The tab strip paints these controls on a transparent layer.
+   label()->SetSubpixelRenderingEnabled(false);
++  SetFocusBehavior(FocusBehavior::ALWAYS);
+   SetMaxSize(gfx::Size(160, 0));
+   tabs_->AddObserver(this);
+   UpdateLabel();
+@@ -62,7 +63,7 @@ void WorkspaceButton::UpdateLabel() {
+   const auto name = group && tabs_->group_model()->ContainsTabGroup(*group)
+                         ? GroupTitle(*group)
+                         : l10n_util::GetStringUTF16(IDS_CHROMANION_WORKSPACES);
+-  SetText(compact_ ? u"▾" : name);
++  SetText(compact_ ? u"▾" : name + u" ▾");
+   SetTooltipText(name);
+   GetViewAccessibility().SetName(name);
+ }
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
+index 997eab88b69d9f2f8d295174fe509babe05bf182..d10ac8e6f02352828817d2fa0fa7e7b6c4928529 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
+@@ -624,26 +624,9 @@ void TabStripCollectionController::UpdateAllTabsFocusFreezing() {
+ 
+ void TabStripCollectionController::UpdateFocusModeTheme(
+     std::optional<tab_groups::TabGroupId> group_id) {
+-  std::optional<SkColor> color;
+-  if (group_id.has_value() && model_ && model_->group_model() &&
+-      model_->group_model()->ContainsTabGroup(group_id.value())) {
+-    if (model_->IsEphemeralTabGroup(group_id.value())) {
+-      return;
+-    }
+-    const TabGroup* group =
+-        model_->group_model()->GetTabGroup(group_id.value());
+-    if (group && group->visual_data()) {
+-      const auto* color_provider =
+-          browser_view_ ? browser_view_->GetColorProvider() : nullptr;
+-      if (color_provider) {
+-        color = color_provider->GetColor(
+-            GetTabGroupDialogColorId(group->visual_data()->color()));
+-      }
+-    }
+-  }
+-
++  // A workspace uses the same system palette as the rest of the window.
+   if (browser_view_ && browser_view_->browser_widget()) {
+-    browser_view_->browser_widget()->SetUserColorOverride(color);
++    browser_view_->browser_widget()->SetUserColorOverride(std::nullopt);
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
+index 1b2f1e201de82b4a80788c639759e5058f9a3ec5..e817da23ac2c20248e76c1036a5a8db87d9b04a7 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view_browsertest.cc
+@@ -11,6 +11,9 @@
+ #include "base/test/test_future.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
++#include "chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.h"
++#include "ui/views/controls/textfield/textfield.h"
++#include "ui/views/interaction/element_tracker_views.h"
+ #include "ui/gfx/image/image.h"
+ #include "ui/native_theme/mock_os_settings_provider.h"
+ #include "ui/compositor/compositor.h"
+@@ -233,6 +236,31 @@ IN_PROC_BROWSER_TEST_F(VerticalTabStripRegionViewTest,
+   ui_test_utils::ViewVisibilityWaiter(tabs_separator, false).Wait();
+ }
+ 
++IN_PROC_BROWSER_TEST_F(VerticalTabStripRegionViewTest, WorkspaceRenameUsesVisibleAnchor) {
++  auto* model = browser()->GetTabStripModel();
++  const auto group = model->AddToNewGroup({0});
++  model->EnterFocusMode(group);
++  for (bool vertical : {true, false}) {
++    state_controller()->SetVerticalTabsEnabled(vertical);
++    RunScheduledLayouts();
++    model->OpenTabGroupEditor(group);
++    auto* tracker = views::ElementTrackerViews::GetInstance();
++    const auto bubbles = tracker->GetAllMatchingViewsInAnyContext(TabGroupEditorBubbleView::kTabGroupEditorBubbleViewId);
++    ASSERT_EQ(1u, bubbles.size());
++    auto* bubble = views::AsViewClass<TabGroupEditorBubbleView>(bubbles.front());
++    ASSERT_TRUE(bubble && bubble->GetAnchorView() && bubble->GetAnchorView()->IsDrawn());
++    auto* name = views::AsViewClass<views::Textfield>(tracker->GetFirstMatchingView(
++        kTabGroupEditorBubbleId, views::ElementTrackerViews::GetContextForWidget(bubble->GetWidget())));
++    ASSERT_TRUE(name);
++    name->SelectAll(false);
++    const std::u16string title = vertical ? u"Recherche" : u"Notes";
++    name->InsertOrReplaceText(title);
++    EXPECT_EQ(title, model->group_model()->GetTabGroup(group)->visual_data()->title());
++    bubble->GetWidget()->Close();
++    ASSERT_TRUE(base::test::RunUntil([&] { return tracker->GetAllMatchingViewsInAnyContext(TabGroupEditorBubbleView::kTabGroupEditorBubbleViewId).empty(); }));
++  }
++}
++
+ class ChromanionVisualTest : public VerticalTabStripRegionViewTest {
+  protected:
+   ui::MockOsSettingsProvider system_settings_;
+diff --git a/chrome/browser/ui/views/tabs/tab_group_header.h b/chrome/browser/ui/views/tabs/tab_group_header.h
+index 539bafd78aad837f1d00433c8a7c1feefca59c85..823084121c085935f1b2eedffde85be41bd62097 100644
+--- a/chrome/browser/ui/views/tabs/tab_group_header.h
++++ b/chrome/browser/ui/views/tabs/tab_group_header.h
+@@ -60,6 +60,7 @@ class TabGroupHeader : public TabSlotView,
+   TabGroupHeader(const TabGroupHeader&) = delete;
+   TabGroupHeader& operator=(const TabGroupHeader&) = delete;
+   ~TabGroupHeader() override;
++  bool is_ephemeral() const { return is_ephemeral_; }
+ 
+   void Init(const tab_groups::TabGroupId& group);
+ 
+diff --git a/chrome/browser/ui/views/tabs/tab_container.cc b/chrome/browser/ui/views/tabs/tab_container.cc
+index 77a9f492c7e996e0081e98e49c0998d66f67331c..df03903e421079584d72dc5a218186810aae6bdf 100644
+--- a/chrome/browser/ui/views/tabs/tab_container.cc
++++ b/chrome/browser/ui/views/tabs/tab_container.cc
+@@ -783,7 +783,8 @@ void TabContainer::SetTabSlotVisibility() {
+       // If we change the visibility of a group header, we must recalculate that
+       // group's underline bounds.
+       bool should_header_be_visible = last_tab_visible;
+-      if (focused_group.has_value() && last_tab_group != focused_group) {
++      if (focused_group.has_value() &&
++          (last_tab_group != focused_group || !group_view->header()->is_ephemeral())) {
+         should_header_be_visible = false;
+       }
+       if (should_header_be_visible != group_view->header()->GetVisible()) {
+diff --git a/chrome/browser/ui/views/tabs/tab_strip_layout_helper.cc b/chrome/browser/ui/views/tabs/tab_strip_layout_helper.cc
+index 79f3ac07f2f1831df5cadf3b9bf359d30703c684..be74426f801dab5f321e62a2315f9119b0bef7a9 100644
+--- a/chrome/browser/ui/views/tabs/tab_strip_layout_helper.cc
++++ b/chrome/browser/ui/views/tabs/tab_strip_layout_helper.cc
+@@ -422,6 +422,10 @@ bool TabStripLayoutHelper::SlotIsCollapsedTab(int i) const {
+   // If a group is focused, all other tabs and group headers should be
+   // collapsed.
+   if (focused_group.has_value()) {
++    if (slots_[i].type == TabSlotView::ViewType::kTabGroupHeader &&
++        !static_cast<const TabGroupHeader*>(slots_[i].view.get())->is_ephemeral()) {
++      return true;
++    }
+     // Pinned tabs should not be collapsed.
+     if (slots_[i].state.pinned() == TabPinned::kPinned) {
+       return false;
+diff --git a/chrome/browser/ui/views/tabs/tab_group_header.cc b/chrome/browser/ui/views/tabs/tab_group_header.cc
+index a81f253feb9e1a82624cac3a8c0b517f71b56a7b..e43f28c9f73e518146f8cab4764b66b674706432 100644
+--- a/chrome/browser/ui/views/tabs/tab_group_header.cc
++++ b/chrome/browser/ui/views/tabs/tab_group_header.cc
+@@ -505,8 +505,14 @@ void TabGroupHeader::ShowContextMenuForViewImpl(
+       true;
+ #endif
+ 
++  views::View* anchor = this;
++  if (!is_ephemeral_ && tab_slot_controller_->GetFocusedGroup() == group()) {
++    auto* selector = views::ElementTrackerViews::GetInstance()->GetFirstMatchingView(
++        kTabStripComboButtonElementId, views::ElementTrackerViews::GetContextForView(this), true);
++    if (selector) anchor = selector;
++  }
+   editor_bubble_tracker_.Opened(TabGroupEditorBubbleView::Show(
+-      tab_slot_controller_->GetBrowserWindowInterface(), group().value(), this,
++      tab_slot_controller_->GetBrowserWindowInterface(), group().value(), anchor,
+       std::nullopt, kStopContextMenuPropagation));
+ }
+ 

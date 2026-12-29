@@ -1,0 +1,545 @@
+  /* ================= SHELL GRID ================= */
+  #shell {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    width: 100vw;
+    height: 100vh;
+  }
+  /* Animate sidebar / rail / bookmarks bar geometry smoothly on internal views
+     (when no native child WebView2 needs lockstep HWND bounds). */
+  html[data-active-internal="true"] #shell {
+    transition: grid-template-columns 220ms var(--ease-out), grid-template-rows 190ms var(--ease-out);
+  }
+
+  html[data-layout="left"] #shell {
+    grid-template-columns: var(--sidebar-w) 1fr;
+    grid-template-rows: var(--toolbar-h) 1fr;
+    grid-template-areas:
+      "sidebar toolbar"
+      "sidebar content";
+  }
+  html[data-layout="left"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--toolbar-h) var(--bm-bar-h) 1fr;
+    grid-template-areas:
+      "sidebar toolbar"
+      "sidebar bookmarksbar"
+      "sidebar content";
+  }
+  html[data-layout="left"][data-collapsed="true"] #shell {
+    grid-template-columns: var(--sidebar-collapsed-w) 1fr;
+  }
+  html[data-layout="left"][data-ws-display="sidebar"] #shell {
+    grid-template-columns: var(--ws-rail-w) var(--sidebar-w) 1fr;
+    grid-template-areas:
+      "wsrail sidebar toolbar"
+      "wsrail sidebar content";
+  }
+  html[data-layout="left"][data-ws-display="sidebar"][data-bookmarks-bar="true"] #shell {
+    grid-template-areas:
+      "wsrail sidebar toolbar"
+      "wsrail sidebar bookmarksbar"
+      "wsrail sidebar content";
+  }
+  html[data-layout="left"][data-ws-display="sidebar"][data-collapsed="true"] #shell {
+    grid-template-columns: var(--ws-rail-w) var(--sidebar-collapsed-w) 1fr;
+  }
+
+  html[data-layout="right"] #shell {
+    grid-template-columns: 1fr var(--sidebar-w);
+    grid-template-rows: var(--toolbar-h) 1fr;
+    grid-template-areas:
+      "toolbar toolbar"
+      "content sidebar";
+  }
+  html[data-layout="right"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--toolbar-h) var(--bm-bar-h) 1fr;
+    grid-template-areas:
+      "toolbar toolbar"
+      "bookmarksbar sidebar"
+      "content sidebar";
+  }
+  html[data-layout="right"][data-collapsed="true"] #shell {
+    grid-template-columns: 1fr var(--sidebar-collapsed-w);
+  }
+  html[data-layout="right"][data-ws-display="sidebar"] #shell {
+    grid-template-columns: 1fr var(--sidebar-w) var(--ws-rail-w);
+    grid-template-areas:
+      "toolbar toolbar toolbar"
+      "content sidebar wsrail";
+  }
+  html[data-layout="right"][data-ws-display="sidebar"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--toolbar-h) var(--bm-bar-h) 1fr;
+    grid-template-areas:
+      "toolbar toolbar toolbar"
+      "bookmarksbar sidebar wsrail"
+      "content sidebar wsrail";
+  }
+  html[data-layout="right"][data-ws-display="sidebar"][data-collapsed="true"] #shell {
+    grid-template-columns: 1fr var(--sidebar-collapsed-w) var(--ws-rail-w);
+  }
+
+  html[data-layout="top"] #shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: var(--top-strip-h) var(--top-bar-h) 1fr;
+    grid-template-areas:
+      "topstrip"
+      "toolbar"
+      "content";
+  }
+  html[data-layout="top"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--top-strip-h) var(--top-bar-h) var(--bm-bar-h) 1fr;
+    grid-template-areas:
+      "topstrip"
+      "toolbar"
+      "bookmarksbar"
+      "content";
+  }
+  html[data-layout="top"][data-ws-display="sidebar"] #shell {
+    grid-template-columns: var(--ws-rail-w) 1fr;
+    grid-template-rows: var(--top-strip-h) var(--top-bar-h) 1fr;
+    grid-template-areas:
+      "wsrail topstrip"
+      "wsrail toolbar"
+      "wsrail content";
+  }
+  html[data-layout="top"][data-ws-display="sidebar"][data-bookmarks-bar="true"] #shell {
+    grid-template-rows: var(--top-strip-h) var(--top-bar-h) var(--bm-bar-h) 1fr;
+    grid-template-areas:
+      "wsrail topstrip"
+      "wsrail toolbar"
+      "wsrail bookmarksbar"
+      "wsrail content";
+  }
+
+  /* ================= FRAMELESS TOP RESIZE HANDLE & BRAND / WINDOW CONTROLS ================= */
+  #win-resize-top {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    z-index: 95;
+    display: flex;
+    pointer-events: auto;
+  }
+  html[data-maximized="true"] #win-resize-top,
+  html[data-fullscreen="true"] #win-resize-top {
+    display: none;
+  }
+  .win-resize-nw {
+    width: 10px;
+    height: 100%;
+    cursor: nwse-resize;
+    flex-shrink: 0;
+  }
+  .win-resize-n {
+    flex: 1;
+    height: 100%;
+    cursor: ns-resize;
+  }
+  .win-resize-ne {
+    width: 10px;
+    height: 100%;
+    cursor: nesw-resize;
+    flex-shrink: 0;
+  }
+
+  /* Chromanion Brand Quick-Access Button (always top-left of the window) */
+  .brand-menu-btn {
+    position: relative;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  .brand-menu-btn img {
+    width: 19px;
+    height: 19px;
+    border-radius: 5px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+  }
+  .brand-menu-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .brand-menu-btn:active {
+    background: var(--bg-active);
+    transform: scale(0.94);
+  }
+  .brand-menu-btn.menu-open {
+    background: var(--bg-active);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  }
+  html[data-private="true"] .brand-menu-btn {
+    border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  html[data-private="true"] .brand-menu-btn:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  }
+  #ws-rail-brand-btn {
+    width: 34px;
+    height: 34px;
+  }
+  #ws-rail-brand-btn img {
+    width: 21px;
+    height: 21px;
+  }
+  html[data-collapsed="true"] #sb-brand-btn {
+    width: 36px;
+    height: 32px;
+  }
+  .ws-rail-brand-divider {
+    display: none;
+    width: 22px;
+    height: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+    margin: 1px 0 2px;
+  }
+
+  /* Guarantee exactly ONE top-left Chromanion button is visible in every layout */
+  html[data-ws-display="sidebar"]:not([data-layout="right"]) #ws-rail-brand-btn {
+    display: inline-flex;
+  }
+  html[data-ws-display="sidebar"]:not([data-layout="right"]) .ws-rail-brand-divider {
+    display: block;
+  }
+  html[data-layout="left"][data-ws-display="selector"] #sb-brand-btn {
+    display: inline-flex;
+  }
+  html[data-layout="top"][data-ws-display="selector"] #top-brand-btn {
+    display: inline-flex;
+  }
+  html[data-layout="right"] #tb-brand-btn {
+    display: inline-flex;
+  }
+
+  /* Native-proportioned Windows 11 Caption Controls (always top-right of the window) */
+  .win-controls {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    height: 100%;
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+  #toolbar .win-controls {
+    margin-left: 2px;
+    padding-left: 6px;
+  }
+  #toolbar .win-controls::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    pointer-events: none;
+  }
+  html[data-layout="top"] #tb-win-controls {
+    display: none;
+  }
+  .win-btn {
+    width: 46px;
+    height: 100%;
+    border-radius: 0;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 90ms var(--ease-out), color 90ms var(--ease-out), opacity 140ms var(--ease-out);
+  }
+  .win-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .win-btn:active {
+    background: var(--bg-active);
+    transform: none !important;
+  }
+  .win-btn.win-close:hover {
+    background: #c42b1c;
+    color: #ffffff;
+  }
+  .win-btn.win-close:active {
+    background: #b12416;
+    color: #ffffff;
+  }
+  .win-btn svg {
+    width: 10px;
+    height: 10px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.08;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+    pointer-events: none;
+  }
+  html[data-window-focused="false"] .win-btn:not(:hover) {
+    opacity: 0.52;
+  }
+
+  /* Brand header inside top-left Chromanion menu popover */
+  .app-menu-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px 8px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-menu-brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .app-menu-brand-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .app-menu-brand-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.15;
+  }
+  .app-menu-brand-sub {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    line-height: 1.15;
+  }
+  .app-menu-quick-settings {
+    height: 26px;
+    padding: 0 9px;
+    gap: 5px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .app-menu-quick-settings:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  /* ================= WORKSPACE ICON RAIL (Opera GX style) ================= */
+  #ws-rail {
+    grid-area: wsrail;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    padding: 5px 0 8px;
+    gap: 5px;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+    min-width: 0;
+    min-height: 0;
+    z-index: 4;
+  }
+  html[data-layout="top"] #ws-rail {
+    padding-top: 3px;
+  }
+  html[data-layout="right"] #ws-rail {
+    padding-top: 8px;
+  }
+  html[data-theme="dark"] #ws-rail,
+  html[data-private="true"] #ws-rail {
+    background: color-mix(in srgb, var(--bg) 80%, #000000 20%);
+  }
+  html[data-ws-display="sidebar"] #ws-rail {
+    display: flex;
+  }
+  html[data-layout="right"] #ws-rail {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+  .ws-rail-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    padding: 2px 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    scroll-behavior: smooth;
+  }
+  .ws-rail-list::-webkit-scrollbar {
+    display: none;
+  }
+  .ws-rail-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3px;
+    height: 18px;
+    border-radius: 0 99px 99px 0;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 3;
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+    transition: transform 230ms var(--ease-out), opacity 160ms var(--ease-out), background-color 220ms var(--ease-out);
+  }
+  html[data-layout="right"] .ws-rail-indicator {
+    left: auto;
+    right: 0;
+    border-radius: 99px 0 0 99px;
+  }
+  .ws-rail-list.has-sliding-indicator .ws-rail-btn.active::before {
+    opacity: 0;
+  }
+  .ws-rail-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    font-size: 15.5px;
+    line-height: 1;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    flex-shrink: 0;
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out), color 120ms var(--ease-out);
+  }
+  .ws-rail-btn::before {
+    content: "";
+    position: absolute;
+    left: -8px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 99px 99px 0;
+    background: var(--item-color, var(--accent));
+    opacity: 0;
+    transform: scaleY(0.35);
+    transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  html[data-layout="right"] .ws-rail-btn::before {
+    left: auto;
+    right: -8px;
+    border-radius: 99px 0 0 99px;
+  }
+  .ws-rail-btn:hover {
+    color: var(--item-color, var(--text));
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 10%, var(--bg-hover));
+    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 22%, transparent);
+  }
+  .ws-rail-btn:hover::before {
+    opacity: 0.45;
+    transform: scaleY(0.55);
+  }
+  .ws-rail-btn.active {
+    color: var(--item-color, var(--accent));
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 14%, var(--bg-elevated));
+    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 38%, transparent);
+  }
+  .ws-rail-btn .ws-rail-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  .ws-rail-btn .ws-rail-glyph svg.icon {
+    width: 16.5px;
+    height: 16.5px;
+  }
+  .ws-glyph-text {
+    font-size: 11px !important;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .ws-rail-btn.active::before {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  #ws-rail.drag-active .ws-rail-btn:not(.active) {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--item-color, var(--accent)) 45%, transparent);
+  }
+  .ws-rail-btn.drop-target {
+    border-style: solid !important;
+    border-color: var(--item-color, var(--accent)) !important;
+    background: color-mix(in srgb, var(--item-color, var(--accent)) 22%, var(--bg-elevated)) !important;
+    transform: scale(1.06);
+  }
+  .ws-rail-btn.drop-flash {
+    border-color: var(--ws-green) !important;
+  }
+  .ws-rail-divider {
+    width: 22px;
+    height: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+    margin: 2px 0;
+  }
+  .ws-rail-action {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .ws-rail-action:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .ws-rail-spacer {
+    flex: 1;
+    min-height: 6px;
+  }
+
+  /* Keep a single workspace switcher: hide selector controls when icon rail is active */
+  html[data-ws-display="sidebar"] #top-ws-btn,
+  html[data-ws-display="sidebar"] #sidebar-ws-btn,
+  html[data-ws-display="sidebar"] #ws-inline-wrap,
+  html[data-ws-display="sidebar"] #ws-inline-panel {
+    display: none !important;
+  }
+
+  .sidebar-ws-heading {
+    display: none;
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 8px;
+    gap: 6px;
+    justify-content: flex-start;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+  html[data-ws-display="sidebar"]:not([data-collapsed="true"]) .sidebar-ws-heading {
+    display: inline-flex;
+  }
+

@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Capture d'écran — Chromanion</title>
+<style>
+  :root {
+    --bg-elevated: rgba(255, 255, 255, 0.96);
+    --bg-solid: #ffffff;
+    --bg-subtle: #f1f3f6;
+    --bg-hover: rgba(20, 22, 26, 0.065);
+    --bg-active: rgba(20, 22, 26, 0.12);
+    --border: rgba(20, 22, 26, 0.10);
+    --border-strong: rgba(20, 22, 26, 0.18);
+    --text: #141518;
+    --text-muted: #525663;
+    --text-faint: #6b7080;
+    --accent: #2563eb;
+    --accent-fg: #ffffff;
+    --danger: #dc2626;
+    --scrim: rgba(12, 14, 20, 0.48);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12);
+    --radius-xs: 6px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-pill: 999px;
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-elevated: rgba(30, 32, 38, 0.96);
+    --bg-solid: #1e2026;
+    --bg-subtle: #16181d;
+    --bg-hover: rgba(244, 245, 248, 0.08);
+    --bg-active: rgba(244, 245, 248, 0.14);
+    --border: rgba(244, 245, 248, 0.10);
+    --border-strong: rgba(244, 245, 248, 0.20);
+    --text: #ededf0;
+    --text-muted: #a1a6b3;
+    --text-faint: #818694;
+    --accent: #60a5fa;
+    --accent-fg: #0b111e;
+    --danger: #f87171;
+    --scrim: rgba(8, 10, 15, 0.54);
+    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+
+  html[data-private="true"] {
+    --bg-elevated: rgba(31, 28, 43, 0.96);
+    --bg-solid: #1f1c2b;
+    --bg-subtle: #181522;
+    --bg-hover: rgba(214, 206, 250, 0.09);
+    --bg-active: rgba(214, 206, 250, 0.15);
+    --border: rgba(214, 206, 250, 0.12);
+    --border-strong: rgba(214, 206, 250, 0.24);
+    --text: #efedf7;
+    --text-muted: #b0a8cc;
+    --text-faint: #8d84ad;
+    --accent: #9d86f5;
+    --accent-fg: #120d21;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #111318;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  #stage[data-mode="region"] {
+    cursor: crosshair;
+  }
+
+  #backdrop-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    pointer-events: none;
+    display: block;
+  }
+
+  /* 4-part scrim for flicker-free bright cutout */
+  .scrim-piece {
+    position: absolute;
+    background: var(--scrim);
+    pointer-events: none;
+    transition: opacity 120ms var(--ease-out);
+  }
+  #scrim-full {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    pointer-events: none;
+  }
+
+  /* Visible viewport frame */
+  #visible-frame {
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    pointer-events: none;
+    display: none;
+  }
+
+  /* Region selection box */
+  #selection-box {
+    position: absolute;
+    display: none;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 4px 20px rgba(0, 0, 0, 0.25);
+    cursor: move;
+    z-index: 12;
+  }
+
+  .sel-handle {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    z-index: 14;
+  }
+  .sel-handle[data-dir="nw"] { left: -6px; top: -6px; cursor: nwse-resize; }
+  .sel-handle[data-dir="n"]  { left: calc(50% - 5px); top: -6px; cursor: ns-resize; }
+  .sel-handle[data-dir="ne"] { right: -6px; top: -6px; cursor: nesw-resize; }
+  .sel-handle[data-dir="e"]  { right: -6px; top: calc(50% - 5px); cursor: ew-resize; }
+  .sel-handle[data-dir="se"] { right: -6px; bottom: -6px; cursor: nwse-resize; }
+  .sel-handle[data-dir="s"]  { left: calc(50% - 5px); bottom: -6px; cursor: ns-resize; }
+  .sel-handle[data-dir="sw"] { left: -6px; bottom: -6px; cursor: nesw-resize; }
+  .sel-handle[data-dir="w"]  { left: -6px; top: calc(50% - 5px); cursor: ew-resize; }
+
+  #selection-dim {
+    position: absolute;
+    top: -30px;
+    left: 0;
+    padding: 3px 8px;
+    border-radius: var(--radius-xs);
+    background: rgba(16, 18, 24, 0.88);
+    color: #f4f6fb;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+
+  /* Quiet centered hint before first drag */
+  #region-hint {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    pointer-events: none;
+    z-index: 15;
+    backdrop-filter: blur(12px);
+  }
+  #region-hint .hint-sub {
+    color: var(--text-faint);
+    font-size: 11.5px;
+    font-weight: 400;
+  }
+
+  /* Top mode bar */
+  #top-bar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(14px);
+    cursor: default;
+  }
+
+  .mode-btn {
+    height: 30px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 110ms var(--ease-out), color 110ms var(--ease-out);
+  }
+  .mode-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .mode-btn.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+
+  .bar-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border-strong);
+    margin: 0 3px;
+    flex-shrink: 0;
+  }
+
+  .icon-only-btn {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 110ms var(--ease-out), color 110ms var(--ease-out);
+  }
+  .icon-only-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  /* Floating action bar (used for Region selection & Visible viewport) */
+  #action-bar {
+    position: absolute;
+    z-index: 28;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 5px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(14px);
+    cursor: default;
+  }
+
+  .act-btn {
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 100ms var(--ease-out), border-color 100ms var(--ease-out), opacity 100ms var(--ease-out);
+  }
+  .act-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .act-btn:active:not(:disabled) {
+    background: var(--bg-active);
+  }
+  .act-btn:disabled {
+    opacity: 0.48;
+    cursor: default;
+  }
+  .act-btn.primary {
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .act-btn.primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+    border-color: transparent;
+  }
+
+  .dim-badge {
+    padding: 0 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  /* Full-page preview modal card */
+  #fullpage-modal {
+    position: absolute;
+    inset: 62px 24px 20px 24px;
+    z-index: 25;
+    display: none;
+    flex-direction: column;
+    max-width: 960px;
+    margin: 0 auto;
+    border-radius: 14px;
+    background: var(--bg-solid);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    cursor: default;
+  }
+
+  .fp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+  }
+  .fp-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .fp-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .fp-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-faint);
+    padding: 2px 7px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-hover);
+  }
+
+  .fp-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .fp-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    background:
+      radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 16px 16px,
+      var(--bg-subtle);
+  }
+
+  #fp-img {
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    flex-shrink: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+    display: none;
+  }
+
+  .fp-status {
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 24px;
+  }
+
+  .spinner {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2.5px solid var(--border-strong);
+    border-top-color: var(--accent);
+    animation: spin 750ms linear infinite;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .fp-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-solid);
+    flex-wrap: wrap;
+  }
+  .fp-foot-hint {
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+  .fp-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  svg.icon {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.icon-sm {
+    width: 14px;
+    height: 14px;
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+</style>
+</head>
+<body>
+<div id="stage" data-mode="region" aria-label="Outil de capture d'écran">
+  <img id="backdrop-img" alt="" draggable="false" />
+
+  <div id="scrim-full"></div>
+  <div id="scrim-top" class="scrim-piece" hidden></div>
+  <div id="scrim-bottom" class="scrim-piece" hidden></div>
+  <div id="scrim-left" class="scrim-piece" hidden></div>
+  <div id="scrim-right" class="scrim-piece" hidden></div>
+
+  <div id="visible-frame"></div>
+
+  <div id="selection-box" role="region" aria-label="Zone sélectionnée">
+    <div id="selection-dim"></div>
+    <div class="sel-handle" data-dir="nw"></div>
+    <div class="sel-handle" data-dir="n"></div>
+    <div class="sel-handle" data-dir="ne"></div>
+    <div class="sel-handle" data-dir="e"></div>
+    <div class="sel-handle" data-dir="se"></div>
+    <div class="sel-handle" data-dir="s"></div>
+    <div class="sel-handle" data-dir="sw"></div>
+    <div class="sel-handle" data-dir="w"></div>
+  </div>
+
+  <div id="region-hint">
+    <svg class="icon" viewBox="0 0 24 24"><path d="M6 2v4M2 6h4M18 2v4M22 6h-4M6 22v-4M2 18h4M18 22v-4M22 18h-4"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+    <span>Cliquez et glissez pour sélectionner une zone</span>
+    <span class="hint-sub">Échap pour annuler</span>
+  </div>
+
+  <!-- Top mode selector bar -->
+  <div id="top-bar" role="toolbar" aria-label="Mode de capture">
+    <button type="button" id="mode-region" class="mode-btn active" data-mode="region" title="Capturer une zone sélectionnée (1)">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M6 3H4a1 1 0 0 0-1 1v2M18 3h2a1 1 0 0 1 1 1v2M21 18v2a1 1 0 0 1-1 1h-2M6 21H4a1 1 0 0 1-1-1v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+      <span>Zone</span>
+    </button>
+    <button type="button" id="mode-visible" class="mode-btn" data-mode="visible" title="Capturer la fenêtre visible (2)">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>Fenêtre visible</span>
+    </button>
+    <button type="button" id="mode-full" class="mode-btn" data-mode="full_page" title="Capturer toute la page défilable (3)">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+      <span>Page complète</span>
+    </button>
+    <span class="bar-sep" aria-hidden="true"></span>
+    <button type="button" id="btn-close-overlay" class="icon-only-btn" title="Fermer (Échap)" aria-label="Fermer">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <!-- Floating action dock for Zone & Visible modes -->
+  <div id="action-bar" role="toolbar" aria-label="Actions sur la capture">
+    <span id="action-dim" class="dim-badge" hidden></span>
+    <button type="button" id="act-copy" class="act-btn primary" title="Copier l'image dans le presse-papiers (Ctrl+C / Entrée)">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <span>Copier</span>
+    </button>
+    <button type="button" id="act-png" class="act-btn" title="Enregistrer en PNG dans les téléchargements">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      <span>PNG</span>
+    </button>
+    <button type="button" id="act-pdf" class="act-btn" title="Enregistrer en PDF dans les téléchargements">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>PDF</span>
+    </button>
+    <button type="button" id="act-save-as" class="act-btn" title="Enregistrer le PNG sous…">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>Sous…</span>
+    </button>
+    <button type="button" id="act-reset" class="icon-only-btn" title="Réinitialiser la sélection" aria-label="Réinitialiser la sélection">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+    </button>
+    <button type="button" id="act-close" class="icon-only-btn" title="Fermer (Échap)" aria-label="Fermer">
+      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <!-- Full-page capture preview modal -->
+  <div id="fullpage-modal" role="dialog" aria-label="Aperçu page complète">
+    <div class="fp-head">
+      <div class="fp-title-wrap">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span class="fp-title">Capture de la page complète</span>
+        <span id="fp-meta" class="fp-meta" hidden></span>
+      </div>
+      <div class="fp-head-actions">
+        <button type="button" id="fp-refresh" class="act-btn" title="Recapturer la page complète">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <span>Recapturer</span>
+        </button>
+        <button type="button" id="fp-close" class="icon-only-btn" title="Fermer (Échap)" aria-label="Fermer">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="fp-body">
+      <div id="fp-loading" class="fp-status">
+        <div class="spinner"></div>
+        <div>Capture de la page complète en cours…</div>
+      </div>
+      <div id="fp-error" class="fp-status" hidden></div>
+      <img id="fp-img" alt="Aperçu de la page complète" draggable="false" />
+    </div>
+    <div class="fp-foot">
+      <span class="fp-foot-hint" id="fp-foot-hint">PDF vectoriel natif avec texte sélectionnable · PNG pleine hauteur</span>
+      <div class="fp-actions">
+        <button type="button" id="fp-copy" class="act-btn primary" title="Copier l'image complète (Ctrl+C)">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span>Copier</span>
+        </button>
+        <button type="button" id="fp-png" class="act-btn" title="Enregistrer la page complète en PNG">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span>Enregistrer PNG</span>
+        </button>
+        <button type="button" id="fp-pdf" class="act-btn" title="Enregistrer la page complète en PDF">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Enregistrer PDF</span>
+        </button>
+        <button type="button" id="fp-save-as-png" class="act-btn" title="Choisir l'emplacement du fichier PNG">
+          <span>PNG sous…</span>
+        </button>
+        <button type="button" id="fp-save-as-pdf" class="act-btn" title="Choisir l'emplacement du fichier PDF">
+          <span>PDF sous…</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const backdropImg = document.getElementById("backdrop-img");
+  const scrimFull = document.getElementById("scrim-full");
+  const scrimTop = document.getElementById("scrim-top");
+  const scrimBottom = document.getElementById("scrim-bottom");
+  const scrimLeft = document.getElementById("scrim-left");
+  const scrimRight = document.getElementById("scrim-right");
+  const visibleFrame = document.getElementById("visible-frame");
+  const selectionBox = document.getElementById("selection-box");
+  const selectionDim = document.getElementById("selection-dim");
+  const regionHint = document.getElementById("region-hint");
+  const topBar = document.getElementById("top-bar");
+  const actionBar = document.getElementById("action-bar");
+  const actionDim = document.getElementById("action-dim");
+  const actReset = document.getElementById("act-reset");
+  const fullpageModal = document.getElementById("fullpage-modal");
+  const fpMeta = document.getElementById("fp-meta");
+  const fpLoading = document.getElementById("fp-loading");
+  const fpError = document.getElementById("fp-error");
+  const fpImg = document.getElementById("fp-img");
+  const fpFootHint = document.getElementById("fp-foot-hint");
+
+  const modeBtns = {
+    region: document.getElementById("mode-region"),
+    visible: document.getElementById("mode-visible"),
+    full_page: document.getElementById("mode-full"),
+  };
+
+  let state = {
+    mode: "region",
+    backdropSeq: 0,
+    backdropWidth: 0,
+    backdropHeight: 0,
+    fullpageSeq: 0,
+    fullpageLoading: false,
+    fullpageWidth: 0,
+    fullpageHeight: 0,
+    fullpageError: "",
+    busy: false,
+    isInternal: false,
+  };
+
+  // Selection rect in CSS px relative to #stage
+  let sel = null; // { x, y, w, h }
+  let dragOp = null; // { kind: "create"|"move"|"resize", dir?, startX, startY, orig }
+
+  function send(payload) {
+    try {
+      window.ipc.postMessage(JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function stageSize() {
+    return {
+      w: Math.max(1, stage.clientWidth || window.innerWidth),
+      h: Math.max(1, stage.clientHeight || window.innerHeight),
+    };
+  }
+
+  function normalizedSelection() {
+    if (!sel || sel.w < 4 || sel.h < 4) return null;
+    const { w, h } = stageSize();
+    return {
+      x: clamp(sel.x / w, 0, 1),
+      y: clamp(sel.y / h, 0, 1),
+      width: clamp(sel.w / w, 0.001, 1),
+      height: clamp(sel.h / h, 0.001, 1),
+    };
+  }
+
+  function pixelDimsForSelection() {
+    if (!sel) return { pw: 0, ph: 0 };
+    const { w, h } = stageSize();
+    const imgW = state.backdropWidth || w;
+    const imgH = state.backdropHeight || h;
+    return {
+      pw: Math.max(1, Math.round((sel.w / w) * imgW)),
+      ph: Math.max(1, Math.round((sel.h / h) * imgH)),
+    };
+  }
+
+  function updateVisuals() {
+    stage.dataset.mode = state.mode;
+    for (const [m, btn] of Object.entries(modeBtns)) {
+      btn.classList.toggle("active", state.mode === m);
+    }
+
+    const { w, h } = stageSize();
+    const hasSel = !!(sel && sel.w >= 4 && sel.h >= 4);
+
+    if (state.mode === "region") {
+      visibleFrame.style.display = "none";
+      fullpageModal.style.display = "none";
+      actReset.style.display = "inline-flex";
+      actionDim.hidden = true;
+
+      if (hasSel) {
+        scrimFull.style.display = "none";
+        scrimTop.hidden = false;
+        scrimBottom.hidden = false;
+        scrimLeft.hidden = false;
+        scrimRight.hidden = false;
+
+        const x1 = Math.round(sel.x);
+        const y1 = Math.round(sel.y);
+        const x2 = Math.round(sel.x + sel.w);
+        const y2 = Math.round(sel.y + sel.h);
+
+        scrimTop.style.left = "0px";
+        scrimTop.style.top = "0px";
+        scrimTop.style.width = `${w}px`;
+        scrimTop.style.height = `${Math.max(0, y1)}px`;
+
+        scrimBottom.style.left = "0px";
+        scrimBottom.style.top = `${y2}px`;
+        scrimBottom.style.width = `${w}px`;
+        scrimBottom.style.height = `${Math.max(0, h - y2)}px`;
+
+        scrimLeft.style.left = "0px";
+        scrimLeft.style.top = `${y1}px`;
+        scrimLeft.style.width = `${Math.max(0, x1)}px`;
+        scrimLeft.style.height = `${Math.max(0, y2 - y1)}px`;
+
+        scrimRight.style.left = `${x2}px`;
+        scrimRight.style.top = `${y1}px`;
+        scrimRight.style.width = `${Math.max(0, w - x2)}px`;
+        scrimRight.style.height = `${Math.max(0, y2 - y1)}px`;
+
+        selectionBox.style.display = "block";
+        selectionBox.style.left = `${x1}px`;
+        selectionBox.style.top = `${y1}px`;
+        selectionBox.style.width = `${Math.max(1, x2 - x1)}px`;
+        selectionBox.style.height = `${Math.max(1, y2 - y1)}px`;
+
+        const { pw, ph } = pixelDimsForSelection();
+        selectionDim.textContent = `${pw} × ${ph} px`;
+        selectionDim.style.top = y1 < 38 ? "8px" : "-30px";
+        regionHint.style.display = "none";
+
+        if (!dragOp) {
+          actionBar.style.display = "flex";
+          const barW = actionBar.offsetWidth || 340;
+          const barH = actionBar.offsetHeight || 42;
+          const preferredX = clamp(x2 - barW, 12, Math.max(12, w - barW - 12));
+          let preferredY = y2 + 10;
+          if (preferredY + barH > h - 10) {
+            preferredY = y1 - barH - 10;
+          }
+          if (preferredY < 58) {
+            preferredY = clamp(y2 - barH - 10, 58, Math.max(58, h - barH - 10));
+          }
+          actionBar.style.left = `${Math.round(preferredX)}px`;
+          actionBar.style.top = `${Math.round(preferredY)}px`;
+          actionBar.style.transform = "none";
+        } else {
+          actionBar.style.display = "none";
+        }
+      } else {
+        scrimFull.style.display = "block";
+        scrimTop.hidden = true;
+        scrimBottom.hidden = true;
+        scrimLeft.hidden = true;
+        scrimRight.hidden = true;
+        selectionBox.style.display = "none";
+        actionBar.style.display = "none";
+        regionHint.style.display = "flex";
+      }
+    } else if (state.mode === "visible") {
+      scrimFull.style.display = "none";
+      scrimTop.hidden = true;
+      scrimBottom.hidden = true;
+      scrimLeft.hidden = true;
+      scrimRight.hidden = true;
+      selectionBox.style.display = "none";
+      regionHint.style.display = "none";
+      fullpageModal.style.display = "none";
+      visibleFrame.style.display = "block";
+
+      actReset.style.display = "none";
+      const bw = state.backdropWidth || w;
+      const bh = state.backdropHeight || h;
+      actionDim.textContent = `${bw} × ${bh} px`;
+      actionDim.hidden = false;
+
+      actionBar.style.display = "flex";
+      actionBar.style.left = "50%";
+      actionBar.style.top = `${Math.max(66, h - 66)}px`;
+      actionBar.style.transform = "translateX(-50%)";
+    } else if (state.mode === "full_page") {
+      scrimFull.style.display = "block";
+      scrimTop.hidden = true;
+      scrimBottom.hidden = true;
+      scrimLeft.hidden = true;
+      scrimRight.hidden = true;
+      selectionBox.style.display = "none";
+      regionHint.style.display = "none";
+      visibleFrame.style.display = "none";
+      actionBar.style.display = "none";
+      fullpageModal.style.display = "flex";
+
+      fpFootHint.textContent = state.isInternal
+        ? "Capture haute définition de la page interne Chromanion"
+        : "PDF vectoriel natif avec texte sélectionnable · PNG pleine hauteur";
+
+      if (state.fullpageLoading) {
+        fpLoading.hidden = false;
+        fpError.hidden = true;
+        fpImg.style.display = "none";
+        fpMeta.hidden = true;
+      } else if (state.fullpageError) {
+        fpLoading.hidden = true;
+        fpError.hidden = false;
+        fpError.textContent = state.fullpageError;
+        fpImg.style.display = "none";
+        fpMeta.hidden = true;
+      } else if (state.fullpageSeq > 0) {
+        fpLoading.hidden = true;
+        fpError.hidden = true;
+        fpImg.style.display = "block";
+        if (state.fullpageWidth > 0 && state.fullpageHeight > 0) {
+          fpMeta.textContent = `${state.fullpageWidth} × ${state.fullpageHeight} px`;
+          fpMeta.hidden = false;
+        }
+      }
+    }
+
+    const disableAll = !!state.busy;
+    document.querySelectorAll(".act-btn").forEach((b) => {
+      const isFpBtn = b.id.startsWith("fp-");
+      if (isFpBtn && b.id !== "fp-refresh") {
+        b.disabled = disableAll || state.fullpageLoading || (b.id !== "fp-pdf" && b.id !== "fp-save-as-pdf" && state.fullpageSeq === 0);
+      } else {
+        b.disabled = disableAll;
+      }
+    });
+  }
+
+  function setMode(nextMode) {
+    if (state.mode === nextMode) return;
+    state.mode = nextMode;
+    dragOp = null;
+    if (nextMode === "full_page" && state.fullpageSeq === 0 && !state.fullpageLoading) {
+      state.fullpageLoading = true;
+      state.fullpageError = "";
+      send({ cmd: "request_full_page_screenshot_preview" });
+    }
+    updateVisuals();
+  }
+
+  function executeAction(format, action) {
+    if (state.busy) return;
+    if (state.mode === "region") {
+      const reg = normalizedSelection();
+      if (!reg) return;
+      state.busy = true;
+      updateVisuals();
+      send({
+        cmd: "execute_screenshot",
+        mode: "region",
+        format,
+        action,
+        region: reg,
+      });
+    } else if (state.mode === "visible") {
+      state.busy = true;
+      updateVisuals();
+      send({
+        cmd: "execute_screenshot",
+        mode: "visible",
+        format,
+        action,
+      });
+    } else if (state.mode === "full_page") {
+      state.busy = true;
+      updateVisuals();
+      send({
+        cmd: "execute_screenshot",
+        mode: "full_page",
+        format,
+        action,
+      });
+    }
+  }
+
+  // Mode buttons
+  Object.entries(modeBtns).forEach(([m, btn]) => {
+    btn.addEventListener("click", () => setMode(m));
+  });
+  document.getElementById("btn-close-overlay").addEventListener("click", () => {
+    send({ cmd: "close_screenshot_tool" });
+  });
+
+  // Action bar buttons
+  document.getElementById("act-copy").addEventListener("click", () => executeAction("png", "copy_clipboard"));
+  document.getElementById("act-png").addEventListener("click", () => executeAction("png", "save"));
+  document.getElementById("act-pdf").addEventListener("click", () => executeAction("pdf", "save"));
+  document.getElementById("act-save-as").addEventListener("click", () => executeAction("png", "save_as"));
+  actReset.addEventListener("click", () => {
+    sel = null;
+    dragOp = null;
+    updateVisuals();
+  });
+  document.getElementById("act-close").addEventListener("click", () => {
+    send({ cmd: "close_screenshot_tool" });
+  });
+  document.getElementById("fp-close").addEventListener("click", () => {
+    send({ cmd: "close_screenshot_tool" });
+  });
+
+  // Clicking outside the modal card (or outside the controls in visible mode) closes the overlay cleanly
+  stage.addEventListener("click", (e) => {
+    if (topBar.contains(e.target)) return;
+    if (state.mode === "full_page") {
+      if (!fullpageModal.contains(e.target)) {
+        send({ cmd: "close_screenshot_tool" });
+      }
+    } else if (state.mode === "visible") {
+      if (!actionBar.contains(e.target)) {
+        send({ cmd: "close_screenshot_tool" });
+      }
+    }
+  });
+
+  // Full page modal buttons
+  document.getElementById("fp-refresh").addEventListener("click", () => {
+    state.fullpageLoading = true;
+    state.fullpageError = "";
+    updateVisuals();
+    send({ cmd: "request_full_page_screenshot_preview" });
+  });
+  document.getElementById("fp-copy").addEventListener("click", () => executeAction("png", "copy_clipboard"));
+  document.getElementById("fp-png").addEventListener("click", () => executeAction("png", "save"));
+  document.getElementById("fp-pdf").addEventListener("click", () => executeAction("pdf", "save"));
+  document.getElementById("fp-save-as-png").addEventListener("click", () => executeAction("png", "save_as"));
+  document.getElementById("fp-save-as-pdf").addEventListener("click", () => executeAction("pdf", "save_as"));
+
+  // Pointer interaction for Region selection (create, move, 8-handle resize)
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || state.mode !== "region") return;
+    if (topBar.contains(e.target) || actionBar.contains(e.target)) return;
+
+    const handle = e.target.closest(".sel-handle");
+    const rect = stage.getBoundingClientRect();
+    const px = clamp(e.clientX - rect.left, 0, rect.width);
+    const py = clamp(e.clientY - rect.top, 0, rect.height);
+
+    if (handle && sel) {
+      dragOp = {
+        kind: "resize",
+        dir: handle.dataset.dir,
+        startX: px,
+        startY: py,
+        orig: { ...sel },
+      };
+    } else if (e.target === selectionBox && sel) {
+      dragOp = {
+        kind: "move",
+        startX: px,
+        startY: py,
+        orig: { ...sel },
+      };
+    } else {
+      sel = { x: px, y: py, w: 0, h: 0 };
+      dragOp = {
+        kind: "create",
+        startX: px,
+        startY: py,
+        orig: { x: px, y: py, w: 0, h: 0 },
+      };
+    }
+    stage.setPointerCapture(e.pointerId);
+    updateVisuals();
+  });
+
+  stage.addEventListener("pointermove", (e) => {
+    if (!dragOp) return;
+    const rect = stage.getBoundingClientRect();
+    const px = clamp(e.clientX - rect.left, 0, rect.width);
+    const py = clamp(e.clientY - rect.top, 0, rect.height);
+    const dx = px - dragOp.startX;
+    const dy = py - dragOp.startY;
+    const minSize = 12;
+
+    if (dragOp.kind === "create") {
+      const x1 = Math.min(dragOp.startX, px);
+      const y1 = Math.min(dragOp.startY, py);
+      sel = {
+        x: x1,
+        y: y1,
+        w: Math.abs(px - dragOp.startX),
+        h: Math.abs(py - dragOp.startY),
+      };
+    } else if (dragOp.kind === "move") {
+      const o = dragOp.orig;
+      sel = {
+        x: clamp(o.x + dx, 0, Math.max(0, rect.width - o.w)),
+        y: clamp(o.y + dy, 0, Math.max(0, rect.height - o.h)),
+        w: o.w,
+        h: o.h,
+      };
+    } else if (dragOp.kind === "resize") {
+      const o = dragOp.orig;
+      let left = o.x;
+      let top = o.y;
+      let right = o.x + o.w;
+      let bottom = o.y + o.h;
+      const d = dragOp.dir || "";
+      if (d.includes("w")) left = clamp(o.x + dx, 0, right - minSize);
+      if (d.includes("e")) right = clamp(o.x + o.w + dx, left + minSize, rect.width);
+      if (d.includes("n")) top = clamp(o.y + dy, 0, bottom - minSize);
+      if (d.includes("s")) bottom = clamp(o.y + o.h + dy, top + minSize, rect.height);
+      sel = { x: left, y: top, w: right - left, h: bottom - top };
+    }
+    updateVisuals();
+  });
+
+  function finishDrag(e) {
+    if (!dragOp) return;
+    try { stage.releasePointerCapture(e.pointerId); } catch (_) {}
+    dragOp = null;
+    if (sel && (sel.w < 8 || sel.h < 8)) {
+      sel = null;
+    }
+    updateVisuals();
+  }
+
+  stage.addEventListener("pointerup", finishDrag);
+  stage.addEventListener("pointercancel", finishDrag);
+
+  window.addEventListener("resize", updateVisuals);
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      send({ cmd: "close_screenshot_tool" });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || "").toLowerCase() === "c") {
+      e.preventDefault();
+      executeAction("png", "copy_clipboard");
+      return;
+    }
+    if (e.key === "Enter" && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      executeAction("png", "copy_clipboard");
+      return;
+    }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "1") { e.preventDefault(); setMode("region"); }
+      else if (e.key === "2") { e.preventDefault(); setMode("visible"); }
+      else if (e.key === "3") { e.preventDefault(); setMode("full_page"); }
+    }
+  });
+
+  // Expose helper for programmatic tests & host rendering
+  window.__chromanionScreenshotSetSelection = (nx, ny, nw, nh) => {
+    const { w, h } = stageSize();
+    state.mode = "region";
+    sel = {
+      x: clamp(nx, 0, 1) * w,
+      y: clamp(ny, 0, 1) * h,
+      w: clamp(nw, 0.01, 1) * w,
+      h: clamp(nh, 0.01, 1) * h,
+    };
+    updateVisuals();
+    return normalizedSelection();
+  };
+
+  window.__chromanionScreenshotRender = (st) => {
+    if (!st) return;
+    const html = document.documentElement;
+    html.dataset.theme = st.effective_theme || "dark";
+    html.dataset.private = st.is_private ? "true" : "false";
+    if (st.accent) {
+      html.style.setProperty("--accent", st.accent);
+    }
+
+    if (st.reset_selection) {
+      sel = null;
+      dragOp = null;
+    }
+    if (typeof st.mode === "string" && st.mode) {
+      state.mode = st.mode;
+    }
+    state.busy = !!st.busy;
+    state.isInternal = !!st.is_internal;
+    state.fullpageLoading = !!st.fullpage_loading;
+    state.fullpageError = st.fullpage_error || "";
+
+    if (typeof st.backdrop_seq === "number" && st.backdrop_seq > 0 && st.backdrop_seq !== state.backdropSeq) {
+      state.backdropSeq = st.backdrop_seq;
+      state.backdropWidth = Number(st.backdrop_width || 0);
+      state.backdropHeight = Number(st.backdrop_height || 0);
+      backdropImg.src = `/screenshot-backdrop?v=${st.backdrop_seq}`;
+    } else {
+      if (st.backdrop_width) state.backdropWidth = Number(st.backdrop_width);
+      if (st.backdrop_height) state.backdropHeight = Number(st.backdrop_height);
+    }
+
+    if (typeof st.fullpage_seq === "number") {
+      if (st.fullpage_seq === 0) {
+        state.fullpageSeq = 0;
+        state.fullpageWidth = 0;
+        state.fullpageHeight = 0;
+        fpImg.removeAttribute("src");
+      } else if (st.fullpage_seq !== state.fullpageSeq) {
+        state.fullpageSeq = st.fullpage_seq;
+        state.fullpageWidth = Number(st.fullpage_width || 0);
+        state.fullpageHeight = Number(st.fullpage_height || 0);
+        fpImg.src = `/screenshot-fullpage?v=${st.fullpage_seq}`;
+        const fpBody = fpImg.parentElement;
+        if (fpBody) fpBody.scrollTop = 0;
+      }
+    }
+
+    updateVisuals();
+  };
+
+  send({ cmd: "screenshot_overlay_ready" });
+})();
+</script>
+</body>
+</html>

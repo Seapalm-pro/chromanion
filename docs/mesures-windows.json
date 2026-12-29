@@ -1,0 +1,158 @@
+{
+  "date": "2026-11-24",
+  "version": "158.0.8127.89",
+  "upstreamRevision": "1de57fa19722fa6d6841d4f596c394d015580656",
+  "chromanionTree": "c581ab15b22064f68543531fd0e33f54199ba436",
+  "chromanionDllSha256": "93C363A54D42CB1CE6B33F89F7F77580FC51E34FE3D21C3DD5CE985AFCD9AB26",
+  "tabCount": 20,
+  "chromium": {
+    "samples": [
+      {
+        "startupMs": 441.64739999999983,
+        "loaded": 20,
+        "restored": {
+          "privateMiB": 800.2265625,
+          "idleCpuPercentOfOneCore": 27.62398649297075
+        },
+        "visited": {
+          "privateMiB": 840.2109375,
+          "idleCpuPercentOfOneCore": 1.4372033106638011
+        }
+      },
+      {
+        "startupMs": 413.1595000000016,
+        "loaded": 20,
+        "restored": {
+          "privateMiB": 772.640625,
+          "idleCpuPercentOfOneCore": 2.368012931666881
+        },
+        "visited": {
+          "privateMiB": 808.18359375,
+          "idleCpuPercentOfOneCore": 0.8416459257693953
+        }
+      },
+      {
+        "startupMs": 429.65430000000924,
+        "loaded": 20,
+        "restored": {
+          "privateMiB": 782.66796875,
+          "idleCpuPercentOfOneCore": 2.881424966654364
+        },
+        "visited": {
+          "privateMiB": 817.3828125,
+          "idleCpuPercentOfOneCore": 0.7925850625142551
+        }
+      },
+      {
+        "startupMs": 422.57570000000123,
+        "loaded": 20,
+        "restored": {
+          "privateMiB": 789.62109375,
+          "idleCpuPercentOfOneCore": 5.92846885369024
+        },
+        "visited": {
+          "privateMiB": 825.84765625,
+          "idleCpuPercentOfOneCore": 1.9508270066948246
+        }
+      },
+      {
+        "startupMs": 419.89809999999125,
+        "loaded": 20,
+        "restored": {
+          "privateMiB": 779.25390625,
+          "idleCpuPercentOfOneCore": 3.2397840418540644
+        },
+        "visited": {
+          "privateMiB": 814.5234375,
+          "idleCpuPercentOfOneCore": 1.8520325500438397
+        }
+      }
+    ],
+    "medians": {
+      "restored": {
+        "privateMiB": 782.66796875,
+        "idleCpuPercentOfOneCore": 3.2397840418540644
+      },
+      "visited": {
+        "privateMiB": 817.3828125,
+        "idleCpuPercentOfOneCore": 1.4372033106638011
+      },
+      "startupMs": 422.57570000000123
+    }
+  },
+  "chromanion": {
+    "samples": [
+      {
+        "startupMs": 508.94090000000006,
+        "loaded": 1,
+        "restored": {
+          "privateMiB": 302.15625,
+          "idleCpuPercentOfOneCore": 98.60985046485601
+        },
+        "visited": {
+          "privateMiB": 809.12890625,
+          "idleCpuPercentOfOneCore": 4.313439989780978
+        }
+      },
+      {
+        "startupMs": 521.8150999999998,
+        "loaded": 1,
+        "restored": {
+          "privateMiB": 297.7265625,
+          "idleCpuPercentOfOneCore": 2.340226912636098
+        },
+        "visited": {
+          "privateMiB": 805.87109375,
+          "idleCpuPercentOfOneCore": 3.10919344527863
+        }
+      },
+      {
+        "startupMs": 522.3681999999972,
+        "loaded": 1,
+        "restored": {
+          "privateMiB": 304.5234375,
+          "idleCpuPercentOfOneCore": 2.1924632928771874
+        },
+        "visited": {
+          "privateMiB": 819.61328125,
+          "idleCpuPercentOfOneCore": 5.051264416254852
+        }
+      },
+      {
+        "startupMs": 494.62889999999607,
+        "loaded": 1,
+        "restored": {
+          "privateMiB": 304.8125,
+          "idleCpuPercentOfOneCore": 2.312271172665114
+        },
+        "visited": {
+          "privateMiB": 812.171875,
+          "idleCpuPercentOfOneCore": 4.440197044256225
+        }
+      },
+      {
+        "startupMs": 500.462400000004,
+        "loaded": 1,
+        "restored": {
+          "privateMiB": 297.8203125,
+          "idleCpuPercentOfOneCore": 1.757339611874096
+        },
+        "visited": {
+          "privateMiB": 800.6953125,
+          "idleCpuPercentOfOneCore": 4.70347064906833
+        }
+      }
+    ],
+    "medians": {
+      "restored": {
+        "privateMiB": 302.15625,
+        "idleCpuPercentOfOneCore": 2.312271172665114
+      },
+      "visited": {
+        "privateMiB": 809.12890625,
+        "idleCpuPercentOfOneCore": 4.440197044256225
+      },
+      "startupMs": 508.94090000000006
+    }
+  }
+}

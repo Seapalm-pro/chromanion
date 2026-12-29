@@ -1,0 +1,175 @@
+  <!-- CONTENT AREA -->
+  <main id="content-slot">
+    <!-- SPLIT VIEW MULTI-PANE CHROME (HEADERS, DIVIDERS, RATIO PILL, SECONDARY INTERNALS & LIVE DROP OVERLAY) -->
+    <div id="split-headers-layer" aria-label="Panneaux en vue scindée"></div>
+    <div id="split-dividers-layer" aria-hidden="false"></div>
+    <div id="split-ratio-pill" aria-hidden="true"></div>
+    <div id="split-secondary-internals" aria-label="Panneaux internes secondaires"></div>
+    <div id="split-drop-overlay" aria-hidden="true">
+      <div id="split-drop-pane-outlines"></div>
+      <div id="split-drop-preview-rect"></div>
+      <div id="split-snap-bar" aria-label="Gabarits rapides de vue scindée"></div>
+    </div>
+
+    <!-- NEW TAB -->
+    <section id="newtab-view" aria-label="Nouvel onglet">
+      <div class="nt-bg-layer" aria-hidden="true">
+        <div class="nt-bg-media" id="nt-bg-media"></div>
+        <div class="nt-bg-scrim" id="nt-bg-scrim"></div>
+      </div>
+
+      <div class="nt-center">
+        <div class="nt-header-slot" id="nt-header-slot">
+          <div class="nt-brand" id="nt-brand-block">
+            <img class="nt-logo" src="/logo.png" alt="Chromanion" />
+            <div class="nt-brand-text">
+              <h1 class="nt-title" id="nt-title">Chromanion</h1>
+              <div class="nt-ws-meta">
+                <span class="nt-ws-dot" id="nt-ws-dot"></span>
+                <span class="ws-icon" id="nt-ws-icon"></span>
+                <span id="nt-ws-label">Espace principal</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="nt-clock-wrap" id="nt-clock-block">
+            <div class="nt-clock-time" id="nt-clock-time">00:00</div>
+            <div class="nt-clock-sub" id="nt-clock-sub"></div>
+            <div class="nt-ws-pill" id="nt-clock-ws-pill">
+              <span class="nt-ws-dot" id="nt-clock-ws-dot"></span>
+              <span class="ws-icon" id="nt-clock-ws-icon"></span>
+              <span id="nt-clock-ws-label">Espace principal</span>
+            </div>
+          </div>
+        </div>
+
+        <form id="nt-search-form" class="nt-search-form">
+          <svg class="icon" style="color:var(--nt-fg-faint)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="nt-search-input" class="nt-search-input" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="Rechercher ou saisir une adresse…" aria-label="Rechercher ou saisir une adresse" />
+          <kbd>Ctrl+L</kbd>
+        </form>
+
+        <div class="nt-private-card">
+          <div class="nt-private-head">
+            <svg class="icon" style="color:var(--accent)" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3Z"/></svg>
+            <span>Session de navigation privée isolée</span>
+          </div>
+          <ul>
+            <li><strong>Stockage isolé</strong> : cookies, cache et sessions séparés des fenêtres normales et effacés à la fermeture.</li>
+            <li><strong>Aucune trace locale</strong> : ni onglets ni historique ne sont écrits sur le disque.</li>
+            <li><strong>Extensions désactivées</strong> par défaut dans cette fenêtre.</li>
+          </ul>
+        </div>
+
+        <div class="nt-section" id="nt-shortcuts-section">
+          <div class="nt-section-head">
+            <span class="nt-section-lbl" id="nt-shortcuts-lbl">Accès rapides</span>
+            <div class="nt-section-links">
+              <button type="button" id="nt-add-tile-head" class="nt-quiet-btn" title="Ajouter une tuile">+ Tuile</button>
+              <button type="button" id="nt-open-bookmarks" class="nt-quiet-btn">Favoris</button>
+              <button type="button" id="nt-open-history" class="nt-quiet-btn">Historique</button>
+            </div>
+          </div>
+          <div class="nt-shortcuts" id="nt-shortcuts"></div>
+        </div>
+
+        <div class="nt-recent-wrap" id="nt-recent-wrap">
+          <span class="nt-section-lbl">Récemment visités</span>
+          <div class="nt-recent-list" id="nt-recent-list"></div>
+        </div>
+      </div>
+
+      <footer class="nt-footer-status">
+        <span class="nt-status-dot"></span>
+        <span id="nt-status-line">0 actif · 0 en veille (0 RAM)</span>
+        <button type="button" id="nt-open-resources" class="nt-status-link">Ressources</button>
+      </footer>
+
+      <button type="button" id="nt-customize-btn" title="Personnaliser le Nouvel onglet">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>
+        </svg>
+        <span>Personnaliser</span>
+      </button>
+
+      <aside id="nt-customize-drawer" aria-label="Personnaliser le Nouvel onglet">
+        <div class="nt-drawer-head">
+          <h2 class="nt-drawer-title">Personnaliser le Nouvel onglet</h2>
+          <button type="button" id="nt-drawer-close" class="icon-btn" title="Fermer (Échap)" aria-label="Fermer">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="nt-drawer-tabs" role="tablist">
+          <button type="button" class="nt-drawer-tab active" data-nt-tab="bg" role="tab" aria-selected="true">Fond</button>
+          <button type="button" class="nt-drawer-tab" data-nt-tab="tiles" role="tab" aria-selected="false">Tuiles</button>
+          <button type="button" class="nt-drawer-tab" data-nt-tab="layout" role="tab" aria-selected="false">Affichage</button>
+        </div>
+        <div class="nt-drawer-body" id="nt-drawer-body"></div>
+        <div class="nt-drawer-foot">
+          <button type="button" id="nt-drawer-reset" class="nt-quiet-btn" style="color:var(--text-muted)">Réinitialiser</button>
+          <button type="button" id="nt-drawer-done" class="btn-secondary" style="height:28px;padding:0 12px;font-size:12px;">Terminé</button>
+        </div>
+      </aside>
+    </section>
+
+    <!-- BOOKMARKS -->
+    <section id="bookmarks-view" class="internal-page" aria-label="Favoris">
+      <nav class="page-nav" id="bookmarks-nav"></nav>
+      <div class="page-main" id="bookmarks-main">
+        <div id="bookmarks-container" class="page-container"></div>
+      </div>
+    </section>
+    <div id="bm-floating-menu" role="menu" aria-hidden="true"></div>
+    <div id="bm-toast" role="status" aria-live="polite"></div>
+
+    <!-- HISTORY -->
+    <section id="history-view" class="internal-page" aria-label="Historique">
+      <nav class="page-nav" id="history-nav"></nav>
+      <div class="page-main">
+        <div id="history-container" class="page-container"></div>
+      </div>
+    </section>
+
+    <!-- DOWNLOADS -->
+    <section id="downloads-view" class="internal-page" aria-label="Téléchargements">
+      <nav class="page-nav" id="downloads-nav"></nav>
+      <div class="page-main">
+        <div id="downloads-container" class="page-container"></div>
+      </div>
+    </section>
+
+    <!-- PASSWORDS & AUTOFILL -->
+    <section id="passwords-view" class="internal-page" aria-label="Mots de passe et saisie automatique">
+      <nav class="page-nav" id="passwords-nav"></nav>
+      <div class="page-main">
+        <div id="passwords-container" class="page-container"></div>
+      </div>
+    </section>
+    <input id="pw-csv-import-input" type="file" accept=".csv,text/csv" style="display:none" />
+
+    <!-- TASK MANAGER (chromanion://tasks — Shift+Esc) -->
+    <section id="tasks-view" class="internal-page" aria-label="Gestionnaire de tâches">
+      <nav class="page-nav" id="tasks-nav"></nav>
+      <div class="page-main">
+        <div id="tasks-container" class="page-container"></div>
+      </div>
+    </section>
+
+    <!-- SCRIM FOR OMNIBOX OVERLAY ON EXTERNAL TABS -->
+    <div id="omnibox-scrim">
+      <div class="scrim-title" id="scrim-title"></div>
+      <div class="scrim-url" id="scrim-url"></div>
+    </div>
+
+    <!-- SETTINGS -->
+    <section id="settings-view" class="internal-page" aria-label="Paramètres">
+      <nav class="page-nav" id="settings-nav"></nav>
+      <div class="page-main">
+        <div id="settings-container" class="page-container"></div>
+      </div>
+    </section>
+
