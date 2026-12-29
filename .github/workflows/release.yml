@@ -102,14 +102,17 @@ jobs:
 
           mkdir -p "${HOME}/.cache/chromanion-cargo/registry" \
                    "${HOME}/.cache/chromanion-cargo/git" \
+                   "${HOME}/.cache/chromanion-rustup" \
                    "${HOME}/.cache/chromanion-xwin"
 
           docker run --rm \
             -v "${GITHUB_WORKSPACE}/rust-shell:/io" \
             -v "${HOME}/.cache/chromanion-cargo/registry:/usr/local/cargo/registry" \
             -v "${HOME}/.cache/chromanion-cargo/git:/usr/local/cargo/git" \
+            -v "${HOME}/.cache/chromanion-rustup:/rustup-cache" \
             -v "${HOME}/.cache/chromanion-xwin:/xwin-cache" \
             -w /io \
+            -e "RUSTUP_HOME=/rustup-cache" \
             -e "XWIN_CACHE_DIR=/xwin-cache" \
             -e "CHROMANION_APP_VERSION=${VER}" \
             -e "CHROMANION_UPDATE_REPO=${REPO}" \
@@ -118,6 +121,9 @@ jobs:
             messense/cargo-xwin:latest \
             bash -euo pipefail -c '
               trap "chown -R \"${HOST_UID}:${HOST_GID}\" /io/target 2>/dev/null || true" EXIT
+              rustup set profile minimal
+              rustup toolchain install stable --target x86_64-pc-windows-msvc --no-self-update
+              rustup default stable
               rustc --version
               cargo xwin test --no-run --target x86_64-pc-windows-msvc
               cargo xwin build --release --target x86_64-pc-windows-msvc
