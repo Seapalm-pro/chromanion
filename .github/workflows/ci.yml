@@ -1,4 +1,4 @@
-name: CI Chromanion (Windows)
+name: CI Chromanion (Windows x64 via sp-ci)
 
 on:
   pull_request:
@@ -23,59 +23,78 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Cargo test, Release build & Installer check
-    runs-on: sp-ci
+  build-and-check:
+    name: Cross-build Windows MSVC, Installer & Winget check (sp-ci)
+    runs-on: [self-hosted, linux, x64, sp-ci]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain
+      - name: Setup Rust toolchain (x86_64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+      - name: Install cargo-xwin
+        uses: taiki-e/install-action@v2
         with:
-          workspaces: rust-shell
+          tool: cargo-xwin
 
-      - name: Run Rust unit tests
-        working-directory: rust-shell
-        run: cargo test
+      - name: Ensure clang-cl & lld-link are available
+        shell: bash
+        run: |
+          set -euo pipefail
+          for llvm_bin in /usr/lib/llvm-*/bin; do
+            if [[ -d "${llvm_bin}" ]]; then
+              echo "${llvm_bin}" >> "${GITHUB_PATH}"
+              export PATH="${llvm_bin}:${PATH}"
+            fi
+          done
+          if ! command -v clang-cl >/dev/null 2>&1 || ! command -v lld-link >/dev/null 2>&1 || ! command -v llvm-lib >/dev/null 2>&1; then
+            if command -v sudo >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm
+            else
+              apt-get update -qq && apt-get install -y -qq clang lld llvm
+            fi
+          fi
 
-      - name: Build release binary
+      - name: Cache Cargo & cargo-xwin sysroot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/cargo-xwin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust-shell/target/x86_64-pc-windows-msvc
+          key: sp-ci-win-msvc-${{ hashFiles('rust-shell/Cargo.lock') }}
+          restore-keys: |
+            sp-ci-win-msvc-
+
+      - name: Check Windows tests & build release binary
         working-directory: rust-shell
-        run: cargo build --release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xwin test --no-run --target x86_64-pc-windows-msvc
+          cargo xwin build --release --target x86_64-pc-windows-msvc
+          mkdir -p target/release
+          cp target/x86_64-pc-windows-msvc/release/chromanion-shell.exe target/release/chromanion-shell.exe
 
       - name: Verify Inno Setup installer & Winget manifest generation
+        shell: bash
         run: |
-          $iscc = @(
-            (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          set -euo pipefail
+          VER="$(grep -E '^\s*version\s*=\s*"[0-9]+\.[0-9]+\.[0-9]+"' rust-shell/Cargo.toml | head -n1 | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')"
+          rm -rf rust-shell/dist
+          mkdir -p rust-shell/dist
+          chmod 777 rust-shell/dist
 
-          if (-not $iscc) {
-            if (Get-Command choco -ErrorAction SilentlyContinue) {
-              choco install innosetup -y --no-progress
-              if ($LASTEXITCODE -ne 0) {
-                throw "choco install innosetup a échoué (code $LASTEXITCODE)"
-              }
-            } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
-              winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
-              if ($LASTEXITCODE -ne 0) {
-                throw "winget install JRSoftware.InnoSetup a échoué (code $LASTEXITCODE)"
-              }
-            } else {
-              $innoSetupExe = Join-Path $env:RUNNER_TEMP "innosetup-6.exe"
-              Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $innoSetupExe
-              $proc = Start-Process -FilePath $innoSetupExe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait -PassThru
-              if ($proc.ExitCode -ne 0) {
-                throw "Installation Inno Setup 6 échouée (code $($proc.ExitCode))"
-              }
-            }
-          }
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/rust-shell:/work" \
+            amake/innosetup \
+            "/DAppVersion=${VER}" \
+            "/DAppVersionNumeric=${VER}.0" \
+            "installer/chromanion.iss"
 
-          & rust-shell/installer/build-installer.ps1 -SkipCargoBuild -GenerateWinget
+          bash rust-shell/installer/package-linux.sh "${VER}" "${GITHUB_REPOSITORY}"
