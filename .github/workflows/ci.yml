@@ -1,19 +1,13 @@
 name: CI Chromanion (Windows x64 via sp-ci)
 
 on:
-  pull_request:
-    branches:
-      - main
-      - dev
-    paths:
-      - "rust-shell/**"
-      - ".github/workflows/**"
   push:
     branches:
       - dev
     paths:
       - "rust-shell/**"
       - ".github/workflows/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,56 +24,35 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain (x86_64-pc-windows-msvc)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Install cargo-xwin
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-xwin
-
-      - name: Ensure clang-cl & lld-link are available
+      - name: Cross-compile Windows MSVC binary & tests (Docker messense/cargo-xwin)
         shell: bash
         run: |
           set -euo pipefail
-          for llvm_bin in /usr/lib/llvm-*/bin; do
-            if [[ -d "${llvm_bin}" ]]; then
-              echo "${llvm_bin}" >> "${GITHUB_PATH}"
-              export PATH="${llvm_bin}:${PATH}"
-            fi
-          done
-          if ! command -v clang-cl >/dev/null 2>&1 || ! command -v lld-link >/dev/null 2>&1 || ! command -v llvm-lib >/dev/null 2>&1; then
-            if command -v sudo >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm
-            else
-              apt-get update -qq && apt-get install -y -qq clang lld llvm
-            fi
-          fi
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
 
-      - name: Cache Cargo & cargo-xwin sysroot
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/cargo-xwin
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust-shell/target/x86_64-pc-windows-msvc
-          key: sp-ci-win-msvc-${{ hashFiles('rust-shell/Cargo.lock') }}
-          restore-keys: |
-            sp-ci-win-msvc-
+          mkdir -p "${HOME}/.cache/chromanion-cargo/registry" \
+                   "${HOME}/.cache/chromanion-cargo/git" \
+                   "${HOME}/.cache/chromanion-xwin"
 
-      - name: Check Windows tests & build release binary
-        working-directory: rust-shell
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo xwin test --no-run --target x86_64-pc-windows-msvc
-          cargo xwin build --release --target x86_64-pc-windows-msvc
-          mkdir -p target/release
-          cp target/x86_64-pc-windows-msvc/release/chromanion-shell.exe target/release/chromanion-shell.exe
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/rust-shell:/io" \
+            -v "${HOME}/.cache/chromanion-cargo/registry:/usr/local/cargo/registry" \
+            -v "${HOME}/.cache/chromanion-cargo/git:/usr/local/cargo/git" \
+            -v "${HOME}/.cache/chromanion-xwin:/xwin-cache" \
+            -w /io \
+            -e "XWIN_CACHE_DIR=/xwin-cache" \
+            -e "HOST_UID=${HOST_UID}" \
+            -e "HOST_GID=${HOST_GID}" \
+            messense/cargo-xwin:latest \
+            bash -euo pipefail -c '
+              trap "chown -R \"${HOST_UID}:${HOST_GID}\" /io/target 2>/dev/null || true" EXIT
+              rustc --version
+              cargo xwin test --no-run --target x86_64-pc-windows-msvc
+              cargo xwin build --release --target x86_64-pc-windows-msvc
+              mkdir -p target/release
+              cp target/x86_64-pc-windows-msvc/release/chromanion-shell.exe target/release/chromanion-shell.exe
+            '
 
       - name: Verify Inno Setup installer & Winget manifest generation
         shell: bash

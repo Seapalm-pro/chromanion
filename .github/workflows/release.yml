@@ -90,66 +90,42 @@ jobs:
             echo "tag=${TAG}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Setup Rust toolchain (x86_64-pc-windows-msvc)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Install cargo-xwin
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-xwin
-
-      - name: Ensure clang-cl & lld-link are available
-        shell: bash
-        run: |
-          set -euo pipefail
-          for llvm_bin in /usr/lib/llvm-*/bin; do
-            if [[ -d "${llvm_bin}" ]]; then
-              echo "${llvm_bin}" >> "${GITHUB_PATH}"
-              export PATH="${llvm_bin}:${PATH}"
-            fi
-          done
-
-          if ! command -v clang-cl >/dev/null 2>&1 || ! command -v lld-link >/dev/null 2>&1 || ! command -v llvm-lib >/dev/null 2>&1; then
-            echo "Installation de clang, lld et llvm pour la cross-compilation MSVC..."
-            if command -v sudo >/dev/null 2>&1; then
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq clang lld llvm
-            else
-              apt-get update -qq
-              apt-get install -y -qq clang lld llvm
-            fi
-          fi
-          clang-cl --version
-          lld-link --version
-
-      - name: Cache Cargo & cargo-xwin sysroot
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/cargo-xwin
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust-shell/target/x86_64-pc-windows-msvc
-          key: sp-ci-win-msvc-${{ hashFiles('rust-shell/Cargo.lock') }}
-          restore-keys: |
-            sp-ci-win-msvc-
-
-      - name: Compile Windows unit tests (check) & build release binary
-        working-directory: rust-shell
+      - name: Cross-compile Windows MSVC binary & tests (Docker messense/cargo-xwin)
         shell: bash
         env:
-          CHROMANION_APP_VERSION: ${{ steps.version.outputs.version }}
-          CHROMANION_UPDATE_REPO: ${{ github.repository }}
+          VER: ${{ steps.version.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cargo xwin test --no-run --target x86_64-pc-windows-msvc
-          cargo xwin build --release --target x86_64-pc-windows-msvc
-          mkdir -p target/release
-          cp target/x86_64-pc-windows-msvc/release/chromanion-shell.exe target/release/chromanion-shell.exe
-          ls -lh target/release/chromanion-shell.exe
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+
+          mkdir -p "${HOME}/.cache/chromanion-cargo/registry" \
+                   "${HOME}/.cache/chromanion-cargo/git" \
+                   "${HOME}/.cache/chromanion-xwin"
+
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/rust-shell:/io" \
+            -v "${HOME}/.cache/chromanion-cargo/registry:/usr/local/cargo/registry" \
+            -v "${HOME}/.cache/chromanion-cargo/git:/usr/local/cargo/git" \
+            -v "${HOME}/.cache/chromanion-xwin:/xwin-cache" \
+            -w /io \
+            -e "XWIN_CACHE_DIR=/xwin-cache" \
+            -e "CHROMANION_APP_VERSION=${VER}" \
+            -e "CHROMANION_UPDATE_REPO=${REPO}" \
+            -e "HOST_UID=${HOST_UID}" \
+            -e "HOST_GID=${HOST_GID}" \
+            messense/cargo-xwin:latest \
+            bash -euo pipefail -c '
+              trap "chown -R \"${HOST_UID}:${HOST_GID}\" /io/target 2>/dev/null || true" EXIT
+              rustc --version
+              cargo xwin test --no-run --target x86_64-pc-windows-msvc
+              cargo xwin build --release --target x86_64-pc-windows-msvc
+              mkdir -p target/release
+              cp target/x86_64-pc-windows-msvc/release/chromanion-shell.exe target/release/chromanion-shell.exe
+            '
+
+          ls -lh rust-shell/target/release/chromanion-shell.exe
 
       - name: Optional Authenticode sign (chromanion-shell.exe)
         shell: bash
@@ -164,19 +140,16 @@ jobs:
           fi
           PFX="${RUNNER_TEMP}/chromanion-signing.pfx"
           printf '%s' "${CERT_B64}" | base64 -d > "${PFX}"
-          if ! command -v osslsigncode >/dev/null 2>&1; then
-            if command -v sudo >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq osslsigncode
-            else
-              apt-get update -qq && apt-get install -y -qq osslsigncode
-            fi
+          if command -v osslsigncode >/dev/null 2>&1; then
+            osslsigncode sign -pkcs12 "${PFX}" -pass "${CERT_PASS}" \
+              -n "Chromanion" -i "https://github.com/${GITHUB_REPOSITORY}" \
+              -ts "http://timestamp.digicert.com" -h sha256 \
+              -in rust-shell/target/release/chromanion-shell.exe \
+              -out rust-shell/target/release/chromanion-shell.signed.exe
+            mv rust-shell/target/release/chromanion-shell.signed.exe rust-shell/target/release/chromanion-shell.exe
+          else
+            echo "::warning::osslsigncode non installé sur sp-ci — signature Authenticode ignorée."
           fi
-          osslsigncode sign -pkcs12 "${PFX}" -pass "${CERT_PASS}" \
-            -n "Chromanion" -i "https://github.com/${GITHUB_REPOSITORY}" \
-            -ts "http://timestamp.digicert.com" -h sha256 \
-            -in rust-shell/target/release/chromanion-shell.exe \
-            -out rust-shell/target/release/chromanion-shell.signed.exe
-          mv rust-shell/target/release/chromanion-shell.signed.exe rust-shell/target/release/chromanion-shell.exe
 
       - name: Build Inno Setup 6 Windows installer (via Docker amake/innosetup)
         shell: bash
@@ -206,7 +179,7 @@ jobs:
           CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "${CERT_B64}" ]]; then
+          if [[ -z "${CERT_B64}" ]] || ! command -v osslsigncode >/dev/null 2>&1; then
             exit 0
           fi
           PFX="${RUNNER_TEMP}/chromanion-signing.pfx"
