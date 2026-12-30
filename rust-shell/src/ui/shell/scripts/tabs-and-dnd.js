@@ -1260,8 +1260,11 @@
         reconcileOrder(pinnedContainer, orderedPinned);
         reconcileOrder(sbContainer, orderedSb, "sidebar-tab-indicator");
       }
-    } else if (orderChanged) {
-      reconcileOrder(topContainer, orderedTop, "top-tab-indicator");
+    } else {
+      if (orderChanged) {
+        reconcileOrder(topContainer, orderedTop, "top-tab-indicator");
+      }
+      updateTopTabsOverflow();
     }
 
     if (shouldFlip) {

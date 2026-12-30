@@ -173,8 +173,11 @@ impl BrowserRuntime {
         }
         let Some((blocked, need_create, is_private, is_dark, scale)) =
             self.windows.get(&win_id).map(|inst| {
-                let blocked =
-                    inst.overlay_open || inst.menu_open || inst.site_info_open || inst.media_hub_open;
+                let blocked = inst.overlay_open
+                    || inst.menu_open
+                    || inst.site_info_open
+                    || inst.media_hub_open
+                    || inst.is_quick_peek_open();
                 let dark = matches!(self.effective_tao_theme(inst.is_private), TaoTheme::Dark);
                 (
                     blocked,
@@ -422,6 +425,7 @@ impl BrowserRuntime {
         }
 
         // Open floating app-menu WebView directly over the active tab without hiding the page!
+        self.close_quick_peek(win_id, false);
         self.close_site_info(win_id, false);
         self.close_media_hub(win_id, false);
         self.close_extension_popup(win_id);
@@ -648,6 +652,7 @@ impl BrowserRuntime {
         };
 
         self.hide_tab_hover_preview(win_id);
+        self.close_quick_peek(win_id, false);
         self.close_app_menu(win_id, false);
         self.close_site_info(win_id, false);
         self.close_media_hub(win_id, false);

@@ -989,6 +989,19 @@ pub enum FromUi {
     },
     OpenReleaseNotes,
     OpenAbout,
+    // Quick Peek (Aperçu Éclair) ephemeral modal overlay
+    OpenQuickPeek {
+        url: String,
+    },
+    CloseQuickPeek,
+    QuickPeekBack,
+    QuickPeekForward,
+    QuickPeekReload,
+    PromoteQuickPeekToTab {
+        #[serde(default)]
+        background: bool,
+    },
+    PromoteQuickPeekToSplit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1058,6 +1071,7 @@ fn default_ipc_true() -> bool {
 pub enum FromContent {
     OpenBackgroundLink { url: String },
     OpenLink { url: String, disposition: String },
+    QuickPeekLink { url: String },
     Shortcut { action: String },
     FocusTab,
     StoreSync { url: String },

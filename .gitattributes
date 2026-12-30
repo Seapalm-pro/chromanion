@@ -1,4 +1,2 @@
-# Unified diffs contain a single space on empty context lines.
-chromium/patches/*.patch text eol=lf -whitespace
 *.sh text eol=lf
 .github/workflows/*.yml text eol=lf

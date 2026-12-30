@@ -140,6 +140,59 @@ pub(in crate::runtime) fn bring_webview_to_top_rounded(
 }
 
 #[cfg(target_os = "windows")]
+pub(in crate::runtime) fn bring_webview_to_top_bottom_rounded(
+    wv: &WebView,
+    logical_w: f64,
+    logical_h: f64,
+    scale: f64,
+    radius_logical: f64,
+) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+
+    let controller = wv.controller();
+    let mut parent = windows::Win32::Foundation::HWND::default();
+    if unsafe { controller.ParentWindow(&mut parent) }.is_ok() && !parent.0.is_null() {
+        let hwnd = parent.0 as HWND;
+        let pw = (logical_w * scale).round().max(1.0) as i32;
+        let ph = (logical_h * scale).round().max(1.0) as i32;
+        let rad = (radius_logical * scale).round().max(1.0) as i32;
+        let diameter = (rad * 2).max(2);
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            let round_rgn = CreateRoundRectRgn(0, 0, pw + 1, ph + 1, diameter, diameter);
+            let top_cap_h = rad.min(ph).max(1);
+            let top_rgn = CreateRectRgn(0, 0, pw + 1, top_cap_h + 1);
+            if !round_rgn.is_null() && !top_rgn.is_null() {
+                let _ = CombineRgn(round_rgn, round_rgn, top_rgn, RGN_OR);
+                let _ = DeleteObject(top_rgn as _);
+                let _ = SetWindowRgn(hwnd, round_rgn, 1);
+            } else {
+                if !top_rgn.is_null() {
+                    let _ = DeleteObject(top_rgn as _);
+                }
+                if !round_rgn.is_null() {
+                    let _ = SetWindowRgn(hwnd, round_rgn, 1);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub(in crate::runtime) fn start_windows_nc_drag(window: &Window, hit_test: u32) {
     use windows_sys::Win32::Foundation::{HWND, POINT};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
