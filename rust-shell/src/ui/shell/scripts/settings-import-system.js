@@ -985,14 +985,37 @@
       container.appendChild(resetGroup);
 
       // Group 3: About
+      const bi = state.build_info || {};
+      const aboutBuildDateStr = typeof formatAboutBuildDateFull === "function"
+        ? formatAboutBuildDateFull(bi)
+        : (bi.build_date || "—");
       const aboutGroup = document.createElement("div");
       aboutGroup.className = "pref-group";
       aboutGroup.dataset.settingId = "about_chromanion";
-      aboutGroup.innerHTML = `
-        <div class="pref-group-head"><h2 class="pref-group-title">À propos de Chromanion</h2></div>
+
+      const aboutHead = document.createElement("div");
+      aboutHead.className = "pref-group-head";
+      aboutHead.innerHTML = `<h2 class="pref-group-title">À propos de Chromanion</h2>`;
+      const openAboutBtn = document.createElement("button");
+      openAboutBtn.className = "btn-secondary btn-sm";
+      openAboutBtn.innerHTML = `${iconSvg("info", "icon-xs")}<span>Ouvrir la page À propos</span>`;
+      openAboutBtn.addEventListener("click", () => send({ cmd: "open_about" }));
+      aboutHead.appendChild(openAboutBtn);
+      aboutGroup.appendChild(aboutHead);
+
+      const aboutBody = document.createElement("div");
+      aboutBody.innerHTML = `
         <div class="kv-row">
           <span class="kv-key">Version Chromanion</span>
-          <span class="kv-val mono">v${escapeHtml(state.app_version || "0.1.0")}</span>
+          <span class="kv-val mono">v${escapeHtml(state.app_version || "0.1.0")} (${escapeHtml(bi.channel || "Stable")})</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Date de compilation</span>
+          <span class="kv-val">${escapeHtml(aboutBuildDateStr)}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Révision Git</span>
+          <span class="kv-val mono">${escapeHtml(bi.git_commit || "local")}${bi.git_branch ? ` · ${escapeHtml(bi.git_branch)}` : ""}</span>
         </div>
         <div class="kv-row">
           <span class="kv-key">Runtime WebView2</span>
@@ -1007,6 +1030,7 @@
           <span class="kv-val num">${state.ram_mb} Mo · ${state.process_count} processus</span>
         </div>
       `;
+      aboutGroup.appendChild(aboutBody);
       container.appendChild(aboutGroup);
       applyPendingSettingHighlight(container);
   }

@@ -1084,6 +1084,7 @@
       if (u.startsWith("chromanion://downloads")) return "svg:download";
       if (u.startsWith("chromanion://passwords")) return "svg:key";
       if (u.startsWith("chromanion://tasks")) return "svg:activity";
+      if (u.startsWith("chromanion://about")) return "svg:info";
       return "svg:compass";
     }
     const favKey = tab.favicon_key || lookupSiteFavicon(tab.url) || "";

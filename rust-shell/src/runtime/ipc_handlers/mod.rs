@@ -154,7 +154,8 @@ impl BrowserRuntime {
             | FromUi::DownloadAppUpdate
             | FromUi::InstallAppUpdate
             | FromUi::SetAppUpdatePrefs { .. }
-            | FromUi::OpenReleaseNotes) => {
+            | FromUi::OpenReleaseNotes
+            | FromUi::OpenAbout) => {
                 self.handle_ui_settings_privacy(win_id, cmd)
             }
             cmd @ (FromUi::OpenBookmarks

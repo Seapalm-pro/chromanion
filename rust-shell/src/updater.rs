@@ -16,6 +16,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Default GitHub repository (`owner/repo`) embedded at build time.
@@ -140,6 +141,230 @@ impl UpdaterMeta {
             fs::rename(&tmp, path).map_err(|e| format!("Échec remplacement updater.json : {e}"))?;
         }
         Ok(())
+    }
+}
+
+/// Build, runtime, and environment details exposed to `chromanion://about` and Settings.
+#[derive(Debug, Clone, Serialize)]
+pub struct UiBuildInfo {
+    pub version: String,
+    pub channel: String,
+    pub build_date: String,
+    pub build_timestamp: u64,
+    pub git_commit: String,
+    pub git_branch: String,
+    pub target: String,
+    pub architecture: String,
+    pub profile: String,
+    pub rustc_version: String,
+    pub os_version: String,
+    pub exe_path: String,
+    pub install_scope: String,
+    pub repo: String,
+    pub repo_url: String,
+    pub releases_url: String,
+}
+
+fn cached_os_version() -> &'static str {
+    static OS_VER: OnceLock<String> = OnceLock::new();
+    OS_VER.get_or_init(detect_os_version).as_str()
+}
+
+fn cached_exe_path() -> &'static str {
+    static EXE_PATH: OnceLock<String> = OnceLock::new();
+    EXE_PATH
+        .get_or_init(|| {
+            std::env::current_exe()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default()
+        })
+        .as_str()
+}
+
+fn cached_install_scope() -> &'static str {
+    static SCOPE: OnceLock<&'static str> = OnceLock::new();
+    *SCOPE.get_or_init(|| detect_install_scope().as_str())
+}
+
+fn detect_channel_for_version(version: &str) -> &'static str {
+    let lower = version.to_ascii_lowercase();
+    if lower.contains("-nightly") || lower.contains("-dev") {
+        "Nightly"
+    } else if lower.contains("-alpha") {
+        "Alpha"
+    } else if lower.contains("-beta") {
+        "Bêta"
+    } else if lower.contains("-rc") {
+        "Release Candidate"
+    } else if lower.contains('-') {
+        "Préversion"
+    } else {
+        "Stable"
+    }
+}
+
+fn friendly_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "64 bits (x64)",
+        "aarch64" => "64 bits (ARM64)",
+        "x86" => "32 bits (x86)",
+        other => other,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn read_hklm_reg_sz(subkey: &str, value_name: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+    };
+
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    let val_w: Vec<u16> = value_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey_w.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+            return None;
+        }
+        let mut reg_type: u32 = 0;
+        let mut byte_len: u32 = 0;
+        let st = RegQueryValueExW(
+            hkey,
+            val_w.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            std::ptr::null_mut(),
+            &mut byte_len,
+        );
+        if st != 0 || reg_type != REG_SZ || byte_len == 0 || byte_len > 4096 {
+            RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf: Vec<u16> = vec![0u16; (byte_len as usize + 1) / 2];
+        let st2 = RegQueryValueExW(
+            hkey,
+            val_w.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            buf.as_mut_ptr() as *mut u8,
+            &mut byte_len,
+        );
+        RegCloseKey(hkey);
+        if st2 != 0 {
+            return None;
+        }
+        let nul = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let s = String::from_utf16_lossy(&buf[..nul]).trim().to_string();
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn read_hklm_reg_dword(subkey: &str, value_name: &str) -> Option<u32> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+        REG_DWORD,
+    };
+
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    let val_w: Vec<u16> = value_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey_w.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+            return None;
+        }
+        let mut reg_type: u32 = 0;
+        let mut data: u32 = 0;
+        let mut byte_len: u32 = std::mem::size_of::<u32>() as u32;
+        let st = RegQueryValueExW(
+            hkey,
+            val_w.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            &mut data as *mut u32 as *mut u8,
+            &mut byte_len,
+        );
+        RegCloseKey(hkey);
+        if st == 0 && reg_type == REG_DWORD {
+            Some(data)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_os_version() -> String {
+    const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let mut product =
+        read_hklm_reg_sz(KEY, "ProductName").unwrap_or_else(|| "Windows".to_string());
+    let display_ver = read_hklm_reg_sz(KEY, "DisplayVersion")
+        .or_else(|| read_hklm_reg_sz(KEY, "ReleaseId"));
+    let build_str = read_hklm_reg_sz(KEY, "CurrentBuildNumber")
+        .or_else(|| read_hklm_reg_sz(KEY, "CurrentBuild"));
+    let ubr = read_hklm_reg_dword(KEY, "UBR");
+
+    if let Some(build_num) = build_str.as_deref().and_then(|s| s.parse::<u32>().ok()) {
+        if build_num >= 22000 && product.contains("Windows 10") {
+            product = product.replacen("Windows 10", "Windows 11", 1);
+        }
+    }
+
+    let mut out = product;
+    if let Some(dv) = display_ver {
+        out.push(' ');
+        out.push_str(&dv);
+    }
+    if let Some(b) = build_str {
+        if let Some(u) = ubr {
+            out.push_str(&format!(" (Build {b}.{u})"));
+        } else {
+            out.push_str(&format!(" (Build {b})"));
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn detect_os_version() -> String {
+    format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Returns build, version, and host metadata for `chromanion://about`.
+pub fn current_build_info() -> UiBuildInfo {
+    let version = current_app_version();
+    let channel = detect_channel_for_version(&version).to_string();
+    let build_timestamp = env!("CHROMANION_BUILD_TIMESTAMP")
+        .parse::<u64>()
+        .unwrap_or(0);
+    UiBuildInfo {
+        version,
+        channel,
+        build_date: env!("CHROMANION_BUILD_DATE").to_string(),
+        build_timestamp,
+        git_commit: env!("CHROMANION_GIT_COMMIT").to_string(),
+        git_branch: env!("CHROMANION_GIT_BRANCH").to_string(),
+        target: env!("CHROMANION_TARGET_TRIPLE").to_string(),
+        architecture: friendly_arch().to_string(),
+        profile: env!("CHROMANION_BUILD_PROFILE").to_string(),
+        rustc_version: env!("CHROMANION_RUSTC_VERSION").to_string(),
+        os_version: cached_os_version().to_string(),
+        exe_path: cached_exe_path().to_string(),
+        install_scope: cached_install_scope().to_string(),
+        repo: DEFAULT_UPDATE_REPO.to_string(),
+        repo_url: format!("https://github.com/{DEFAULT_UPDATE_REPO}"),
+        releases_url: releases_page_url(),
     }
 }
 
@@ -1361,5 +1586,18 @@ mod tests {
 
         let dev_exe = PathBuf::from(r"C:\Users\Alex\Documents\GitHub\chromanion\rust-shell\target\release\chromanion-shell.exe");
         assert_eq!(detect_install_scope_for_path(&dev_exe), InstallScope::Portable);
+    }
+
+    #[test]
+    fn build_info_exposes_version_date_and_channel() {
+        let info = current_build_info();
+        assert!(!info.version.is_empty());
+        assert!(!info.build_date.is_empty());
+        assert!(info.build_date.contains('-'));
+        assert!(!info.git_commit.is_empty());
+        assert!(!info.os_version.is_empty());
+        assert_eq!(detect_channel_for_version("0.2.0"), "Stable");
+        assert_eq!(detect_channel_for_version("0.2.0-beta.1"), "Bêta");
+        assert_eq!(detect_channel_for_version("0.2.0-rc.2"), "Release Candidate");
     }
 }

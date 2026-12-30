@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
@@ -21,6 +23,10 @@ fn main() {
 fn emit_build_metadata() {
     println!("cargo:rerun-if-env-changed=CHROMANION_APP_VERSION");
     println!("cargo:rerun-if-env-changed=CHROMANION_UPDATE_REPO");
+    println!("cargo:rerun-if-env-changed=CHROMANION_BUILD_DATE");
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    println!("cargo:rerun-if-env-changed=CHROMANION_GIT_COMMIT");
+    println!("cargo:rerun-if-env-changed=CHROMANION_GIT_BRANCH");
 
     let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
     let raw_version = env::var("CHROMANION_APP_VERSION")
@@ -36,6 +42,103 @@ fn emit_build_metadata() {
         .filter(|v| !v.is_empty() && v.contains('/'))
         .unwrap_or_else(|| DEFAULT_UPDATE_REPO.to_string());
     println!("cargo:rustc-env=CHROMANION_UPDATE_REPO={raw_repo}");
+
+    // Build timestamp & ISO-8601 UTC date (supports SOURCE_DATE_EPOCH / CHROMANION_BUILD_DATE for CI).
+    let build_ts: u64 = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        });
+    let build_date = env::var("CHROMANION_BUILD_DATE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format_utc_iso8601(build_ts));
+    println!("cargo:rustc-env=CHROMANION_BUILD_TIMESTAMP={build_ts}");
+    println!("cargo:rustc-env=CHROMANION_BUILD_DATE={build_date}");
+
+    // Track git HEAD / current branch ref when available so build metadata stays fresh on commits.
+    let git_head = Path::new("../.git/HEAD");
+    if git_head.is_file() {
+        println!("cargo:rerun-if-changed={}", git_head.display());
+        if let Ok(head_contents) = fs::read_to_string(git_head) {
+            if let Some(ref_rel) = head_contents.trim().strip_prefix("ref:") {
+                let ref_path = Path::new("../.git").join(ref_rel.trim());
+                if ref_path.is_file() {
+                    println!("cargo:rerun-if-changed={}", ref_path.display());
+                }
+            }
+        }
+    }
+
+    let git_commit = env::var("CHROMANION_GIT_COMMIT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| run_cmd_trimmed("git", &["rev-parse", "--short=8", "HEAD"]))
+        .unwrap_or_else(|| "local".to_string());
+    println!("cargo:rustc-env=CHROMANION_GIT_COMMIT={git_commit}");
+
+    let git_branch = env::var("CHROMANION_GIT_BRANCH")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| run_cmd_trimmed("git", &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .unwrap_or_default();
+    println!("cargo:rustc-env=CHROMANION_GIT_BRANCH={git_branch}");
+
+    let target = env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());
+    println!("cargo:rustc-env=CHROMANION_TARGET_TRIPLE={target}");
+
+    let profile = env::var("PROFILE").unwrap_or_else(|_| "unknown".to_string());
+    println!("cargo:rustc-env=CHROMANION_BUILD_PROFILE={profile}");
+
+    let rustc_bin = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let rustc_ver = run_cmd_trimmed(&rustc_bin, &["--version"])
+        .unwrap_or_else(|| "rustc".to_string());
+    println!("cargo:rustc-env=CHROMANION_RUSTC_VERSION={rustc_ver}");
+}
+
+fn run_cmd_trimmed(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Converts a UNIX timestamp (seconds) into an ISO-8601 UTC string (`YYYY-MM-DDTHH:MM:SSZ`)
+/// using Howard Hinnant's civil-from-days algorithm (zero external build dependencies).
+fn format_utc_iso8601(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let sod = secs % 86_400;
+    let hour = sod / 3600;
+    let min = (sod % 3600) / 60;
+    let sec = sod % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let mut y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
 }
 
 /// Assemble the modular UI files under `src/ui/shell/` into `$OUT_DIR/shell.html`.

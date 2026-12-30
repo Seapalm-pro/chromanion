@@ -238,6 +238,12 @@
         onClick: () => { closeModal(); send({ cmd: "open_settings", section: "resources" }); },
       });
       addMenuRow(list, {
+        icon: "info",
+        label: "À propos de Chromanion",
+        kbd: `v${state.app_version || "0.1.0"}`,
+        onClick: () => { closeModal(); send({ cmd: "open_about" }); },
+      });
+      addMenuRow(list, {
         icon: "x",
         label: "Fermer la fenêtre",
         kbd: "Ctrl+Shift+W",

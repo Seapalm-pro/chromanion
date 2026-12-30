@@ -233,7 +233,7 @@
   }
 
   // Focus the unfocused internal pane when the user interacts inside it
-  ["newtab-view", "settings-view", "bookmarks-view", "history-view", "downloads-view", "passwords-view"].forEach(id => {
+  ["newtab-view", "settings-view", "bookmarks-view", "history-view", "downloads-view", "passwords-view", "tasks-view", "about-view"].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("pointerdown", () => {
@@ -1228,7 +1228,7 @@
       }
       if (primIdx === null) return null;
     }
-    const candidates = ["settings-view", "bookmarks-view", "history-view", "downloads-view", "passwords-view", "newtab-view"];
+    const candidates = ["settings-view", "bookmarks-view", "history-view", "downloads-view", "passwords-view", "tasks-view", "about-view", "newtab-view"];
     for (const id of candidates) {
       const el = document.getElementById(id);
       if (el && el.classList.contains("visible")) return el;
@@ -1449,6 +1449,10 @@
     if (kpiRam) kpiRam.textContent = `${state.ram_mb} Mo`;
     const kpiProc = document.querySelector('[data-kpi="proc"]');
     if (kpiProc) kpiProc.textContent = `${state.process_count} processus`;
+    const aboutRam = document.querySelector('[data-about-ram="val"]');
+    if (aboutRam) aboutRam.textContent = `${state.ram_mb} Mo`;
+    const aboutProc = document.querySelector('[data-about-ram="sub"]');
+    if (aboutProc) aboutProc.textContent = `${state.process_count} processus`;
   };
 
   window.__chromanionTaskManagerSnapshot = (snapshot) => {

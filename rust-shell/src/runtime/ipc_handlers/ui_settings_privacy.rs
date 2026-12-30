@@ -1178,6 +1178,19 @@ impl BrowserRuntime {
                 self.save_session();
                 self.push_ui_state_all();
             }
+            FromUi::OpenAbout => {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    if !inst.window.is_minimized() {
+                        inst.has_ever_focused = true;
+                    }
+                    inst.overlay_open = false;
+                }
+                let mutation = self
+                    .session
+                    .open_or_focus_internal_page(win_id, state::ABOUT_URL);
+                self.resources = measure_browser_ram();
+                self.apply_mutation(win_id, mutation);
+            }
             FromUi::OpenReleaseNotes => {
                 let url = self
                     .updater

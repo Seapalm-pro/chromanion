@@ -14,6 +14,7 @@ pub const HISTORY_URL: &str = "chromanion://history";
 pub const DOWNLOADS_URL: &str = "chromanion://downloads";
 pub const PASSWORDS_URL: &str = "chromanion://passwords";
 pub const TASKS_URL: &str = "chromanion://tasks";
+pub const ABOUT_URL: &str = "chromanion://about";
 pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q={}";
 pub const DEFAULT_MEMORY_SAVER_TIMEOUT_SECS: u64 = 1800; // 30 minutes (Chromanion spec)
 
@@ -5054,6 +5055,7 @@ pub fn is_internal_url(url: &str) -> bool {
         || trimmed.starts_with(DOWNLOADS_URL)
         || trimmed.starts_with(PASSWORDS_URL)
         || trimmed.starts_with(TASKS_URL)
+        || trimmed.starts_with(ABOUT_URL)
 }
 
 pub fn internal_page_title(url: &str) -> &'static str {
@@ -5072,6 +5074,8 @@ pub fn internal_page_title(url: &str) -> &'static str {
         "Mots de passe"
     } else if lower.starts_with(TASKS_URL) {
         "Gestionnaire de tâches"
+    } else if lower.starts_with(ABOUT_URL) {
+        "À propos"
     } else {
         "Nouvel onglet"
     }
@@ -5106,6 +5110,9 @@ pub fn resolve_address(input: &str, search_template: &str) -> String {
         let lower = trimmed.to_ascii_lowercase();
         if lower == "chromanion://task-manager" || lower == "chromanion://taskmanager" {
             return TASKS_URL.to_string();
+        }
+        if lower == "chromanion://version" || lower == "about:chromanion" {
+            return ABOUT_URL.to_string();
         }
         return trimmed.to_string();
     }
@@ -5616,6 +5623,25 @@ mod tests {
         assert_eq!(
             resolve_address("chromanion://taskmanager", DEFAULT_SEARCH_TEMPLATE),
             TASKS_URL
+        );
+    }
+
+    #[test]
+    fn about_url_is_recognized_as_internal() {
+        assert!(is_internal_url(ABOUT_URL));
+        assert!(is_internal_url("chromanion://about#build"));
+        assert_eq!(internal_page_title(ABOUT_URL), "À propos");
+        assert_eq!(
+            resolve_address(ABOUT_URL, DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
+        );
+        assert_eq!(
+            resolve_address("chromanion://version", DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
+        );
+        assert_eq!(
+            resolve_address("about:chromanion", DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
         );
     }
 
