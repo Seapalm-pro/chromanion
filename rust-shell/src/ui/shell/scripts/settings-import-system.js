@@ -651,6 +651,9 @@
       } else if (updPhase === "error") {
         updBadge.className = "badge";
         updBadge.textContent = "Erreur";
+      } else if (updPhase === "idle" && !upd.last_check_at) {
+        updBadge.className = "badge";
+        updBadge.textContent = "Non vérifié";
       } else {
         updBadge.className = "badge badge-ok";
         updBadge.textContent = "À jour";
@@ -744,7 +747,7 @@
       rUpdAutoCheck.innerHTML = `
         <div class="pref-row-copy">
           <div class="pref-row-label">Vérifier automatiquement les mises à jour</div>
-          <div class="pref-row-hint">Contrôle en arrière-plan toutes les 6 h après ouverture de la fenêtre (zéro requête avant focus).</div>
+          <div class="pref-row-hint">Contrôle en arrière-plan au démarrage puis toutes les 6 h après ouverture de la fenêtre (zéro requête avant focus).</div>
         </div>
       `;
       const autoCheckEnabled = state.settings.auto_check_updates !== false;

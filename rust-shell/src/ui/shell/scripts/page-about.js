@@ -264,6 +264,9 @@
     } else if (updPhase === "error") {
       statusBadgeClass = "badge";
       statusBadgeLabel = "Vérification échouée";
+    } else if (updPhase === "idle" && !upd.last_check_at) {
+      statusBadgeClass = "badge";
+      statusBadgeLabel = "Non vérifié";
     }
 
     const buildDateFull = formatAboutBuildDateFull(bi);
@@ -382,7 +385,9 @@
 
     const updCopy = document.createElement("div");
     updCopy.className = "pref-row-copy";
-    let updSummaryText = "Chromanion est à jour.";
+    let updSummaryText = (updPhase === "idle" && !upd.last_check_at)
+      ? "Aucune vérification des mises à jour effectuée pour le moment."
+      : "Chromanion est à jour.";
     if (state.is_private) {
       updSummaryText = "La vérification des mises à jour est désactivée en fenêtre privée.";
     } else if (updPhase === "error" && upd.error_message) {

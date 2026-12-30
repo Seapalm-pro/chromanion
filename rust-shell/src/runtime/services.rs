@@ -1283,9 +1283,7 @@ impl BrowserRuntime {
             self.updater.phase = UpdaterPhase::Checking;
             self.updater.status_message = Some("Recherche de mises à jour sur GitHub…".to_string());
         }
-        if manual {
-            self.push_ui_state_all();
-        }
+        self.push_ui_state_all();
         let current = current_app_version();
         let proxy = self.proxy.clone();
         std::thread::Builder::new()
@@ -1297,10 +1295,29 @@ impl BrowserRuntime {
             .ok();
     }
 
+    fn auto_app_update_env_allowed(&self) -> bool {
+        let force_test = std::env::var("CHROMANION_UPDATER_AUTO_CHECK_TEST")
+            .ok()
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if self.headless && !force_test {
+            return false;
+        }
+        if std::env::var("CHROMANION_SHELL_DISABLE_APP_AUTO_UPDATE")
+            .ok()
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        true
+    }
+
     pub(in crate::runtime) fn maybe_schedule_auto_app_update(&mut self) {
         if !self.session.settings.auto_check_updates
             || self.updater.check_in_flight
             || self.updater.download_in_flight
+            || !self.auto_app_update_env_allowed()
         {
             return;
         }
@@ -1308,16 +1325,6 @@ impl BrowserRuntime {
             .ok()
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
-        if self.headless && !force_test {
-            return;
-        }
-        if std::env::var("CHROMANION_SHELL_DISABLE_APP_AUTO_UPDATE")
-            .ok()
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false)
-        {
-            return;
-        }
         // Respect strict zero-network-before-focus invariant
         if !self
             .windows
@@ -1336,6 +1343,44 @@ impl BrowserRuntime {
         }
         if self.updater.needs_auto_check() {
             self.start_app_update_check(false);
+            return;
+        }
+        // If an update was restored as Available from disk and auto-download is enabled,
+        // resume downloading it automatically once the window is focused.
+        if self.updater.phase == UpdaterPhase::Available
+            && self.session.settings.auto_download_updates
+            && self.updater.available_release.is_some()
+            && !self.updater.download_failed_this_session
+        {
+            self.start_app_update_download();
+        }
+    }
+
+    pub(in crate::runtime) fn maybe_check_updates_for_about_page(&mut self, win_id: u64) {
+        if !self.session.settings.auto_check_updates
+            || self.updater.check_in_flight
+            || self.updater.download_in_flight
+            || !self.auto_app_update_env_allowed()
+        {
+            return;
+        }
+        let Some(inst) = self.windows.get(&win_id) else {
+            return;
+        };
+        if inst.is_private || !inst.has_ever_focused {
+            return;
+        }
+        let viewing_about = self
+            .session
+            .window(win_id)
+            .and_then(|w| w.active_tab())
+            .map(|t| t.url.to_ascii_lowercase().starts_with(state::ABOUT_URL))
+            .unwrap_or(false);
+        if !viewing_about {
+            return;
+        }
+        if self.updater.needs_about_check() {
+            self.start_app_update_check(false);
         }
     }
 
@@ -1350,6 +1395,7 @@ impl BrowserRuntime {
             return;
         };
         self.updater.download_in_flight = true;
+        self.updater.download_failed_this_session = false;
         self.updater.phase = UpdaterPhase::Downloading;
         self.updater.bytes_downloaded = 0;
         self.updater.total_bytes = release.installer_size;
@@ -1381,13 +1427,17 @@ impl BrowserRuntime {
         result: Result<UpdateCheckOutcome, String>,
     ) {
         self.updater.check_in_flight = false;
-        self.updater.meta.last_check_at = std::time::SystemTime::now()
+        let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
 
         match result {
             Ok(UpdateCheckOutcome::UpToDate) => {
+                self.updater.session_checked = true;
+                self.updater.last_error_at = None;
+                self.updater.meta.last_check_at = now;
+                self.updater.meta.last_release = None;
                 self.updater.phase = UpdaterPhase::UpToDate;
                 self.updater.available_release = None;
                 self.updater.error_message = None;
@@ -1398,6 +1448,10 @@ impl BrowserRuntime {
                 self.updater.save_meta();
             }
             Ok(UpdateCheckOutcome::NoReleaseYet) => {
+                self.updater.session_checked = true;
+                self.updater.last_error_at = None;
+                self.updater.meta.last_check_at = now;
+                self.updater.meta.last_release = None;
                 self.updater.phase = UpdaterPhase::UpToDate;
                 self.updater.available_release = None;
                 self.updater.error_message = None;
@@ -1410,6 +1464,9 @@ impl BrowserRuntime {
                 self.updater.save_meta();
             }
             Ok(UpdateCheckOutcome::UpdateAvailable(release)) => {
+                self.updater.session_checked = true;
+                self.updater.last_error_at = None;
+                self.updater.meta.last_check_at = now;
                 let ver = release.version.clone();
                 let already_ready = self.updater.downloaded_installer.as_ref().is_some_and(|p| {
                     p.is_file()
@@ -1437,15 +1494,30 @@ impl BrowserRuntime {
                 }
             }
             Err(err) => {
+                // Do NOT advance `meta.last_check_at` or `session_checked` on transient errors,
+                // so automatic checks retry after `ERROR_RETRY_INTERVAL_SECS` instead of 6 hours.
+                self.updater.last_error_at = Some(now);
                 self.updater.error_message = Some(err.clone());
                 if manual {
                     self.updater.phase = UpdaterPhase::Error;
                     self.updater.status_message = Some(err);
                 } else if self.updater.phase == UpdaterPhase::Checking {
-                    self.updater.phase = UpdaterPhase::Idle;
-                    self.updater.status_message = None;
+                    if let Some(rel) = self.updater.available_release.as_ref() {
+                        if crate::updater::is_newer_version(&current_app_version(), &rel.version) {
+                            self.updater.phase = UpdaterPhase::Available;
+                            self.updater.status_message = Some(format!(
+                                "Nouvelle version disponible : Chromanion v{}.",
+                                rel.version
+                            ));
+                        } else {
+                            self.updater.phase = UpdaterPhase::Idle;
+                            self.updater.status_message = None;
+                        }
+                    } else {
+                        self.updater.phase = UpdaterPhase::Idle;
+                        self.updater.status_message = None;
+                    }
                 }
-                self.updater.save_meta();
             }
         }
         self.push_ui_state_all();
@@ -1458,6 +1530,7 @@ impl BrowserRuntime {
         self.updater.download_in_flight = false;
         match result {
             Ok(dl) => {
+                self.updater.download_failed_this_session = false;
                 self.updater.phase = UpdaterPhase::ReadyToInstall;
                 self.updater.bytes_downloaded = dl.bytes;
                 self.updater.total_bytes = Some(dl.bytes);
@@ -1483,6 +1556,7 @@ impl BrowserRuntime {
                 }
             }
             Err(err) => {
+                self.updater.download_failed_this_session = true;
                 self.updater.phase = UpdaterPhase::Error;
                 self.updater.error_message = Some(err.clone());
                 self.updater.status_message = Some(err);

@@ -752,6 +752,7 @@ impl BrowserRuntime {
                     None,
                 );
             }
+            self.maybe_check_updates_for_about_page(win_id);
         }
         self.push_ui_state(win_id);
         if mutation.dirty {
@@ -794,6 +795,7 @@ impl BrowserRuntime {
             self.session
                 .set_tab_load_state(tab_id, TabLoadState::Internal);
             self.sync_devtools_for_active_tab(win_id);
+            self.maybe_check_updates_for_about_page(win_id);
         } else {
             let target_bounds = self.tab_bounds_for(win_id, tab_id);
             let navigated_existing = if let Some(inst) = self.windows.get(&win_id) {

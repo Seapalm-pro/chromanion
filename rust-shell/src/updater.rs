@@ -25,6 +25,16 @@ pub const DEFAULT_UPDATE_REPO: &str = env!("CHROMANION_UPDATE_REPO");
 /// Interval between automatic background update checks (6 hours).
 pub const AUTO_CHECK_INTERVAL_SECS: u64 = 6 * 3600;
 
+/// Minimum cooldown before re-checking on a fresh browser startup (2 minutes),
+/// preventing rapid restart loops from exhausting GitHub API rate limits.
+pub const STARTUP_CHECK_COOLDOWN_SECS: u64 = 2 * 60;
+
+/// Backoff before retrying an automatic check after a transient network/API error (15 minutes).
+pub const ERROR_RETRY_INTERVAL_SECS: u64 = 15 * 60;
+
+/// Minimum cooldown between automatic checks triggered by opening `chromanion://about` (60 seconds).
+pub const ABOUT_CHECK_COOLDOWN_SECS: u64 = 60;
+
 /// Maximum accepted installer size (512 MiB) to protect against malformed responses.
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -422,20 +432,31 @@ pub struct AppUpdaterState {
     pub install_scope: InstallScope,
     pub check_in_flight: bool,
     pub download_in_flight: bool,
+    /// Whether a check has succeeded at least once during the current process lifetime.
+    pub session_checked: bool,
+    /// Unix timestamp of the most recent failed check attempt (runtime-only backoff).
+    pub last_error_at: Option<u64>,
+    /// Prevents automatic download retry loops within the same session after an error.
+    pub download_failed_this_session: bool,
 }
 
 impl AppUpdaterState {
     pub fn load(data_dir: &Path) -> Self {
+        let current = current_app_version();
+        Self::load_for_version(data_dir, &current)
+    }
+
+    pub fn load_for_version(data_dir: &Path, current: &str) -> Self {
         let meta_path = data_dir.join("updater.json");
         let updates_dir = data_dir.join("updates");
         let mut meta = UpdaterMeta::load(&meta_path);
-        let current = current_app_version();
         let install_scope = detect_install_scope();
 
         let mut phase = UpdaterPhase::Idle;
         let mut available_release = None;
         let mut downloaded_installer = None;
         let mut status_message = None;
+        let mut meta_dirty = false;
 
         // Clean up any stale installers for versions <= current, or restore ReadyToInstall if valid.
         if let (Some(dl_ver), Some(dl_path_str)) = (
@@ -443,7 +464,7 @@ impl AppUpdaterState {
             meta.downloaded_path.clone(),
         ) {
             let dl_path = PathBuf::from(&dl_path_str);
-            if is_newer_version(&current, &dl_ver) && dl_path.is_file() {
+            if is_newer_version(current, &dl_ver) && dl_path.is_file() {
                 let sha_ok = match meta.downloaded_sha256.as_deref() {
                     Some(expected) => verify_file_sha256(&dl_path, expected).is_ok(),
                     None => true,
@@ -460,7 +481,7 @@ impl AppUpdaterState {
                     meta.downloaded_version = None;
                     meta.downloaded_path = None;
                     meta.downloaded_sha256 = None;
-                    let _ = meta.save(&meta_path);
+                    meta_dirty = true;
                 }
             } else {
                 if dl_path.is_file() {
@@ -469,8 +490,29 @@ impl AppUpdaterState {
                 meta.downloaded_version = None;
                 meta.downloaded_path = None;
                 meta.downloaded_sha256 = None;
-                let _ = meta.save(&meta_path);
+                meta_dirty = true;
             }
+        }
+
+        // Restore a previously discovered newer release if not yet downloaded, or prune stale metadata.
+        if phase != UpdaterPhase::ReadyToInstall {
+            if let Some(rel) = meta.last_release.clone() {
+                if is_newer_version(current, &rel.version) {
+                    phase = UpdaterPhase::Available;
+                    status_message = Some(format!(
+                        "Nouvelle version disponible : Chromanion v{}.",
+                        rel.version
+                    ));
+                    available_release = Some(rel);
+                } else {
+                    meta.last_release = None;
+                    meta_dirty = true;
+                }
+            }
+        }
+
+        if meta_dirty {
+            let _ = meta.save(&meta_path);
         }
 
         // Also clean orphaned `.part` files left by an interrupted run.
@@ -502,10 +544,17 @@ impl AppUpdaterState {
             install_scope,
             check_in_flight: false,
             download_in_flight: false,
+            session_checked: false,
+            last_error_at: None,
+            download_failed_this_session: false,
         }
     }
 
     pub fn needs_auto_check(&self) -> bool {
+        self.needs_auto_check_at(unix_now_secs())
+    }
+
+    pub fn needs_auto_check_at(&self, now: u64) -> bool {
         if self.check_in_flight
             || self.download_in_flight
             || matches!(
@@ -515,8 +564,39 @@ impl AppUpdaterState {
         {
             return false;
         }
-        let now = unix_now_secs();
+        if let Some(err_ts) = self.last_error_at {
+            if now.saturating_sub(err_ts) < ERROR_RETRY_INTERVAL_SECS {
+                return false;
+            }
+        }
+        if !self.session_checked {
+            return self.meta.last_check_at == 0
+                || now.saturating_sub(self.meta.last_check_at) >= STARTUP_CHECK_COOLDOWN_SECS;
+        }
         now.saturating_sub(self.meta.last_check_at) >= AUTO_CHECK_INTERVAL_SECS
+    }
+
+    pub fn needs_about_check(&self) -> bool {
+        self.needs_about_check_at(unix_now_secs())
+    }
+
+    pub fn needs_about_check_at(&self, now: u64) -> bool {
+        if self.check_in_flight
+            || self.download_in_flight
+            || matches!(
+                self.phase,
+                UpdaterPhase::ReadyToInstall | UpdaterPhase::Installing
+            )
+        {
+            return false;
+        }
+        if let Some(err_ts) = self.last_error_at {
+            if now.saturating_sub(err_ts) < ABOUT_CHECK_COOLDOWN_SECS {
+                return false;
+            }
+        }
+        self.meta.last_check_at == 0
+            || now.saturating_sub(self.meta.last_check_at) >= ABOUT_CHECK_COOLDOWN_SECS
     }
 
     pub fn save_meta(&self) {
@@ -1599,5 +1679,93 @@ mod tests {
         assert_eq!(detect_channel_for_version("0.2.0"), "Stable");
         assert_eq!(detect_channel_for_version("0.2.0-beta.1"), "Bêta");
         assert_eq!(detect_channel_for_version("0.2.0-rc.2"), "Release Candidate");
+    }
+
+    #[test]
+    fn startup_auto_check_runs_once_per_session_respecting_cooldown_and_error_backoff() {
+        let dir = std::env::temp_dir().join(format!(
+            "chromanion-upd-unit-sched-{}",
+            unix_now_secs()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut st = AppUpdaterState::load_for_version(&dir, "0.1.0");
+        let t0 = 1_800_000_000u64;
+
+        // Fresh profile (last_check_at == 0): must check immediately on startup.
+        assert!(st.needs_auto_check_at(t0));
+
+        // Restarted 30 seconds after a previous check: within 2-minute startup cooldown.
+        st.meta.last_check_at = t0 - 30;
+        assert!(!st.needs_auto_check_at(t0));
+
+        // Restarted 10 minutes after a previous check (well under 6h): MUST check on fresh startup!
+        st.meta.last_check_at = t0 - 600;
+        assert!(st.needs_auto_check_at(t0));
+
+        // Once this session has already succeeded, wait the full 6h interval.
+        st.session_checked = true;
+        st.meta.last_check_at = t0 - 600;
+        assert!(!st.needs_auto_check_at(t0));
+        assert!(st.needs_auto_check_at(t0 - 600 + AUTO_CHECK_INTERVAL_SECS));
+
+        // After a transient error, back off for ERROR_RETRY_INTERVAL_SECS (15 min), not 6h.
+        st.session_checked = false;
+        st.last_error_at = Some(t0);
+        assert!(!st.needs_auto_check_at(t0 + 60));
+        assert!(st.needs_auto_check_at(t0 + ERROR_RETRY_INTERVAL_SECS));
+
+        // Opening chromanion://about respects its short 60s cooldown.
+        st.last_error_at = None;
+        st.meta.last_check_at = t0 - 30;
+        assert!(!st.needs_about_check_at(t0));
+        assert!(st.needs_about_check_at(t0 + ABOUT_CHECK_COOLDOWN_SECS));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_restores_available_release_and_prunes_stale_release() {
+        let dir = std::env::temp_dir().join(format!(
+            "chromanion-upd-unit-load-{}",
+            unix_now_secs()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let rel = ReleaseInfo {
+            version: "0.2.0".to_string(),
+            tag_name: "v0.2.0".to_string(),
+            published_at: Some("2026-12-30T10:00:00Z".to_string()),
+            release_url: "https://github.com/Seapalm-pro/chromanion/releases/tag/v0.2.0".to_string(),
+            notes: "Notes".to_string(),
+            installer_name: "ChromanionSetup-0.2.0-x64.exe".to_string(),
+            installer_url: "https://github.com/Seapalm-pro/chromanion/releases/download/v0.2.0/ChromanionSetup-0.2.0-x64.exe".to_string(),
+            installer_size: Some(1024),
+            expected_sha256: None,
+        };
+        let meta = UpdaterMeta {
+            last_check_at: 1_800_000_000,
+            last_release: Some(rel),
+            ..Default::default()
+        };
+        meta.save(&dir.join("updater.json")).unwrap();
+
+        // Older current version -> restores UpdaterPhase::Available immediately.
+        let restored = AppUpdaterState::load_for_version(&dir, "0.1.0");
+        assert_eq!(restored.phase, UpdaterPhase::Available);
+        assert_eq!(
+            restored.available_release.as_ref().map(|r| r.version.as_str()),
+            Some("0.2.0")
+        );
+
+        // Once updated to 0.2.0 -> stale last_release is cleared and phase stays Idle.
+        let upgraded = AppUpdaterState::load_for_version(&dir, "0.2.0");
+        assert_eq!(upgraded.phase, UpdaterPhase::Idle);
+        assert!(upgraded.available_release.is_none());
+        assert!(upgraded.meta.last_release.is_none());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
