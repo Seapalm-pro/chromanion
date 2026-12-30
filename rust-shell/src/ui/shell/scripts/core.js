@@ -593,6 +593,41 @@
     const track = document.getElementById("top-tabs-track");
     const scroller = document.getElementById("top-tabs-scroll");
     if (!track || !scroller || scroller.offsetParent === null) return;
+
+    // Compute oscillation-free compaction tier from available track width & visible items
+    const trackW = track.clientWidth;
+    const newTabBtn = document.getElementById("top-new-tab-btn");
+    const reservedW = (newTabBtn ? newTabBtn.offsetWidth : 30) + 44 + 8;
+    const availW = Math.max(0, trackW - reservedW);
+    let fixedW = 0;
+    let unpinnedCount = 0;
+    for (const child of scroller.children) {
+      if (child.id === "top-tab-indicator") continue;
+      if (child.classList.contains("group-collapsed-hidden")) continue;
+      if (child.classList.contains("top-tab")) {
+        if (child.classList.contains("pinned")) {
+          fixedW += 38;
+        } else {
+          unpinnedCount++;
+        }
+      } else if (child.classList.contains("top-group-chip")) {
+        fixedW += 76;
+      }
+    }
+    const effectiveTabW = unpinnedCount > 0
+      ? Math.min(210, (availW - fixedW - Math.max(0, unpinnedCount - 1) * 2) / unpinnedCount)
+      : 210;
+    const compactTier = effectiveTabW >= 112
+      ? "none"
+      : effectiveTabW >= 72
+        ? "compact"
+        : effectiveTabW >= 48
+          ? "tight"
+          : "icon";
+    if (scroller.dataset.compact !== compactTier) {
+      scroller.dataset.compact = compactTier;
+    }
+
     const overflowing = scroller.scrollWidth - scroller.clientWidth > 1;
     track.classList.toggle("is-overflowing", overflowing);
     scroller.classList.toggle("is-overflowing", overflowing);
@@ -630,9 +665,10 @@
       updateTopTabsOverflow();
       const activeTop = topScroll.querySelector(".top-tab.active");
       if (activeTop && topScroll.offsetParent !== null) {
-        const inset = activeTop.classList.contains("pinned") ? 7 : 10;
+        const wTab = activeTop.offsetWidth;
+        const inset = (activeTop.classList.contains("pinned") || wTab < 60) ? 5 : 10;
         const x = activeTop.offsetLeft + inset;
-        const w = Math.max(14, activeTop.offsetWidth - inset * 2);
+        const w = Math.max(8, wTab - inset * 2);
         topInd.style.transform = `translate3d(${x}px, 0, 0) scaleX(${(w / 100).toFixed(4)})`;
         topInd.style.opacity = "1";
       } else {
