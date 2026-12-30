@@ -319,6 +319,7 @@ impl BrowserRuntime {
 
             match res {
                 Ok(sc_wv) => {
+                    apply_reputation_checking_setting(&sc_wv, self.session.settings.smartscreen_enabled);
                     let accel_proxy = self.proxy.clone();
                     let _ = attach_webview2_accelerator_handler(
                         &sc_wv,

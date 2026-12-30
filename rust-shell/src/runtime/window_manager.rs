@@ -327,6 +327,7 @@ impl BrowserRuntime {
         if self.shared_webview2_env.is_none() {
             self.shared_webview2_env = Some(shell_webview.environment());
         }
+        apply_reputation_checking_setting(&shell_webview, self.session.settings.smartscreen_enabled);
 
         let tao_id = window.id();
         self.tao_to_win.insert(tao_id, win_id);
@@ -881,7 +882,39 @@ impl BrowserRuntime {
         if let Some(shell_wv) = self.any_normal_shell_webview() {
             apply_profile_privacy_settings(shell_wv, &self.session.settings, self.system_dark);
         }
+        let smartscreen = self.session.settings.smartscreen_enabled;
         for inst in self.windows.values() {
+            // WebView2 evaluates SmartScreen across the shared User Data Folder: every active
+            // CoreWebView2 instance must agree on `IsReputationCheckingRequired` so toggling it off
+            // in chromanion://settings takes effect immediately without restarting.
+            apply_reputation_checking_setting(&inst.shell_webview, smartscreen);
+            if let Some(wv) = &inst.menu_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(wv) = &inst.site_info_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(wv) = &inst.media_hub_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(wv) = &inst.tab_preview_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(wv) = &inst.find_bar_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(wv) = &inst.screenshot_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some((_, wv)) = &inst.popup_webview {
+                apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(sp) = &inst.side_panel {
+                apply_reputation_checking_setting(&sp.webview, smartscreen);
+            }
+            if let Some(dt) = &inst.devtools {
+                apply_reputation_checking_setting(&dt.webview, smartscreen);
+            }
             for (&tid, wv) in &inst.tab_webviews {
                 let (zoom_ov, muted) = self
                     .session

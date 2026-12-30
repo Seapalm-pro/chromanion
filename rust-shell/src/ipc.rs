@@ -23,7 +23,7 @@ use crate::state::{
     SessionState, SplitDropAction, SplitLayoutKind, StartupBehavior, TabLoadState, ThemePreference,
     TrackingPreventionLevel, UiDensity, WorkspaceDisplayMode,
 };
-use crate::updater::{current_app_version, UiUpdateState};
+use crate::updater::{current_app_version, current_build_info, UiBuildInfo, UiUpdateState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -470,6 +470,8 @@ pub enum FromUi {
     UpdateAdblockLists,
     SetPrivacySettings {
         tracking_prevention: TrackingPreventionLevel,
+        #[serde(default = "default_ipc_true")]
+        smartscreen_enabled: bool,
         record_history: bool,
         enable_native_autofill: bool,
         enable_native_password_save: bool,
@@ -986,6 +988,7 @@ pub enum FromUi {
         auto_download: bool,
     },
     OpenReleaseNotes,
+    OpenAbout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1356,6 +1359,7 @@ pub struct UiSnapshot {
     pub favicon_cache_count: usize,
     pub data_dir: String,
     pub app_version: String,
+    pub build_info: UiBuildInfo,
     pub app_update: UiUpdateState,
     pub webview2_version: String,
     pub settings_status: Option<String>,
@@ -1833,6 +1837,7 @@ impl UiSnapshot {
             favicon_cache_count: favicons.cached_origin_count(),
             data_dir: data_dir.to_string(),
             app_version: current_app_version(),
+            build_info: current_build_info(),
             app_update,
             webview2_version: webview2_version.to_string(),
             settings_status: settings_status.map(|s| s.to_string()),

@@ -586,6 +586,7 @@ impl BrowserRuntime {
             }
             FromUi::SetPrivacySettings {
                 tracking_prevention,
+                smartscreen_enabled,
                 record_history,
                 enable_native_autofill,
                 enable_native_password_save,
@@ -601,6 +602,7 @@ impl BrowserRuntime {
                 clear_on_exit_cache,
             } => {
                 self.session.settings.tracking_prevention = tracking_prevention;
+                self.session.settings.smartscreen_enabled = smartscreen_enabled;
                 self.session.settings.record_history = record_history;
                 self.session.settings.enable_native_autofill = enable_native_autofill;
                 self.session.settings.enable_native_password_save = enable_native_password_save;
@@ -1175,6 +1177,19 @@ impl BrowserRuntime {
                 self.session.settings.auto_download_updates = auto_download;
                 self.save_session();
                 self.push_ui_state_all();
+            }
+            FromUi::OpenAbout => {
+                if let Some(inst) = self.windows.get_mut(&win_id) {
+                    if !inst.window.is_minimized() {
+                        inst.has_ever_focused = true;
+                    }
+                    inst.overlay_open = false;
+                }
+                let mutation = self
+                    .session
+                    .open_or_focus_internal_page(win_id, state::ABOUT_URL);
+                self.resources = measure_browser_ram();
+                self.apply_mutation(win_id, mutation);
             }
             FromUi::OpenReleaseNotes => {
                 let url = self

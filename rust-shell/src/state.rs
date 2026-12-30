@@ -14,6 +14,7 @@ pub const HISTORY_URL: &str = "chromanion://history";
 pub const DOWNLOADS_URL: &str = "chromanion://downloads";
 pub const PASSWORDS_URL: &str = "chromanion://passwords";
 pub const TASKS_URL: &str = "chromanion://tasks";
+pub const ABOUT_URL: &str = "chromanion://about";
 pub const DEFAULT_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q={}";
 pub const DEFAULT_MEMORY_SAVER_TIMEOUT_SECS: u64 = 1800; // 30 minutes (Chromanion spec)
 
@@ -1254,6 +1255,8 @@ pub struct BrowserSettings {
     #[serde(default = "default_search_keywords")]
     pub search_keywords: Vec<SearchKeyword>,
     // Security, engine & auto-cleanup options
+    #[serde(default = "default_true")]
+    pub smartscreen_enabled: bool,
     #[serde(default)]
     pub https_only_mode: bool,
     #[serde(default)]
@@ -1427,6 +1430,7 @@ impl Default for BrowserSettings {
             autocomplete_open_tabs: true,
             autocomplete_search_suggestions: true,
             search_keywords: default_search_keywords(),
+            smartscreen_enabled: true,
             https_only_mode: false,
             block_popups: false,
             enable_javascript: true,
@@ -5051,6 +5055,7 @@ pub fn is_internal_url(url: &str) -> bool {
         || trimmed.starts_with(DOWNLOADS_URL)
         || trimmed.starts_with(PASSWORDS_URL)
         || trimmed.starts_with(TASKS_URL)
+        || trimmed.starts_with(ABOUT_URL)
 }
 
 pub fn internal_page_title(url: &str) -> &'static str {
@@ -5069,6 +5074,8 @@ pub fn internal_page_title(url: &str) -> &'static str {
         "Mots de passe"
     } else if lower.starts_with(TASKS_URL) {
         "Gestionnaire de tâches"
+    } else if lower.starts_with(ABOUT_URL) {
+        "À propos"
     } else {
         "Nouvel onglet"
     }
@@ -5103,6 +5110,9 @@ pub fn resolve_address(input: &str, search_template: &str) -> String {
         let lower = trimmed.to_ascii_lowercase();
         if lower == "chromanion://task-manager" || lower == "chromanion://taskmanager" {
             return TASKS_URL.to_string();
+        }
+        if lower == "chromanion://version" || lower == "about:chromanion" {
+            return ABOUT_URL.to_string();
         }
         return trimmed.to_string();
     }
@@ -5617,6 +5627,25 @@ mod tests {
     }
 
     #[test]
+    fn about_url_is_recognized_as_internal() {
+        assert!(is_internal_url(ABOUT_URL));
+        assert!(is_internal_url("chromanion://about#build"));
+        assert_eq!(internal_page_title(ABOUT_URL), "À propos");
+        assert_eq!(
+            resolve_address(ABOUT_URL, DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
+        );
+        assert_eq!(
+            resolve_address("chromanion://version", DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
+        );
+        assert_eq!(
+            resolve_address("about:chromanion", DEFAULT_SEARCH_TEMPLATE),
+            ABOUT_URL
+        );
+    }
+
+    #[test]
     fn workspace_display_defaults_to_selector_and_persists_sidebar() {
         let mut state = SessionState::new_default();
         assert_eq!(
@@ -5788,7 +5817,9 @@ mod tests {
         state.settings.ui_density = UiDensity::Compact;
         state.settings.accent_mode = "emerald".into();
         state.settings.default_zoom_percent = 125;
+        assert!(state.settings.smartscreen_enabled);
         state.settings.tracking_prevention = TrackingPreventionLevel::Strict;
+        state.settings.smartscreen_enabled = false;
         state.settings.enable_native_password_save = false;
 
         let dir = unique_test_dir("enriched_settings");
@@ -5804,6 +5835,7 @@ mod tests {
             restored.settings.tracking_prevention,
             TrackingPreventionLevel::Strict
         );
+        assert!(!restored.settings.smartscreen_enabled);
         assert!(!restored.settings.enable_native_password_save);
         assert_eq!(
             restored.settings.startup_urls,

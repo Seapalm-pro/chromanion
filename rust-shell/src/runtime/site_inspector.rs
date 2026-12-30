@@ -196,6 +196,7 @@ impl BrowserRuntime {
 
             match res {
                 Ok(si_wv) => {
+                    apply_reputation_checking_setting(&si_wv, self.session.settings.smartscreen_enabled);
                     #[cfg(target_os = "windows")]
                     bring_webview_to_top_rounded(&si_wv, sw, sh, scale, 10.0);
                     let _ = si_wv.set_visible(true);

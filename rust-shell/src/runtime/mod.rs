@@ -138,8 +138,8 @@ use crate::updater::{
     releases_page_url, AppUpdaterState, UpdateCheckOutcome, UpdateDownloadResult, UpdaterPhase,
 };
 use crate::webview_settings::{
-    apply_profile_privacy_settings, apply_tab_webview_settings, apply_tab_zoom,
-    attach_devtools_accelerator_handler, attach_webview2_accelerator_handler,
+    apply_profile_privacy_settings, apply_reputation_checking_setting, apply_tab_webview_settings,
+    apply_tab_zoom, attach_devtools_accelerator_handler, attach_webview2_accelerator_handler,
     clear_webview2_browsing_data, inject_cookies_into_webview2, open_default_apps_settings,
     open_webview_devtools, print_webview, set_webview_muted, webview2_runtime_version,
     AcceleratorEvent, ExtShortcutMap,

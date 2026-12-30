@@ -14,6 +14,7 @@
     { url: "chromanion://passwords", title: "Mots de passe & Saisie automatique" },
     { url: "chromanion://passwords#autofill", title: "Saisie automatique · Profils & Adresses" },
     { url: "chromanion://tasks", title: "Gestionnaire de tâches (Shift+Esc)" },
+    { url: "chromanion://about", title: "À propos de Chromanion (version, date de compilation)" },
     { url: "chromanion://newtab", title: "Nouvel onglet" },
   ];
 

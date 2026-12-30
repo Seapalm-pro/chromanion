@@ -49,6 +49,7 @@
     { id: "adblock_enabled", section: "privacy", title: "Bloqueur de pubs & trackers natif (Rust)", hint: "Filtrage réseau EasyList / EasyPrivacy / Liste FR natif sans extension MV3.", keywords: "adblock pub publicite tracker easylist easyprivacy bloqueur ublock bouclier" },
     { id: "adblock_whitelist", section: "privacy", title: "Liste blanche par domaine (bloqueur)", hint: "Domaines autorisés où le bloqueur natif est automatiquement mis en pause.", keywords: "whitelist liste blanche exception domaine adblock pub" },
     { id: "tracking_prevention", section: "privacy", title: "Protection contre le pistage", hint: "Niveau natif WebView2 : Désactivée, Basique, Équilibrée ou Stricte.", keywords: "pistage trackers cookies confidentialite securite anti-pistage" },
+    { id: "smartscreen_enabled", section: "privacy", title: "Protection SmartScreen (anti-phishing & malwares)", hint: "Vérifie la réputation des sites web et téléchargements dangereux via Microsoft Defender SmartScreen.", keywords: "smartscreen phishing malware securite protection reputation sites dangereux telechargements defender" },
     { id: "https_only_mode", section: "privacy", title: "Mode HTTPS uniquement", hint: "Met automatiquement à niveau les adresses http:// vers https:// (hors réseau local).", keywords: "https securite chiffrement ssl upgrade http" },
     { id: "block_popups", section: "privacy", title: "Bloquer les fenêtres pop-up", hint: "Empêche l'ouverture automatique d'onglets pop-up (avec exceptions par domaine).", keywords: "popup fenetres bloquer publicite bloqueur exception" },
     { id: "site_permissions", section: "privacy", title: "Permissions par domaine", hint: "Caméra, micro, géolocalisation, notifications, presse-papiers et exceptions pop-up par site.", keywords: "permissions site domaine camera micro geolocalisation notifications presse-papiers popup cadenas certificat cookies" },
@@ -425,6 +426,7 @@
       autocomplete_history: s.autocomplete_history !== false,
       autocomplete_open_tabs: s.autocomplete_open_tabs !== false,
       autocomplete_search_suggestions: s.autocomplete_search_suggestions !== false,
+      smartscreen_enabled: s.smartscreen_enabled !== false,
       https_only_mode: !!s.https_only_mode,
       block_popups: !!s.block_popups,
       record_history: s.record_history !== false,
@@ -566,6 +568,7 @@
     send({
       cmd: "set_privacy_settings",
       tracking_prevention: patch.tracking_prevention ?? (s.tracking_prevention || "balanced"),
+      smartscreen_enabled: patch.smartscreen_enabled ?? (s.smartscreen_enabled !== false),
       record_history: patch.record_history ?? (s.record_history !== false),
       enable_native_autofill: patch.enable_native_autofill ?? (s.enable_native_autofill !== false),
       enable_native_password_save: patch.enable_native_password_save ?? (s.enable_native_password_save !== false),

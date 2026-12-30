@@ -652,7 +652,8 @@
     const isDownloadsPage = hasPrimaryInternal && internalUrlLower.startsWith("chromanion://downloads");
     const isPasswordsPage = hasPrimaryInternal && internalUrlLower.startsWith("chromanion://passwords");
     const isTasksPage = hasPrimaryInternal && internalUrlLower.startsWith("chromanion://tasks");
-    const isNewTabPage = hasPrimaryInternal && !isSettingsPage && !isBookmarksPage && !isHistoryPage && !isDownloadsPage && !isPasswordsPage && !isTasksPage;
+    const isAboutPage = hasPrimaryInternal && internalUrlLower.startsWith("chromanion://about");
+    const isNewTabPage = hasPrimaryInternal && !isSettingsPage && !isBookmarksPage && !isHistoryPage && !isDownloadsPage && !isPasswordsPage && !isTasksPage && !isAboutPage;
 
     const newTabEl = document.getElementById("newtab-view");
     const settingsEl = document.getElementById("settings-view");
@@ -661,6 +662,7 @@
     const downloadsEl = document.getElementById("downloads-view");
     const passwordsEl = document.getElementById("passwords-view");
     const tasksEl = document.getElementById("tasks-view");
+    const aboutEl = document.getElementById("about-view");
 
     newTabEl.classList.toggle("visible", isNewTabPage);
     settingsEl.classList.toggle("visible", isSettingsPage);
@@ -669,6 +671,7 @@
     downloadsEl.classList.toggle("visible", isDownloadsPage);
     passwordsEl.classList.toggle("visible", isPasswordsPage);
     tasksEl.classList.toggle("visible", isTasksPage);
+    aboutEl.classList.toggle("visible", isAboutPage);
 
     const nextViewKey = isNewTabPage ? "newtab"
       : isSettingsPage ? "settings"
@@ -677,6 +680,7 @@
       : isDownloadsPage ? "downloads"
       : isPasswordsPage ? "passwords"
       : isTasksPage ? "tasks"
+      : isAboutPage ? "about"
       : "external";
     if (lastActiveViewKey !== null && nextViewKey !== lastActiveViewKey) {
       if (isNewTabPage) pulseViewEnter(newTabEl);
@@ -686,6 +690,7 @@
       else if (isDownloadsPage) pulseViewEnter(downloadsEl);
       else if (isPasswordsPage) pulseViewEnter(passwordsEl);
       else if (isTasksPage) pulseViewEnter(tasksEl);
+      else if (isAboutPage) pulseViewEnter(aboutEl);
     }
     lastActiveViewKey = nextViewKey;
 
@@ -743,6 +748,12 @@
       renderTaskManagerPage();
     } else {
       stopTaskManagerPolling();
+    }
+    if (isAboutPage) {
+      syncAboutSectionFromUrl(internalUrlLower);
+      renderAboutPage();
+    } else {
+      aboutLastRenderSig = "";
     }
 
     renderSplitView(ws, primaryInternalPaneIndex, secondaryInternalPanes);

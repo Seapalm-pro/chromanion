@@ -219,6 +219,18 @@
       rTp.appendChild(tpSeg);
       trGroup.appendChild(rTp);
 
+      const rSmart = document.createElement("div");
+      rSmart.className = "pref-row";
+      rSmart.dataset.settingId = "smartscreen_enabled";
+      rSmart.innerHTML = `
+        <div class="pref-row-copy">
+          <div class="pref-row-label">Protection SmartScreen (anti-phishing &amp; malwares)</div>
+          <div class="pref-row-hint">Vérifie la réputation des sites web et téléchargements dangereux via Microsoft Defender SmartScreen (natif WebView2, activé par défaut).</div>
+        </div>
+      `;
+      rSmart.appendChild(createToggleSwitch(s.smartscreen_enabled !== false, (val) => pushPrivacySettings({ smartscreen_enabled: val }), "smartscreen_enabled"));
+      trGroup.appendChild(rSmart);
+
       const rHist = document.createElement("div");
       rHist.className = "pref-row";
       rHist.dataset.settingId = "record_history";

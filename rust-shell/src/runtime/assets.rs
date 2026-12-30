@@ -126,7 +126,7 @@ pub(in crate::runtime) const CONTENT_INIT_SCRIPT: &str = include_str!("../ui/con
 
 
 #[cfg(target_os = "windows")]
-pub(in crate::runtime) const WEBVIEW2_LIGHTWEIGHT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,Translate,OptimizationHints,MediaRouter --disable-background-networking --renderer-process-limit=8";
+pub(in crate::runtime) const WEBVIEW2_LIGHTWEIGHT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,BackForwardCache,Translate,OptimizationHints,MediaRouter --disable-background-networking --renderer-process-limit=8";
 
 #[cfg(target_os = "windows")]
 static CDP_PORT: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
@@ -245,5 +245,11 @@ mod wallpaper_tests {
         assert!(!SHELL_HTML.contains("@include "), "unresolved @include directive in assembled shell.html");
 
         assert!(CONTENT_INIT_SCRIPT.contains("window.__chromanionHooked"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn webview2_lightweight_args_keeps_smartscreen_enabled() {
+        assert!(!WEBVIEW2_LIGHTWEIGHT_ARGS.contains("msSmartScreenProtection"));
     }
 }
