@@ -304,6 +304,7 @@ impl BrowserRuntime {
 
             match res {
                 Ok(pv_wv) => {
+                    apply_reputation_checking_setting(&pv_wv, self.session.settings.smartscreen_enabled);
                     #[cfg(target_os = "windows")]
                     bring_webview_to_top_rounded(&pv_wv, pw, ph, scale, 10.0);
                     let _ = pv_wv.set_visible(true);
@@ -502,6 +503,7 @@ impl BrowserRuntime {
 
             match res {
                 Ok(mwv) => {
+                    apply_reputation_checking_setting(&mwv, self.session.settings.smartscreen_enabled);
                     #[cfg(target_os = "windows")]
                     bring_webview_to_top_rounded(&mwv, mw, mh, scale, 10.0);
                     let _ = mwv.set_visible(true);
@@ -726,6 +728,7 @@ impl BrowserRuntime {
 
             match res {
                 Ok(fb_wv) => {
+                    apply_reputation_checking_setting(&fb_wv, self.session.settings.smartscreen_enabled);
                     let accel_proxy = self.proxy.clone();
                     let _ = attach_webview2_accelerator_handler(
                         &fb_wv,

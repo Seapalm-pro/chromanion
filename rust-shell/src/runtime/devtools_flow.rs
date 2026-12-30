@@ -402,6 +402,7 @@ impl BrowserRuntime {
 
         match build_res {
             Ok(wv) => {
+                apply_reputation_checking_setting(&wv, self.session.settings.smartscreen_enabled);
                 let accel_proxy = self.proxy.clone();
                 if let Err(err) = attach_devtools_accelerator_handler(
                     &wv,

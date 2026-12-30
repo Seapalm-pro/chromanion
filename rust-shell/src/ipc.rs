@@ -470,6 +470,8 @@ pub enum FromUi {
     UpdateAdblockLists,
     SetPrivacySettings {
         tracking_prevention: TrackingPreventionLevel,
+        #[serde(default = "default_ipc_true")]
+        smartscreen_enabled: bool,
         record_history: bool,
         enable_native_autofill: bool,
         enable_native_password_save: bool,

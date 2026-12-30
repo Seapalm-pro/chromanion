@@ -381,6 +381,7 @@ impl BrowserRuntime {
         let res = builder.build_as_child(&inst.window);
         match res {
             Ok(wv) => {
+                apply_reputation_checking_setting(&wv, self.session.settings.smartscreen_enabled);
                 #[cfg(target_os = "windows")]
                 bring_webview_to_top_rounded(&wv, pw, ph, scale, 10.0);
                 let _ = wv.set_visible(true);
@@ -582,6 +583,7 @@ impl BrowserRuntime {
         let overlay_open = inst.overlay_open;
         match builder.build_as_child(&inst.window) {
             Ok(wv) => {
+                apply_reputation_checking_setting(&wv, self.session.settings.smartscreen_enabled);
                 let _ = wv.set_visible(!overlay_open);
                 if let Some(inst_mut) = self.windows.get_mut(&win_id) {
                     inst_mut.side_panel = Some(SidePanelInstance {

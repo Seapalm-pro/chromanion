@@ -1254,6 +1254,8 @@ pub struct BrowserSettings {
     #[serde(default = "default_search_keywords")]
     pub search_keywords: Vec<SearchKeyword>,
     // Security, engine & auto-cleanup options
+    #[serde(default = "default_true")]
+    pub smartscreen_enabled: bool,
     #[serde(default)]
     pub https_only_mode: bool,
     #[serde(default)]
@@ -1427,6 +1429,7 @@ impl Default for BrowserSettings {
             autocomplete_open_tabs: true,
             autocomplete_search_suggestions: true,
             search_keywords: default_search_keywords(),
+            smartscreen_enabled: true,
             https_only_mode: false,
             block_popups: false,
             enable_javascript: true,
@@ -5788,7 +5791,9 @@ mod tests {
         state.settings.ui_density = UiDensity::Compact;
         state.settings.accent_mode = "emerald".into();
         state.settings.default_zoom_percent = 125;
+        assert!(state.settings.smartscreen_enabled);
         state.settings.tracking_prevention = TrackingPreventionLevel::Strict;
+        state.settings.smartscreen_enabled = false;
         state.settings.enable_native_password_save = false;
 
         let dir = unique_test_dir("enriched_settings");
@@ -5804,6 +5809,7 @@ mod tests {
             restored.settings.tracking_prevention,
             TrackingPreventionLevel::Strict
         );
+        assert!(!restored.settings.smartscreen_enabled);
         assert!(!restored.settings.enable_native_password_save);
         assert_eq!(
             restored.settings.startup_urls,

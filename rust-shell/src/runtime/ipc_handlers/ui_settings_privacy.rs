@@ -586,6 +586,7 @@ impl BrowserRuntime {
             }
             FromUi::SetPrivacySettings {
                 tracking_prevention,
+                smartscreen_enabled,
                 record_history,
                 enable_native_autofill,
                 enable_native_password_save,
@@ -601,6 +602,7 @@ impl BrowserRuntime {
                 clear_on_exit_cache,
             } => {
                 self.session.settings.tracking_prevention = tracking_prevention;
+                self.session.settings.smartscreen_enabled = smartscreen_enabled;
                 self.session.settings.record_history = record_history;
                 self.session.settings.enable_native_autofill = enable_native_autofill;
                 self.session.settings.enable_native_password_save = enable_native_password_save;

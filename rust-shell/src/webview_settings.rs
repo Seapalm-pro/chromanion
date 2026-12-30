@@ -42,6 +42,17 @@ pub fn apply_tab_webview_settings(
     let _ = tab_muted;
 }
 
+/// Applies WebView2 Microsoft SmartScreen reputation checking (`ICoreWebView2Settings8::SetIsReputationCheckingRequired`).
+/// Note: WebView2 applies SmartScreen at the shared User Data Folder level — SmartScreen is only
+/// disabled when EVERY active `CoreWebView2` sharing the profile sets this flag to `false`.
+pub fn apply_reputation_checking_setting(webview: &WebView, enabled: bool) {
+    #[cfg(target_os = "windows")]
+    native::apply_reputation_checking_com(webview, enabled);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (webview, enabled);
+}
+
 /// Applies per-tab zoom factor immediately on a loaded WebView.
 pub fn apply_tab_zoom(webview: &WebView, percent: u16) {
     let factor = (percent.clamp(50, 300) as f64) / 100.0;
@@ -230,8 +241,8 @@ mod native {
             GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2Profile2,
             ICoreWebView2Profile3, ICoreWebView2Profile5, ICoreWebView2Profile6,
             ICoreWebView2Settings3, ICoreWebView2Settings4, ICoreWebView2Settings5,
-            ICoreWebView2Settings6, ICoreWebView2_13, ICoreWebView2_16, ICoreWebView2_2,
-            ICoreWebView2_8,
+            ICoreWebView2Settings6, ICoreWebView2Settings8, ICoreWebView2_13, ICoreWebView2_16,
+            ICoreWebView2_2, ICoreWebView2_8,
             COREWEBVIEW2_BROWSING_DATA_KINDS, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
             COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
@@ -278,9 +289,23 @@ mod native {
                 if let Ok(s6) = s.cast::<ICoreWebView2Settings6>() {
                     let _ = s6.SetIsSwipeNavigationEnabled(settings.enable_swipe_navigation);
                 }
+                if let Ok(s8) = s.cast::<ICoreWebView2Settings8>() {
+                    let _ = s8.SetIsReputationCheckingRequired(settings.smartscreen_enabled);
+                }
             }
             if let Ok(wv8) = wv.cast::<ICoreWebView2_8>() {
                 let _ = wv8.SetIsMuted(tab_muted);
+            }
+        }
+    }
+
+    pub fn apply_reputation_checking_com(webview: &WebView, enabled: bool) {
+        let wv = webview.webview();
+        unsafe {
+            if let Ok(s) = wv.Settings() {
+                if let Ok(s8) = s.cast::<ICoreWebView2Settings8>() {
+                    let _ = s8.SetIsReputationCheckingRequired(enabled);
+                }
             }
         }
     }
