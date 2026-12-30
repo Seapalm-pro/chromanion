@@ -69,6 +69,7 @@ impl BrowserRuntime {
             }
             FromUi::OpenTabSearch => {
                 self.hide_tab_hover_preview(win_id);
+                self.close_quick_peek(win_id, false);
                 self.close_app_menu(win_id, false);
                 self.close_site_info(win_id, false);
                 self.close_media_hub(win_id, false);
@@ -84,6 +85,7 @@ impl BrowserRuntime {
             }
             FromUi::OpenCommandPalette { mode } => {
                 self.hide_tab_hover_preview(win_id);
+                self.close_quick_peek(win_id, false);
                 self.close_app_menu(win_id, false);
                 self.close_site_info(win_id, false);
                 self.close_media_hub(win_id, false);
@@ -524,6 +526,7 @@ impl BrowserRuntime {
             FromUi::SetOverlayOpen { open } => {
                 if open {
                     self.hide_tab_hover_preview(win_id);
+                    self.close_quick_peek(win_id, false);
                     self.close_app_menu(win_id, false);
                     self.close_site_info(win_id, false);
                     self.close_media_hub(win_id, false);
@@ -534,6 +537,27 @@ impl BrowserRuntime {
                     inst.overlay_open = open;
                 }
                 self.sync_active_webview(win_id);
+            }
+            FromUi::OpenQuickPeek { url } => {
+                self.open_quick_peek(win_id, url, None);
+            }
+            FromUi::CloseQuickPeek => {
+                self.close_quick_peek(win_id, true);
+            }
+            FromUi::QuickPeekBack => {
+                self.quick_peek_go_back(win_id);
+            }
+            FromUi::QuickPeekForward => {
+                self.quick_peek_go_forward(win_id);
+            }
+            FromUi::QuickPeekReload => {
+                self.quick_peek_reload(win_id);
+            }
+            FromUi::PromoteQuickPeekToTab { background } => {
+                self.promote_quick_peek_to_tab(win_id, background);
+            }
+            FromUi::PromoteQuickPeekToSplit => {
+                self.promote_quick_peek_to_split(win_id);
             }
             FromUi::ExtOpenPopup => {
                 let is_private = self.session.is_window_private(win_id);

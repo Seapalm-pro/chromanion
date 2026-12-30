@@ -1047,6 +1047,7 @@
     if (e.ctrlKey && e.altKey && !e.shiftKey) return;
 
     if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      if (quickPeekState && quickPeekState.open) { e.preventDefault(); send({ cmd: "close_quick_peek" }); return; }
       if (dragTabId !== null) { e.preventDefault(); finishTabDrag(null, true); return; }
       if (bmMenuOpen) { closeBmMenu(); return; }
       if (state && state.app_menu_open) { send({ cmd: "close_app_menu", from_blur: false }); return; }

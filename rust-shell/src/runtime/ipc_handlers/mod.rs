@@ -283,7 +283,14 @@ impl BrowserRuntime {
             | FromUi::TriggerExtensionActionContextMenu { .. }
             | FromUi::OpenTaskManager
             | FromUi::RefreshTaskManager
-            | FromUi::EndTask { .. }) => {
+            | FromUi::EndTask { .. }
+            | FromUi::OpenQuickPeek { .. }
+            | FromUi::CloseQuickPeek
+            | FromUi::QuickPeekBack
+            | FromUi::QuickPeekForward
+            | FromUi::QuickPeekReload
+            | FromUi::PromoteQuickPeekToTab { .. }
+            | FromUi::PromoteQuickPeekToSplit) => {
                 self.handle_ui_tools_extensions(win_id, cmd, elwt)
             }
         }

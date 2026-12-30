@@ -68,6 +68,7 @@ impl BrowserRuntime {
         proxy: EventLoopProxy<UserEvent>,
         ext_manager: Arc<RwLock<ExtensionManager>>,
         favicons: Arc<RwLock<FaviconStore>>,
+        tab_previews: Arc<RwLock<HashMap<u64, (u64, Instant, Vec<u8>)>>>,
         browser_shortcuts: BrowserShortcutMap,
         ext_shortcuts: ExtShortcutMap,
         shortcut_capture_active: Arc<AtomicBool>,
@@ -159,6 +160,25 @@ impl BrowserRuntime {
                         Response::builder()
                             .header(CONTENT_TYPE, mime)
                             .header("Cache-Control", "public, max-age=86400")
+                            .body(Cow::Owned(bytes))
+                            .unwrap()
+                    } else {
+                        Response::builder()
+                            .status(404)
+                            .body(Cow::Borrowed(&[] as &[u8]))
+                            .unwrap()
+                    }
+                } else if let Some(tid_str) = path.strip_prefix("/tab-shot/") {
+                    let bytes_opt = tid_str.parse::<u64>().ok().and_then(|tid| {
+                        tab_previews
+                            .read()
+                            .ok()
+                            .and_then(|m| m.get(&tid).map(|(_, _, b)| b.clone()))
+                    });
+                    if let Some(bytes) = bytes_opt {
+                        Response::builder()
+                            .header(CONTENT_TYPE, "image/jpeg")
+                            .header("Cache-Control", "no-store")
                             .body(Cow::Owned(bytes))
                             .unwrap()
                     } else {
@@ -317,6 +337,7 @@ impl BrowserRuntime {
             self.proxy.clone(),
             Arc::clone(&self.ext_manager),
             Arc::clone(&self.favicons),
+            Arc::clone(&self.tab_previews),
             Arc::clone(&self.browser_shortcuts),
             Arc::clone(&self.ext_shortcuts),
             Arc::clone(&self.shortcut_capture_active),
@@ -404,6 +425,8 @@ impl BrowserRuntime {
                 screenshot_busy: false,
                 screenshot_status: None,
                 screenshot_status_seq: 0,
+                quick_peek: None,
+                quick_peek_seq: 0,
                 sidebar_hover_expanded: false,
                 private_site_permissions: if is_private {
                     Some(Arc::new(RwLock::new(SitePermissionsStore::default())))
@@ -589,6 +612,10 @@ impl BrowserRuntime {
             if let Some(swv) = inst.screenshot_webview.take() {
                 let _ = swv.set_visible(false);
                 drop(swv);
+            }
+            if let Some(qp) = inst.quick_peek.take() {
+                let _ = qp.webview.set_visible(false);
+                drop(qp.webview);
             }
             inst.tab_find_sessions.clear();
             inst.tab_find_fallback_used.clear();
@@ -836,6 +863,7 @@ impl BrowserRuntime {
                     inst.blocked_popup_url = None;
                 }
                 self.close_app_menu(win_id, false);
+                self.close_quick_peek(win_id, false);
                 self.close_site_info(win_id, false);
                 self.close_media_hub(win_id, false);
                 self.close_extension_popup(win_id);
@@ -905,6 +933,9 @@ impl BrowserRuntime {
             }
             if let Some(wv) = &inst.screenshot_webview {
                 apply_reputation_checking_setting(wv, smartscreen);
+            }
+            if let Some(qp) = &inst.quick_peek {
+                apply_tab_webview_settings(&qp.webview, &self.session.settings, None, false);
             }
             if let Some((_, wv)) = &inst.popup_webview {
                 apply_reputation_checking_setting(wv, smartscreen);
@@ -1040,6 +1071,7 @@ impl BrowserRuntime {
         }
         self.reposition_find_bar(win_id);
         self.reposition_screenshot_overlay(win_id);
+        self.reposition_quick_peek(win_id);
     }
 
     pub(in crate::runtime) fn resize_all_windows(&self) {
@@ -1086,6 +1118,9 @@ impl BrowserRuntime {
         if let Some(sc_wv) = &inst.screenshot_webview {
             let _ = sc_wv.set_visible(false);
         }
+        if let Some(qp) = &inst.quick_peek {
+            let _ = qp.webview.set_visible(false);
+        }
     }
 
     pub(in crate::runtime) fn restore_window_from_minimize(&mut self, win_id: u64) {
@@ -1117,6 +1152,9 @@ impl BrowserRuntime {
                 if let Some(sc_wv) = &inst.screenshot_webview {
                     let _ = sc_wv.set_visible(true);
                 }
+            }
+            if let Some(qp) = &inst.quick_peek {
+                let _ = qp.webview.set_visible(true);
             }
             if let Some((_, pwv)) = &inst.popup_webview {
                 let _ = pwv.set_visible(true);

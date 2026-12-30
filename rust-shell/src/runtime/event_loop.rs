@@ -807,6 +807,20 @@ impl BrowserRuntime {
                     for wid in open_wins {
                         self.push_tab_preview_state(wid);
                     }
+                    let qp_wins: Vec<u64> = self
+                        .windows
+                        .iter()
+                        .filter(|(_, inst)| {
+                            inst.quick_peek
+                                .as_ref()
+                                .and_then(|qp| qp.backdrop_tab_id)
+                                == Some(tab_id)
+                        })
+                        .map(|(&wid, _)| wid)
+                        .collect();
+                    for wid in qp_wins {
+                        self.push_quick_peek_state(wid);
+                    }
                 }
             }
             UserEvent::RendererRamUpdated { infos } => {
@@ -1507,6 +1521,41 @@ impl BrowserRuntime {
             }
             UserEvent::MemorySaverTick => {
                 self.run_memory_saver_sweep();
+            }
+            UserEvent::QuickPeekContentMessage { win_id, seq, body } => {
+                if self.handle_quick_peek_content_message(win_id, seq, &body, elwt) {
+                    return true;
+                }
+            }
+            UserEvent::QuickPeekTitleChanged { win_id, seq, title } => {
+                self.handle_quick_peek_title_changed(win_id, seq, title);
+            }
+            UserEvent::QuickPeekNavigation { win_id, seq, url } => {
+                self.handle_quick_peek_navigation(win_id, seq, url);
+            }
+            UserEvent::QuickPeekPageLoad {
+                win_id,
+                seq,
+                started,
+                url,
+            } => {
+                self.handle_quick_peek_page_load(win_id, seq, started, url);
+            }
+            UserEvent::QuickPeekFaviconChanged {
+                win_id,
+                seq,
+                favicon_uri,
+                png_bytes,
+            } => {
+                self.handle_quick_peek_favicon_changed(win_id, seq, favicon_uri, png_bytes);
+            }
+            UserEvent::QuickPeekNewWindow {
+                win_id,
+                seq,
+                url,
+                disposition,
+            } => {
+                self.handle_quick_peek_new_window(win_id, seq, url, disposition, elwt);
             }
         }
         false

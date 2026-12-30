@@ -382,6 +382,9 @@ pub enum ContextMenuAction {
         url: String,
         background: bool,
     },
+    OpenLinkInQuickPeek {
+        url: String,
+    },
     OpenLinkInSplitView {
         url: String,
     },
@@ -871,6 +874,16 @@ pub fn build_custom_menu_plan(
                 action: ContextMenuAction::OpenLinkInNewTab {
                     url: link_url.to_string(),
                     background: true,
+                },
+            },
+        });
+        plan.top_items.push(PlannedMenuItem {
+            label: "Aperçu Éclair (Alt+clic)".to_string(),
+            enabled: true,
+            icon_png: None,
+            kind: PlannedItemKind::Command {
+                action: ContextMenuAction::OpenLinkInQuickPeek {
+                    url: link_url.to_string(),
                 },
             },
         });

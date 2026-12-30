@@ -8,6 +8,7 @@ mod extensions_rpc;
 mod ipc_handlers;
 mod media_hub;
 mod overlays;
+mod quick_peek;
 mod screenshot_flow;
 mod services;
 mod site_inspector;
@@ -24,6 +25,7 @@ pub(crate) use event_loop::run;
 use crate::{adblock, devtools, downloads, favicons, places, search_suggest, state, theme};
 use assets::*;
 use extensions_rpc::{find_bookmark_node, parse_css_color_rgba};
+use quick_peek::QuickPeekInstance;
 use win32_helpers::*;
 use window_geometry::*;
 
@@ -441,6 +443,39 @@ enum UserEvent {
     },
     PersistenceFlushTick,
     MemorySaverTick,
+    QuickPeekContentMessage {
+        win_id: u64,
+        seq: u64,
+        body: String,
+    },
+    QuickPeekTitleChanged {
+        win_id: u64,
+        seq: u64,
+        title: String,
+    },
+    QuickPeekNavigation {
+        win_id: u64,
+        seq: u64,
+        url: String,
+    },
+    QuickPeekPageLoad {
+        win_id: u64,
+        seq: u64,
+        started: bool,
+        url: String,
+    },
+    QuickPeekFaviconChanged {
+        win_id: u64,
+        seq: u64,
+        favicon_uri: String,
+        png_bytes: Vec<u8>,
+    },
+    QuickPeekNewWindow {
+        win_id: u64,
+        seq: u64,
+        url: String,
+        disposition: LinkDisposition,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -576,6 +611,8 @@ struct WindowInstance {
     screenshot_busy: bool,
     screenshot_status: Option<UiScreenshotStatus>,
     screenshot_status_seq: u64,
+    quick_peek: Option<QuickPeekInstance>,
+    quick_peek_seq: u64,
     sidebar_hover_expanded: bool,
     private_site_permissions: Option<Arc<RwLock<SitePermissionsStore>>>,
     popup_webview: Option<(String, WebView)>,

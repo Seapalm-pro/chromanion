@@ -16,6 +16,7 @@ impl BrowserRuntime {
             window_minimized,
             overlay_open,
             split_drop_open,
+            quick_peek_open,
             is_private,
         )) = self.windows.get(&win_id).map(|w| {
             (
@@ -24,6 +25,7 @@ impl BrowserRuntime {
                 w.window_minimized,
                 w.overlay_open,
                 w.split_drop_overlay_open,
+                w.is_quick_peek_open(),
                 w.is_private,
             )
         }) else {
@@ -35,7 +37,7 @@ impl BrowserRuntime {
             return;
         }
 
-        let content_hidden = overlay_open || split_drop_open;
+        let content_hidden = overlay_open || split_drop_open || quick_peek_open;
 
         // Collect all currently visible tab targets with their exact target bounds.
         let visible_targets: Vec<(u64, String, bool, Rect)> = {
@@ -733,6 +735,7 @@ impl BrowserRuntime {
                 inst.blocked_popup_url = None;
             }
             self.hide_tab_hover_preview(win_id);
+            self.close_quick_peek(win_id, false);
             self.close_app_menu(win_id, false);
             self.close_site_info(win_id, false);
             self.close_media_hub(win_id, false);
@@ -777,6 +780,7 @@ impl BrowserRuntime {
             inst.overlay_open = false;
             inst.blocked_popup_url = None;
         }
+        self.close_quick_peek(win_id, false);
         self.close_app_menu(win_id, false);
         self.close_site_info(win_id, false);
         self.close_media_hub(win_id, false);

@@ -57,6 +57,110 @@
     return null;
   }
 
+  // Quick Peek (Aperçu Éclair) press-and-hold gesture on links (420 ms, cancelled if dragged > 7 px)
+  let quickPeekHoldTimer = null;
+  let quickPeekRingTimer = null;
+  let quickPeekRingEl = null;
+  let quickPeekHoldOrigin = null;
+  let quickPeekSuppressClickUntil = 0;
+
+  function isEditableTarget(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const tag = (cur.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return true;
+      if (cur.isContentEditable) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function removeQuickPeekRing() {
+    if (quickPeekRingEl && quickPeekRingEl.parentNode) {
+      quickPeekRingEl.parentNode.removeChild(quickPeekRingEl);
+    }
+    quickPeekRingEl = null;
+  }
+
+  function cancelQuickPeekHold() {
+    if (quickPeekHoldTimer) {
+      clearTimeout(quickPeekHoldTimer);
+      quickPeekHoldTimer = null;
+    }
+    if (quickPeekRingTimer) {
+      clearTimeout(quickPeekRingTimer);
+      quickPeekRingTimer = null;
+    }
+    quickPeekHoldOrigin = null;
+    removeQuickPeekRing();
+  }
+
+  function showQuickPeekRing(x, y) {
+    removeQuickPeekRing();
+    if (!document.documentElement) return;
+    const el = document.createElement("div");
+    el.setAttribute("aria-hidden", "true");
+    el.style.cssText =
+      "position:fixed;left:" +
+      Math.round(x - 11) +
+      "px;top:" +
+      Math.round(y - 11) +
+      "px;width:22px;height:22px;border-radius:9999px;pointer-events:none;z-index:2147483647;" +
+      "border:2px solid rgba(96,165,250,0.92);background:rgba(37,99,235,0.16);" +
+      "box-shadow:0 2px 10px rgba(0,0,0,0.28);transform:scale(0.65);opacity:0;" +
+      "transition:transform 240ms cubic-bezier(0.16,1,0.3,1),opacity 120ms ease-out;";
+    document.documentElement.appendChild(el);
+    quickPeekRingEl = el;
+    requestAnimationFrame(() => {
+      if (quickPeekRingEl === el) {
+        el.style.transform = "scale(1.12)";
+        el.style.opacity = "1";
+      }
+    });
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    cancelQuickPeekHold();
+    if (e.button !== 0 || e.isPrimary === false) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (isEditableTarget(e.target)) return;
+    const href = findLinkHref(e);
+    if (!href) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    quickPeekHoldOrigin = { x: startX, y: startY, href };
+    quickPeekRingTimer = setTimeout(() => {
+      quickPeekRingTimer = null;
+      if (quickPeekHoldOrigin) {
+        showQuickPeekRing(quickPeekHoldOrigin.x, quickPeekHoldOrigin.y);
+      }
+    }, 150);
+    quickPeekHoldTimer = setTimeout(() => {
+      const targetHref = quickPeekHoldOrigin ? quickPeekHoldOrigin.href : null;
+      cancelQuickPeekHold();
+      if (!targetHref) return;
+      quickPeekSuppressClickUntil = Date.now() + 750;
+      post({ cmd: "quick_peek_link", url: targetHref });
+    }, 420);
+  }, true);
+
+  document.addEventListener("pointermove", (e) => {
+    if (!quickPeekHoldOrigin) return;
+    const dx = e.clientX - quickPeekHoldOrigin.x;
+    const dy = e.clientY - quickPeekHoldOrigin.y;
+    if (dx * dx + dy * dy > 49) {
+      cancelQuickPeekHold();
+    }
+  }, true);
+
+  document.addEventListener("pointerup", cancelQuickPeekHold, true);
+  document.addEventListener("pointercancel", cancelQuickPeekHold, true);
+  document.addEventListener("dragstart", cancelQuickPeekHold, true);
+  document.addEventListener("contextmenu", cancelQuickPeekHold, true);
+  window.addEventListener("wheel", cancelQuickPeekHold, { capture: true, passive: true });
+  window.addEventListener("keydown", cancelQuickPeekHold, true);
+  window.addEventListener("blur", cancelQuickPeekHold, true);
+
   // Prevent autoscroll on middle-click over links so auxclick opens a tab cleanly like Chrome
   document.addEventListener("mousedown", (e) => {
     if (e.button === 1 && findLinkHref(e)) {
@@ -64,14 +168,31 @@
     }
   }, true);
 
-  // Chrome click modifiers on links:
+  // Chrome click modifiers + Quick Peek (Alt+clic) on links:
+  // Alt+click -> Quick Peek ephemeral modal overlay (0 tab created)
   // Ctrl+click -> background tab (Deferred)
   // Ctrl+Shift+click -> foreground tab
   // Shift+click -> new window
   document.addEventListener("click", (e) => {
-    if (e.button !== 0 || e.altKey) return;
+    if (Date.now() < quickPeekSuppressClickUntil) {
+      quickPeekSuppressClickUntil = 0;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.button !== 0) return;
     const hasCtrl = !!(e.ctrlKey || e.metaKey);
     const hasShift = !!e.shiftKey;
+    const hasAlt = !!e.altKey;
+    if (hasAlt && !hasCtrl && !hasShift) {
+      const href = findLinkHref(e);
+      if (href && post({ cmd: "quick_peek_link", url: href })) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return;
+    }
+    if (hasAlt) return;
     if (!hasCtrl && !hasShift) return;
     const href = findLinkHref(e);
     if (!href) return;

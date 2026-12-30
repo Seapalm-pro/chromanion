@@ -26,6 +26,9 @@ impl BrowserRuntime {
                 };
                 self.open_link_with_disposition(win_id, ws_id, tab_id, url, disp, elwt);
             }
+            ContextMenuAction::OpenLinkInQuickPeek { url } => {
+                self.open_quick_peek(win_id, url, Some(tab_id));
+            }
             ContextMenuAction::OpenLinkInSplitView { url } => {
                 let final_url =
                     upgrade_url_https_if_needed(&url, self.session.settings.https_only_mode);
@@ -297,6 +300,9 @@ impl BrowserRuntime {
     ) -> bool {
         match action {
             "escape" => {
+                if self.close_quick_peek(win_id, true) {
+                    return false;
+                }
                 self.hide_tab_hover_preview(win_id);
                 self.close_app_menu(win_id, false);
                 self.close_site_info(win_id, false);
@@ -591,6 +597,10 @@ impl BrowserRuntime {
                     _ => LinkDisposition::Default,
                 };
                 self.open_link_with_disposition(win_id, ws_id, tab_id, url, disp, elwt);
+                false
+            }
+            FromContent::QuickPeekLink { url } => {
+                self.open_quick_peek(win_id, url, Some(tab_id));
                 false
             }
             FromContent::Shortcut { action } => self.handle_shortcut_action(win_id, &action, elwt),
